@@ -1,0 +1,209 @@
+import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildingEffects } from "./building-effects";
+import type { CitizenEducation, CitizenProfile } from "./citizen-profiles";
+import { currentMonthIndex } from "./edicts";
+import { schoolCourse } from "./education";
+
+export type CitizenWorkplaces = Record<number, number | null>;
+export interface CitizenWorkEvent {
+  type: "work";
+  citizenId: number;
+  buildingIndex: number;
+}
+export interface EducationProgress { highSchool: number; college: number }
+export interface EmploymentDismissal {
+  citizenId: number;
+  buildingId: number;
+  buildingType: BuildingType;
+  reapplyAt: number;
+}
+export interface RecruitmentOrder {
+  id: number;
+  buildingId: number;
+  buildingType: BuildingType;
+  education: "high-school" | "college";
+  cost: number;
+  requestedAt: number;
+  arrivesAt: number;
+}
+const educationRank: Record<CitizenEducation, number> = { none: 0, "high-school": 1, college: 2 };
+const educationWages: Record<CitizenEducation, number> = { none: 6, "high-school": 9, college: 12 };
+
+export function qualifiedForBuilding(profile: CitizenProfile, building: PlacedBuilding): boolean {
+  return educationRank[profile.education] >= educationRank[buildingEffects[building.type].education ?? "none"];
+}
+
+export function buildingWage(building: PlacedBuilding): number {
+  return building.wage ?? educationWages[buildingEffects[building.type].education ?? "none"];
+}
+
+export function workAttendanceBlock(state: GameSnapshot, citizenId: number, index: number): string | null {
+  if (state.employmentMode !== "individual" || state.workExperienceMode !== "attendance") return "Enable work attendance in the Game menu first.";
+  const building = state.placed[index];
+  if (!building) return "This workplace no longer exists.";
+  if (state.citizenWorkplaces[citizenId] !== building.id) return "This citizen no longer works at this building.";
+  if (state.prisoners.some((entry) => entry.citizenId === citizenId)) return "Detained citizens cannot complete work shifts.";
+  if (!(state.buildingOperation[index] > 0)) return "This workplace is closed, unstaffed or unavailable.";
+  const profile = state.citizenProfiles[citizenId];
+  if (profile.lastWorkedAt === currentMonthIndex(state)) return "This citizen has already gained work experience this month.";
+  if (!Number.isSafeInteger((profile.experience[building.type] ?? 0) + 1)) return "Professional experience exceeds the supported range.";
+  return null;
+}
+
+export function overseasRecruitmentCost(education: RecruitmentOrder["education"], previousHires: number): number {
+  return (education === "college" ? 1500 : 500) + previousHires * 100;
+}
+
+export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
+  if (state.employmentMode === "pooled" || state.citizenSchools[citizenId] !== null
+    || state.prisoners.some((entry) => entry.citizenId === citizenId)) return null;
+  const workplace = state.citizenWorkplaces[citizenId];
+  if (workplace === null) return 20;
+  const building = state.placed.find((building) => building.id === workplace);
+  if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
+  return Math.max(0, Math.min(100, Math.round(50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education])));
+}
+
+export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {
+  const college = Math.floor(educated.college);
+  const highSchool = Math.floor(educated.highSchool);
+  return Object.fromEntries(ids.map((id, index) => [id, {
+    ...profiles[id], education: index < college ? "college" : index < college + highSchool ? "high-school" : "none",
+  }]));
+}
+
+export function countEducation(profiles: Record<number, CitizenProfile>, ids: number[]): GameSnapshot["educated"] {
+  return {
+    highSchool: ids.filter((id) => profiles[id].education === "high-school").length,
+    college: ids.filter((id) => profiles[id].education === "college").length,
+  };
+}
+
+export function employmentStaffing(state: Pick<GameSnapshot, "placed" | "citizenIds" | "citizenWorkplaces" | "modifiers">): number[] {
+  const counts = new Map<number, number>();
+  for (const id of state.citizenIds) {
+    const workplace = state.citizenWorkplaces[id];
+    if (workplace !== null) counts.set(workplace, (counts.get(workplace) ?? 0) + 1);
+  }
+  const definitions = new Map(buildings.map((definition) => [definition.id, definition]));
+  return state.placed.map((building) => state.modifiers.closedBuildingTypes.includes(building.type) ? 0
+    : definitions.get(building.type)!.jobs ? (counts.get(building.id) ?? 0) / definitions.get(building.type)!.jobs : 1);
+}
+
+export function buildingWorkerSkill(state: Pick<GameSnapshot, "employmentMode" | "placed" | "citizenIds" | "citizenWorkplaces" | "citizenProfiles">): number[] {
+  const experience = new Map<number, { months: number; workers: number }>();
+  if (state.employmentMode === "individual") {
+    const sites = new Map(state.placed.map((building) => [building.id, building]));
+    for (const id of state.citizenIds) {
+      const workplace = state.citizenWorkplaces[id];
+      if (workplace === null) continue;
+      const building = sites.get(workplace);
+      if (!building) throw new Error("Cannot calculate worker skill without a valid workplace.");
+      const total = experience.get(workplace) ?? { months: 0, workers: 0 };
+      total.months += Math.min(60, state.citizenProfiles[id].experience[building.type] ?? 0);
+      total.workers++;
+      experience.set(workplace, total);
+    }
+  }
+  return state.placed.map((building) => {
+    const total = experience.get(building.id);
+    return total ? Math.floor(total.months / total.workers / 4) : 0;
+  });
+}
+
+export function reconcileEmployment(state: GameSnapshot, homes: readonly (number | null)[]): CitizenWorkplaces {
+  const definitions = new Map(buildings.map((definition) => [definition.id, definition]));
+  const sites = new Map(state.placed.map((building) => [building.id, building]));
+  const detained = new Set(state.prisoners.map((prisoner) => prisoner.citizenId));
+  const barred = new Map<number, Set<number>>();
+  state.employmentDismissals.forEach((dismissal) => {
+    if (dismissal.reapplyAt <= currentMonthIndex(state)) return;
+    const sites = barred.get(dismissal.citizenId) ?? new Set<number>();
+    sites.add(dismissal.buildingId);
+    barred.set(dismissal.citizenId, sites);
+  });
+  const counts = new Map<number, number>();
+  const workplaces: CitizenWorkplaces = {};
+  const qualifies = (id: number, building: GameSnapshot["placed"][number]) => {
+    const school = sites.get(state.citizenSchools[id] ?? -1);
+    const course = school && schoolCourse(school.type);
+    const studying = state.schoolingMode === "attendance" && school && course
+      && !state.modifiers.closedBuildingTypes.includes(school.type)
+      && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
+    return !detained.has(id) && !state.modifiers.closedBuildingTypes.includes(building.type)
+      && !studying && !barred.get(id)?.has(building.id)
+      && qualifiedForBuilding(state.citizenProfiles[id], building);
+  };
+  const limit = (building: GameSnapshot["placed"][number]) => building.workerLimit ?? definitions.get(building.type)!.jobs;
+  state.citizenIds.forEach((id) => {
+    const previous = state.citizenWorkplaces[id];
+    const building = previous === null ? undefined : sites.get(previous);
+    if (building && qualifies(id, building) && (counts.get(building.id) ?? 0) < limit(building)) {
+      workplaces[id] = building.id;
+      counts.set(building.id, (counts.get(building.id) ?? 0) + 1);
+    } else workplaces[id] = null;
+  });
+  const homeByCitizen = new Map(state.citizenIds.map((id, index) => {
+    const home = homes[index];
+    return [id, home === null ? null : state.placed[home]] as const;
+  }));
+  const candidates = state.citizenIds.slice().sort((a, b) =>
+    educationRank[state.citizenProfiles[b].education] - educationRank[state.citizenProfiles[a].education] || a - b);
+  const score = (id: number, building: GameSnapshot["placed"][number]) => {
+    const home = homeByCitizen.get(id);
+    const distance = home ? Math.hypot(building.x - home.x, building.z - home.z) : 0;
+    return buildingWage(building) * 4 + (buildingEffects[building.type].quality ?? 40) * 0.02 - distance / 40;
+  };
+  const recruit = (id: number) => {
+    if (detained.has(id)) return;
+    const workplace = workplaces[id];
+    const current = workplace === null ? undefined : sites.get(workplace);
+    let best = current;
+    let bestScore = current ? score(id, current) + 1 : -Infinity;
+    for (const building of state.placed) {
+      if (!qualifies(id, building) || (counts.get(building.id) ?? 0) >= limit(building)) continue;
+      const value = score(id, building);
+      if (value > bestScore) { best = building; bestScore = value; }
+    }
+    if (!best || best === current) return;
+    if (current) counts.set(current.id, counts.get(current.id)! - 1);
+    workplaces[id] = best.id;
+    counts.set(best.id, (counts.get(best.id) ?? 0) + 1);
+  };
+  candidates.forEach(recruit);
+  candidates.filter((id) => workplaces[id] === null).forEach(recruit);
+  return workplaces;
+}
+
+export function advanceCareers(state: GameSnapshot, highSchoolTeaching: number, collegeTeaching: number) {
+  const sites = new Map(state.placed.map((building) => [building.id, building]));
+  const profiles = { ...state.citizenProfiles };
+  state.citizenIds.forEach((id) => {
+    const workplace = state.citizenWorkplaces[id];
+    if (workplace === null) return;
+    const building = sites.get(workplace);
+    if (!building) throw new Error("An employed citizen has no workplace.");
+    const profile = profiles[id];
+    profiles[id] = { ...profile, wealth: profile.wealth + buildingWage(building),
+      experience: state.workExperienceMode === "attendance" ? profile.experience
+        : { ...profile.experience, [building.type]: (profile.experience[building.type] ?? 0) + 1 } };
+  });
+  const progress = { ...state.educationProgress };
+  if (state.schoolingMode === "attendance") return { citizenProfiles: profiles, educationProgress: progress };
+  const students = state.citizenIds.filter((id) => !state.prisoners.some((prisoner) => prisoner.citizenId === id))
+    .sort((a, b) => Number(state.citizenWorkplaces[a] !== null) - Number(state.citizenWorkplaces[b] !== null) || a - b);
+  for (const [key, from, to, teaching] of [
+    ["highSchool", "none", "high-school", highSchoolTeaching],
+    ["college", "high-school", "college", collegeTeaching],
+  ] as const) {
+    progress[key] += teaching;
+    for (const id of students) {
+      if (progress[key] < 1) break;
+      if (profiles[id].education !== from) continue;
+      profiles[id] = { ...profiles[id], education: to };
+      progress[key]--;
+    }
+    progress[key] %= 1;
+  }
+  return { citizenProfiles: profiles, educationProgress: progress };
+}

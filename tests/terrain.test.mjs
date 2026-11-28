@@ -92,6 +92,22 @@ test("clearing trees lets the grading skirt reach the tile but keeps pads locked
   assert.equal(terrain.locked[terrain.cornerIndex(2, 0)], 2);
 });
 
+test("demolition releases a pad for regrading but preserves a neighbour's shared edge and tree locks", () => {
+  const terrain = flat(3);
+  const removed = footprintAt(4, 4, 2, 2);
+  const neighbour = footprintAt(12, 4, 2, 2);
+  terrain.grade(removed, 3);
+  terrain.grade(neighbour, 3);
+  terrain.lockTile(-2, 0);
+  const before = terrain.heights.slice();
+  terrain.releaseBuildingPad(removed, [neighbour]);
+  assert.deepEqual(terrain.heights, before);
+  terrain.grade(removed, 4);
+  assert.equal(terrain.cornerHeight(0, 1), 4);
+  assert.equal(terrain.cornerHeight(2, 1), 3);
+  assert.equal(terrain.locked[terrain.cornerIndex(-2, 0)], 1);
+});
+
 test("raycasts hit the height field", () => {
   const terrain = flat(2);
   const distance = terrain.raycast({ x: 0, y: 12, z: 0 }, { x: 0, y: -1, z: 0 });

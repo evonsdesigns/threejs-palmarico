@@ -13,7 +13,10 @@ selecting construction also cancels it. Funds and requirements are checked again
 at confirmation. A citizen's active bribe does not prevent bribing someone else.
 
 After confirmation, the citizen inspector shows personal effects and remaining
-sentence time. Click an unselected citizen on the map or the Population readout
+sentence time in the central bottom HUD, replacing the current menu rather than
+opening a side popup. Close or Escape restores the previous menu; Build, Edicts
+and View switch directly out of inspection.
+Click an unselected citizen on the map or the Population readout
 to inspect residents; Previous/Next also reaches people indoors or detained.
 Locate pans to their current building or map position. Gold tags show active
 bribes, purple tags show heresy, and a ground ring follows the inspected resident.
@@ -160,8 +163,8 @@ Effects: El Presidente officially gives rebels the chance to return to their ord
 	
 Early Elections
 Cost: $2000
-Requirements: None
-Effects: As the name states, El Presidente calls for an election before the citizens do.
+Requirements: No election pending, no Martial Law, and three years since the last issue.
+Effects: Starts a twelve-month campaign immediately. One month before polling the player must choose a fair or rigged ballot. It never resolves at the next monthly tick.
 Inquisition
 Cost:
 Requirements:

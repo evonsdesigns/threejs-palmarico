@@ -169,6 +169,7 @@ export const entertainmentButtonData = [
 ];
 
 export const infrastructureButtonData = [
+    { id: 'road', name: 'Road', icon: 'road', cost: 10, description: "Optional roads for faster pedestrian travel.", type: 'infrastructure' },
     { id: 'airport', name: 'Airport', icon: 'airport', cost: 1000, description: "An airport for travel.", type: 'infrastructure' },
     { id: 'bank', name: 'Bank', icon: 'bank', cost: 600, description: "A bank for finances.", type: 'infrastructure' },
     { id: 'construction-office', name: 'Construction Office', icon: 'construction-office', cost: 200, description: "An office for construction.", type: 'infrastructure' },

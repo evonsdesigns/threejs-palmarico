@@ -1,13 +1,24 @@
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import Paper from "@mui/material/Paper";
 import MenuBuild from "./MenuBuild";
 import { Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import MenuEdicts from "./MenuEdicts";
 import Almanac from "../Almanac";
+import BuildingDetails from "../BuildingDetails";
+import CitizenDetails from "../CitizenDetails";
+import { game } from "../../logic/game";
+import GameMenu from "../GameMenu";
 import "../almanac.css";
 
-const ActionHud: React.FC = () => {
+const ActionHud: React.FC<{
+  gameMenuOpen: boolean;
+  onCloseGameMenu: () => void;
+  autosaveEnabled: boolean;
+  onAutosaveChange: (enabled: boolean) => void;
+}> = ({ gameMenuOpen, onCloseGameMenu, autosaveEnabled, onAutosaveChange }) => {
   const [selectedMenu, setSelectedMenu] = React.useState<string | null>('build');
+  const { inspectedBuilding, inspectedCitizen } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const inspecting = inspectedBuilding !== null || inspectedCitizen !== null;
   function renderMenu() {
     switch (selectedMenu) {
       case 'build':
@@ -22,17 +33,19 @@ const ActionHud: React.FC = () => {
   }
 
   return (
-    <Paper elevation={6} className="hud-actions">
+    <Paper elevation={6} className={`hud-actions${inspecting ? " hud-actions--inspecting" : ""}`}>
       <Stack className="hud-actions__nav">
         <ToggleButtonGroup
           color="secondary"
           orientation="vertical"
           sx={{ height: '100%' }}
-          value={selectedMenu}
+          value={inspecting ? null : selectedMenu}
           exclusive
           onChange={(_event, newValue) => {
             if (newValue === null) return;
-            setSelectedMenu(newValue)
+            onCloseGameMenu();
+            setSelectedMenu(newValue);
+            if (inspecting) game.inspectBuilding(null);
           }}
         >
           <ToggleButton value="build" aria-label="Build">
@@ -63,7 +76,11 @@ const ActionHud: React.FC = () => {
           </ToggleButton>
         </ToggleButtonGroup>
       </Stack>
-        {renderMenu()}
+      <div className="hud-actions__menu" hidden={inspecting}>
+        {gameMenuOpen ? <GameMenu onClose={onCloseGameMenu} autosaveEnabled={autosaveEnabled} onAutosaveChange={onAutosaveChange} /> : renderMenu()}
+      </div>
+      <BuildingDetails />
+      <CitizenDetails />
     </Paper>
   );
 };

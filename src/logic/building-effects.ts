@@ -26,6 +26,7 @@ const lodging: BuildingType[] = ["hotel", "luxury-hotel", "cheap-motel", "beach-
 const needsLodging = { requiresAny: [lodging] };
 
 export const buildingEffects: Record<BuildingType, BuildingEffect> = {
+  road: none,
   palace: none,
   shack: none,
   house: none,

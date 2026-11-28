@@ -1,0 +1,273 @@
+import { buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
+import { citizenOrderStatusLabels } from "./citizens";
+import { citizenNeedIds } from "./citizen-needs";
+import { combineEdictModifiers, edictDefinitions } from "./edicts";
+import { factionIds, type IslandModifiers } from "./island";
+import { countEducation, employmentStaffing, overseasRecruitmentCost, qualifiedForBuilding } from "./employment";
+import { buildingEffects } from "./building-effects";
+import { schoolCourse, schoolCapacity } from "./education";
+import { citizenAge } from "./citizen-profiles";
+import { GRID_TILE_SIZE } from "./grid";
+import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
+
+export type SavedGameState = Pick<GameSnapshot,
+  "money" | "slushFund" | "population" | "month" | "year" | "paused" | "speed" | "placed" |
+  "citizenIds" | "citizenProfiles" | "citizenNeeds" | "citizenServiceUsage" | "touristGuests" | "educated" | "superpowers" |
+  "employmentMode" | "workExperienceMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" |
+  "rebels" | "rngSeed" | "nextElectionAt" | "election" | "lastElectionResult" | "electionRefusals" |
+  "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders"
+>;
+
+export interface GameSave {
+  state: SavedGameState;
+  elapsed: number;
+  warnedRelations: boolean;
+  nextCitizenId: number;
+  nextTouristId: number;
+  nextCitizenOrderId: number;
+  nextBuildingId: number;
+  baseModifiers: IslandModifiers;
+}
+
+function modifiersParser(buildingType: Parser<GameSnapshot["placed"][number]["type"]>): Parser<IslandModifiers> {
+  const number = numberValue();
+  const nonnegative = numberValue(0);
+  const factionMap = dictionaryValue(number, (key) => factionIds.some((id) => id === key));
+  return objectValue({
+    approvalModifier: number, crimeModifier: number, libertyModifier: number, tourismModifier: number,
+    tourismIncomeMultiplier: nonnegative, entertainmentModifier: number,
+    superpowerAdjustments: objectValue({ us: number, ussr: number }),
+    factionAdjustments: factionMap, exportPriceMultiplier: nonnegative, costMultiplier: nonnegative,
+    airPollutionStandards: booleanValue, electionTrigger: booleanValue, jailCapacity: nonnegative,
+    rebelsModifier: number, environmentModifier: number, monthlyIncome: number,
+    monthlyCostPerResident: nonnegative, monthlyCostPerSecurityStaff: nonnegative,
+    swissSkimRate: numberValue(0, 1), militaryBonus: number, protestChanceModifier: number,
+    foodQuality: numberValue(0, 100), foodConsumptionMultiplier: nonnegative,
+    productivityMultiplier: nonnegative, educationMultiplier: nonnegative, populationGrowthMultiplier: nonnegative,
+    factoryUpkeepMultiplier: nonnegative, crimeMultiplier: nonnegative, militaryMultiplier: nonnegative,
+    cancelElections: booleanValue, closedBuildingTypes: arrayValue(buildingType),
+    halfPriceBuildingTypes: arrayValue(buildingType), protectedSuperpowers: arrayValue(enumValue(["us", "ussr"] as const)),
+    factionShareMultipliers: dictionaryValue(nonnegative, (key) => factionIds.some((id) => id === key)),
+  });
+}
+
+export function parseGameSave(value: unknown): GameSave {
+  const number = numberValue();
+  const count = indexValue;
+  const monthIndex = numberValue(0, Number.MAX_SAFE_INTEGER, true);
+  const buildingType = enumValue(buildings.map((building) => building.id));
+  const edictId = enumValue(edictDefinitions.map((edict) => edict.id));
+  const building = objectValue({
+    id: idValue, type: buildingType, x: number, z: number,
+    rotation: optional(enumValue([0, 1, 2, 3] as const)), crop: optional(enumValue(farmCrops)),
+    mineResource: optional(enumValue(mineResources)), dressCode: optional(enumValue(pubDressCodes)),
+    tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
+    immigrationOption: optional(enumValue(immigrationOptions)),
+    wage: optional(numberValue(1, 50, true)),
+    workerLimit: optional(numberValue(0, 1000, true)),
+  });
+  const score = numberValue(0, 100);
+  const needs = objectValue({
+    levels: objectValue({ food: score, health: score, religion: score, entertainment: score }),
+    lastVisits: dictionaryValue(objectValue({
+      month: monthIndex, buildingIndex: nullable(count), buildingId: idValue, buildingType,
+    }), (key) => citizenNeedIds.some((id) => id === key)),
+  });
+  const election = objectValue({
+    phase: enumValue(["petition", "campaign", "ballot"] as const), votingAt: monthIndex,
+    opponentId: nullable(idValue), conduct: nullable(enumValue(["fair", "rigged"] as const)), intimidated: booleanValue,
+  });
+  const parser: Parser<GameSave> = objectValue({
+    state: objectValue({
+      money: number, slushFund: numberValue(0), population: count, month: numberValue(1, 12, true),
+      year: numberValue(1950, 50000, true), paused: booleanValue, speed: enumValue(gameSpeeds),
+      placed: arrayValue(building, 10000), citizenIds: arrayValue(idValue), citizenNeeds: dictionaryValue(needs, numericKey),
+      citizenProfiles: dictionaryValue(objectValue({
+        name: stringValue, bornAt: numberValue(0, Number.MAX_SAFE_INTEGER, true),
+        arrivedAt: monthIndex, birthplace: enumValue(["Palmarico", "Overseas"] as const), wealth: numberValue(0),
+        education: enumValue(["none", "high-school", "college"] as const),
+        experience: dictionaryValue(monthIndex, (key) => buildings.some((building) => building.id === key)),
+        arrivalDockId: optional(idValue),
+        lastWorkedAt: optional(monthIndex),
+        learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
+      }), numericKey),
+      employmentMode: enumValue(["pooled", "individual"] as const),
+      workExperienceMode: enumValue(["assigned", "attendance"] as const),
+      citizenWorkplaces: dictionaryValue(nullable(idValue), numericKey),
+      educationProgress: objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1) }),
+      employmentDismissals: arrayValue(objectValue({
+        citizenId: idValue, buildingId: idValue, buildingType, reapplyAt: monthIndex,
+      })),
+      overseasHires: count,
+      schoolingMode: enumValue(["credits", "attendance"] as const),
+      citizenSchools: dictionaryValue(nullable(idValue), numericKey),
+      recruitmentOrders: arrayValue(objectValue({
+        id: idValue, buildingId: idValue, buildingType,
+        education: enumValue(["high-school", "college"] as const), cost: numberValue(0),
+        requestedAt: monthIndex, arrivesAt: monthIndex,
+      })),
+      citizenServiceUsage: dictionaryValue(count, numericKey), touristGuests: arrayValue(arrayValue(idValue)),
+      educated: objectValue({ highSchool: numberValue(0, 100000), college: numberValue(0, 100000) }), superpowers: objectValue({ us: score, ussr: score }),
+      rebels: count, rngSeed: numberValue(0, 0xffffffff, true), nextElectionAt: monthIndex, election: nullable(election),
+      lastElectionResult: nullable(objectValue({
+        heldAt: monthIndex, support: score, vote: score, rigged: booleanValue, won: booleanValue,
+        opponentId: nullable(idValue), intimidated: booleanValue,
+      })),
+      electionRefusals: count, gameOver: nullable(stringValue),
+      activeEdicts: arrayValue(objectValue({ id: edictId, expiresAt: nullable(monthIndex), citizenId: optional(idValue) })),
+      edictCooldowns: dictionaryValue(monthIndex, (key) => /^[a-z][a-z0-9-]*(?::[1-9]\d*)?$/.test(key)),
+      issuedOnce: dictionaryValue(trueValue, (key) => edictDefinitions.some((edict) => edict.id === key)),
+      prisoners: arrayValue(objectValue({ citizenId: idValue, buildingIndex: count, releaseAt: monthIndex })),
+      citizenOrders: arrayValue(objectValue({
+        id: idValue, action: enumValue(["arrest", "capture", "eliminate"] as const), citizenId: idValue,
+        source: count, destination: nullable(count), cost: numberValue(0), skim: numberValue(0),
+        status: enumValue(Object.keys(citizenOrderStatusLabels) as (keyof typeof citizenOrderStatusLabels)[]),
+      })),
+    }),
+    elapsed: numberValue(0, 5), warnedRelations: booleanValue, nextCitizenId: idValue,
+    nextTouristId: idValue, nextCitizenOrderId: idValue, nextBuildingId: idValue, baseModifiers: modifiersParser(buildingType),
+  });
+  const save = parser(value, "game");
+  const state = save.state;
+  if (save.elapsed >= 5) invalidSave("game.elapsed", "a partial month must be less than five seconds");
+  const living = new Set(state.citizenIds);
+  const buildingAt = (index: number) => state.placed[index] ?? invalidSave("game.state", "missing building reference");
+  uniqueIds(state.citizenIds, "game.state.citizenIds");
+  uniqueIds(state.placed.map((entry) => entry.id), "game.state.placed");
+  uniqueIds(state.touristGuests.flat(), "game.state.touristGuests");
+  uniqueIds(state.citizenOrders.map((entry) => entry.id), "game.state.citizenOrders");
+  uniqueIds(state.citizenOrders.map((entry) => entry.citizenId), "game.state.citizenOrders");
+  uniqueIds(state.prisoners.map((entry) => entry.citizenId), "game.state.prisoners");
+  if (living.size !== state.population || Object.keys(state.citizenNeeds).length !== state.population
+    || state.citizenIds.some((id) => !state.citizenNeeds[id])) invalidSave("game.state", "citizen population and needs disagree");
+  if (Object.keys(state.citizenProfiles).length !== state.population || state.citizenIds.some((id) => !state.citizenProfiles[id])) invalidSave("game.state", "citizen population and profiles disagree");
+  if (Object.keys(state.citizenWorkplaces).length !== state.population || state.citizenIds.some((id) => state.citizenWorkplaces[id] === undefined)) invalidSave("game.state", "citizen population and employment disagree");
+  if (Object.keys(state.citizenSchools).length !== state.population || state.citizenIds.some((id) => state.citizenSchools[id] === undefined)) invalidSave("game.state", "citizen population and enrollment disagree");
+  if (state.employmentMode === "pooled" && state.schoolingMode !== "credits") invalidSave("game.state.schoolingMode", "school attendance requires individual employment");
+  if (state.employmentMode === "pooled" && state.workExperienceMode !== "assigned") invalidSave("game.state.workExperienceMode", "work attendance requires individual employment");
+  if (state.educationProgress.highSchool >= 1 || state.educationProgress.college >= 1) invalidSave("game.state.educationProgress", "unsettled graduation credits");
+  if (state.schoolingMode === "attendance" && (state.educationProgress.highSchool || state.educationProgress.college)) invalidSave("game.state.educationProgress", "attendance cannot use legacy graduation credits");
+  const workplaces = new Map(state.placed.map((building) => [building.id, building]));
+  const currentMonth = state.year * 12 + state.month - 1;
+  const students = new Map<number, number>();
+  for (const id of state.citizenIds) {
+    const schoolId = state.citizenSchools[id];
+    if (schoolId === null) continue;
+    const school = workplaces.get(schoolId);
+    const course = school && schoolCourse(school.type);
+    if (state.schoolingMode !== "attendance" || !school || !course || state.citizenWorkplaces[id] !== null
+      || state.prisoners.some((entry) => entry.citizenId === id)
+      || citizenAge(state.citizenProfiles[id], currentMonth) < 18
+      || state.citizenProfiles[id].education !== (course === "high-school" ? "none" : "high-school")) invalidSave("game.state.citizenSchools", "invalid or ineligible student");
+    const count = (students.get(schoolId) ?? 0) + 1;
+    if (count > (buildingEffects[school.type].capacity ?? 0)) invalidSave("game.state.citizenSchools", "school capacity exceeded");
+    students.set(schoolId, count);
+  }
+  uniqueIds(state.recruitmentOrders.map((order) => order.id), "game.state.recruitmentOrders");
+  if (state.employmentMode === "pooled" && (state.overseasHires || state.recruitmentOrders.length)) invalidSave("game.state.recruitmentOrders", "individual employment is required for recruitment");
+  for (const order of state.recruitmentOrders) {
+    const building = workplaces.get(order.buildingId);
+    if (order.id > state.overseasHires || order.buildingId >= save.nextBuildingId
+      || building && building.type !== order.buildingType || buildingEffects[order.buildingType].education !== order.education
+      || order.requestedAt > currentMonth || order.arrivesAt !== order.requestedAt + 1
+      || order.cost !== overseasRecruitmentCost(order.education, order.id - 1)) invalidSave("game.state.recruitmentOrders", "invalid recruitment order or fee");
+  }
+  const dismissalKeys = new Set<string>();
+  for (const dismissal of state.employmentDismissals) {
+    const key = `${dismissal.citizenId}:${dismissal.buildingId}`;
+    const building = workplaces.get(dismissal.buildingId);
+    if (state.employmentMode !== "individual" || !living.has(dismissal.citizenId) || dismissal.reapplyAt <= currentMonth
+      || dismissal.buildingId >= save.nextBuildingId || building && building.type !== dismissal.buildingType
+      || dismissalKeys.has(key)) invalidSave("game.state.employmentDismissals", "invalid dismissal history");
+    dismissalKeys.add(key);
+  }
+  for (const building of state.placed) {
+    if (building.type === "road" && ((building.x - GRID_TILE_SIZE / 2) % GRID_TILE_SIZE !== 0
+      || (building.z - GRID_TILE_SIZE / 2) % GRID_TILE_SIZE !== 0)) invalidSave("game.state.placed", "road tiles must be centered on the grid");
+    if (building.workerLimit !== undefined && building.workerLimit > buildings.find((definition) => definition.id === building.type)!.jobs) invalidSave("game.state.placed", "vacancy limit exceeds job capacity");
+  }
+  const employees = new Map<number, number>();
+  for (const id of state.citizenIds) {
+    const workplace = state.citizenWorkplaces[id];
+    if (workplace === null) continue;
+    const building = workplaces.get(workplace);
+    if (state.employmentMode !== "individual" || !building || state.prisoners.some((prisoner) => prisoner.citizenId === id)
+      || !qualifiedForBuilding(state.citizenProfiles[id], building)
+      || state.employmentDismissals.some((entry) => entry.citizenId === id && entry.buildingId === workplace)
+      || save.baseModifiers.closedBuildingTypes.includes(building.type)
+      || state.activeEdicts.some((entry) => edictDefinitions.find((edict) => edict.id === entry.id)!.modifiers?.closedBuildingTypes?.includes(building.type))) invalidSave("game.state.citizenWorkplaces", "invalid or unqualified employee");
+    const count = (employees.get(workplace) ?? 0) + 1;
+    if (count > (building.workerLimit ?? buildings.find((definition) => definition.id === building.type)!.jobs)) invalidSave("game.state.citizenWorkplaces", "workplace capacity exceeded");
+    employees.set(workplace, count);
+  }
+  if (students.size) {
+    const modifiers = combineEdictModifiers(save.baseModifiers, state.activeEdicts.map((entry) => entry.id));
+    const schoolState = { placed: state.placed, buildingOperation: employmentStaffing({ ...state, modifiers }) };
+    state.placed.forEach((building, index) => {
+      if ((students.get(building.id) ?? 0) > schoolCapacity(schoolState, index)) invalidSave("game.state.citizenSchools", "staffed school capacity exceeded");
+    });
+  }
+  if (state.employmentMode === "individual") {
+    const educated = countEducation(state.citizenProfiles, state.citizenIds);
+    if (educated.highSchool !== state.educated.highSchool || educated.college !== state.educated.college) invalidSave("game.state.educated", "degrees disagree with citizen qualifications");
+  }
+  if (state.touristGuests.length !== state.placed.length) invalidSave("game.state.touristGuests", "lodging array does not match buildings");
+  for (const id of Object.keys(state.citizenServiceUsage)) buildingAt(Number(id));
+  for (const profile of Object.values(state.citizenProfiles)) {
+    if (!profile.name.trim() || profile.bornAt > profile.arrivedAt || profile.arrivedAt > currentMonth) invalidSave("game.state.citizenProfiles", "invalid name or life dates");
+    if (profile.arrivalDockId !== undefined) {
+      const dock = workplaces.get(profile.arrivalDockId);
+      if (profile.birthplace !== "Overseas" || profile.arrivalDockId >= save.nextBuildingId
+        || dock && dock.type !== "dock") invalidSave("game.state.citizenProfiles", "invalid historic arrival dock");
+    }
+    if (profile.lastWorkedAt !== undefined && (profile.lastWorkedAt < profile.arrivedAt
+      || profile.lastWorkedAt > currentMonth || !Object.values(profile.experience).some((months) => months > 0))) invalidSave("game.state.citizenProfiles", "invalid work attendance date or missing profession experience");
+    if (profile.learning && (profile.learning.highSchool >= 1 || profile.learning.college >= 1
+      || profile.learning.highSchool > 0 && profile.education !== "none"
+      || profile.learning.college > 0 && profile.education !== "high-school"
+      || profile.learning.lastAttendedAt !== null && (profile.learning.lastAttendedAt > currentMonth || profile.learning.lastAttendedAt < profile.arrivedAt)
+      || profile.learning.lastAttendedAt === null && (profile.learning.highSchool > 0 || profile.learning.college > 0))) invalidSave("game.state.citizenProfiles", "invalid learning progress or attendance date");
+  }
+  for (const needs of Object.values(state.citizenNeeds)) {
+    for (const visit of Object.values(needs.lastVisits)) {
+      if (visit.month > currentMonth) invalidSave("game.state.citizenNeeds", "service visit is in the future");
+      if (visit.buildingIndex !== null) {
+        const provider = buildingAt(visit.buildingIndex);
+        if (provider.id !== visit.buildingId || provider.type !== visit.buildingType) invalidSave("game.state.citizenNeeds", "service provider identity disagrees");
+      }
+    }
+  }
+  for (const prisoner of state.prisoners) {
+    if (!living.has(prisoner.citizenId) || prisoner.releaseAt <= currentMonth
+      || !["prison", "colonial-fort"].includes(buildingAt(prisoner.buildingIndex).type)) invalidSave("game.state.prisoners", "invalid detention");
+  }
+  for (const order of state.citizenOrders) {
+    const source = buildingAt(order.source);
+    if (!living.has(order.citizenId) || source.type !== (order.action === "eliminate" ? "guard-station" : "police-station")
+      || order.skim > order.cost) invalidSave("game.state.citizenOrders", "invalid target, source or payment");
+    if (order.action === "eliminate" ? order.destination !== null
+      : order.destination === null || buildingAt(order.destination).type !== (order.action === "arrest" ? "prison" : "colonial-fort")) invalidSave("game.state.citizenOrders", "invalid detention destination");
+  }
+  for (const entry of state.activeEdicts) {
+    const personal = edictDefinitions.find((edict) => edict.id === entry.id)!.category === "people";
+    if (personal ? entry.citizenId === undefined || !living.has(entry.citizenId) : entry.citizenId !== undefined) invalidSave("game.state.activeEdicts", "invalid edict target");
+  }
+  if (state.election?.opponentId !== null && state.election?.opponentId !== undefined && !living.has(state.election.opponentId)) invalidSave("game.state.election", "missing opponent");
+  for (const [next, used] of [
+    [save.nextCitizenId, state.citizenIds], [save.nextBuildingId, state.placed.map((entry) => entry.id)],
+    [save.nextTouristId, state.touristGuests.flat()], [save.nextCitizenOrderId, state.citizenOrders.map((entry) => entry.id)],
+  ] as const) {
+    if (used.some((id) => id >= next)) invalidSave("game", "identity allocator would reuse an existing ID");
+  }
+  return save;
+}
+
+const trueValue: Parser<true> = (value, path) => value === true ? true : invalidSave(path, "expected true");
+
+export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
+  "money", "slushFund", "population", "month", "year", "paused", "speed", "placed",
+  "citizenIds", "citizenProfiles", "citizenNeeds", "citizenServiceUsage", "touristGuests", "educated", "superpowers",
+  "employmentMode", "workExperienceMode", "citizenWorkplaces", "educationProgress", "employmentDismissals", "recruitmentOrders", "overseasHires", "schoolingMode", "citizenSchools",
+  "rebels", "rngSeed", "nextElectionAt", "election", "lastElectionResult", "electionRefusals",
+  "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
+];

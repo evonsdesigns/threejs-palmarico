@@ -1,10 +1,25 @@
-import React, { useSyncExternalStore } from "react";
-import { buildings, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
 import { buildingEffects } from "../logic/building-effects";
+import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
+import { buildingOccupants } from "../logic/building-occupants";
+import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
+import { currentMonthIndex } from "../logic/edicts";
+import { schoolCapacity, schoolCourse } from "../logic/education";
+import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
 
 const BuildingDetails: React.FC = () => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const occupancy = useSyncExternalStore(buildingOccupants.subscribe, buildingOccupants.getSnapshot);
+  const [demolitionId, setDemolitionId] = useState<number | null>(null);
+  const [dismissalId, setDismissalId] = useState<number | null>(null);
+  const [recruitmentQuote, setRecruitmentQuote] = useState<{ buildingId: number; cost: number } | null>(null);
+  useEffect(() => { setDemolitionId(null); setDismissalId(null); setRecruitmentQuote(null); }, [state.inspectedBuilding]);
+  const assignments = useMemo(() => {
+    const plans = planCitizenAssignments(state);
+    return new Map(state.citizenIds.map((id, citizen) => [id, plans[citizen]]));
+  }, [state.placed, state.citizenIds, state.prisoners, state.citizenWorkplaces, state.employmentMode, state.citizenSchools, state.schoolingMode]);
   const index = state.inspectedBuilding;
   if (index === null) return null;
   const building = state.placed[index];
@@ -12,139 +27,338 @@ const BuildingDetails: React.FC = () => {
   const effect = buildingEffects[building.type];
   const producedGood = buildingProducedGood(building);
   const educationName = effect.education === "high-school" ? "High school" : effect.education === "college" ? "College" : "None";
+  const recruitment = effect.education ? {
+    cost: overseasRecruitmentCost(effect.education, state.overseasHires),
+    reason: game.recruitmentUnavailableReason(building.id),
+  } : null;
   const operation = state.buildingOperation[index];
   const closed = state.modifiers.closedBuildingTypes.includes(building.type);
   const gridIndex = state.power.buildingGrid[index];
   const grid = gridIndex === null ? null : state.power.grids[gridIndex];
   const blackout = state.power.coverage[index] && !state.powered[index];
+  const staffing = state.buildingStaffing[index];
+  const services = citizenServiceNeeds(building);
+  const staff = state.citizenIds.filter((id) => assignments.get(id)?.work === index);
+  const workerLimit = building.workerLimit ?? definition.jobs;
+  const people = occupancy.buildingIndex === index ? occupancy.people.filter((person) => assignments.has(person.citizenId)) : [];
+  const guests = people.filter((person) => person.role === "guest");
+  const residents = people.filter((person) => person.role === "resident");
+  const presentStaff = new Set(people.filter((person) => person.role === "staff" && assignments.get(person.citizenId)?.work === index).map((person) => person.citizenId));
+  const tourists = state.touristGuests[index] ?? [];
+  const showGuests = services.length > 0 || effect.beds !== undefined || effect.attraction !== undefined;
+  const course = schoolCourse(building.type);
+  const students = state.citizenIds.filter((id) => assignments.get(id)?.school === index);
+  const presentStudents = new Set(people.filter((person) => person.role === "student").map((person) => person.citizenId));
+  const citizen = (id: number, status: string, staffMember = false) => {
+    const plan = assignments.get(id);
+    if (!plan) throw new Error("Cannot display an occupant who has left the island.");
+    const work = plan.work;
+    return (
+      <button key={id} type="button" className={`inspection-person${status.startsWith("Away") ? " inspection-person--away" : ""}`}
+        title={`${state.citizenProfiles[id].name} · Citizen #${id} · ${status}${staffMember && state.employmentMode === "individual" ? " · Shift-click to dismiss" : ""}`} aria-label={`Inspect citizen #${id} · ${status}`}
+        onClick={(event) => {
+          if (event.shiftKey && staffMember && state.employmentMode === "individual") { setDemolitionId(null); setRecruitmentQuote(null); setDismissalId(id); }
+          else game.inspectCitizen(id);
+        }}>
+        <CitizenSilhouette citizenId={id} profession={work === null ? undefined : state.placed[work].type} />
+        <span>#{id}</span>
+      </button>
+    );
+  };
+  const operationLabel = closed ? "Closed by edict"
+    : effect.powerDemand && !state.powered[index] ? "No power"
+      : definition.jobs > 0 && !(staffing > 0) ? "Needs staff" : "Operating";
+  const demolitionReason = game.demolitionUnavailableReason(building.id);
+  const displaced = state.citizenIds.filter((id) => assignments.get(id)?.home === index).length;
+  const detained = state.prisoners.filter((entry) => entry.buildingIndex === index).length;
+  const affectedOrders = state.citizenOrders.filter((order) => order.source === index || order.destination === index);
 
   return (
     <section className="building-details" aria-label="Building details">
       <header>
-        <strong>{definition.name}</strong>
+        <strong title={definition.name}>{definition.name}</strong>
+        <span className={`inspection-status${operation > 0 ? "" : " inspection-status--inactive"}`}>{operationLabel}</span>
         <button type="button" aria-label="Close building details" onClick={() => game.inspectBuilding(null)}>×</button>
       </header>
-      <p>{definition.description}</p>
-      {definition.housing > 0 && <p>Housing: {definition.housing}</p>}
-      {definition.jobs > 0 && <p>Jobs: {definition.jobs}</p>}
-      <p>Staffing: {Math.round((state.buildingStaffing[index] ?? 0) * 100)}% · Education: {educationName}</p>
-      {(effect.powerDemand || building.type === "electric-substation" || building.type === "electric-power-plant") && (
-        <p role={!state.powered[index] && !closed ? "status" : undefined}>
-          Power: {state.powered[index] ? "Connected" : blackout ? "Rolling blackout" : "Disconnected"}.
-          {closed ? "" : building.type === "electric-power-plant" ? ` Generating ${((effect.powerGeneration ?? 0) * state.buildingStaffing[index]).toFixed(1)} MW of ${effect.powerGeneration} MW at full staffing.${operation > 0 ? " Supplying a 24-tile radius." : " College engineers are needed."}`
-            : building.type === "electric-substation" ? (state.powered[index] ? " Extending the grid by 10 tiles." : " Connect to a staffed plant or a live substation.")
-            : blackout ? " Operations stopped by insufficient generation. Add engineers or another connected plant; substations do not generate power. Staff and upkeep are retained."
-            : !state.powered[index] ? " Operations stopped. Build a staffed power plant or extend its grid with substations. Staff and upkeep are retained." : ""}
-        </p>
-      )}
-      {effect.powerDemand !== undefined && <p>Demand: {(effect.powerDemand * state.buildingStaffing[index]).toFixed(1)} MW ({effect.powerDemand} MW at full staffing).</p>}
-      {grid && (effect.powerDemand || effect.powerGeneration || building.type === "electric-substation") && (
-        <p>Local grid: {grid.generation.toFixed(1)} MW generation; {grid.demand.toFixed(1)} MW demand; {grid.supplied.toFixed(1)} MW supplied.</p>
-      )}
-      {closed && <p>Operations stopped by edict.</p>}
-      <p>Estimated income: ${Math.round(state.buildingIncome[index] ?? 0)}/month gross · upkeep ${buildingUpkeep(building)}/month.</p>
-      {effect.capacity !== undefined && <p>Service capacity: {Math.floor(effect.capacity * operation)}; quality {effect.quality ?? "standard"}{effect.beauty ? `; beauty +${effect.beauty}` : ""}{effect.pollution ? `; pollution ${effect.pollution}` : ""}.</p>}
-      {effect.beds !== undefined && <p>Tourist beds: {Math.floor(effect.beds * operation)}; current guests: {state.buildingTourists[index] ?? 0}.</p>}
-      {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
-      {building.type === "mine" && (
-        <>
-          <label>
-            Resource
-            <select value={building.mineResource ?? "gold"} onChange={(event) => {
-              const resource = mineResources.find((item) => item === event.target.value);
-              if (!resource) throw new Error("Invalid mine resource selection.");
-              game.setBuildingMineResource(index, resource);
-            }}>
-              {mineResources.map((resource) => <option value={resource} key={resource}>{resource[0].toUpperCase() + resource.slice(1)}</option>)}
-            </select>
-          </label>
-          <p>At full staffing: 1 load/month, ${mineResourcePrices[building.mineResource ?? "gold"]}/load before bonuses and upkeep. Gold can be processed into jewelry.</p>
-          <p>Resource selection and prices are provisional; terrain deposits are not yet simulated.</p>
-        </>
-      )}
-      {building.type === "immigration-office" && (
-        <label>
-          Immigration policy
-          <select value={building.immigrationOption ?? "open"} onChange={(event) => {
-            const option = immigrationOptions.find((item) => item === event.target.value);
-            if (!option) throw new Error("Invalid immigration option.");
-            game.setBuildingImmigrationOption(index, option);
-          }}>
-            <option value="open">Open (+1 immigrant/month)</option>
-            <option value="closed">Closed (no immigration)</option>
-          </select>
-        </label>
-      )}
-      {building.type === "farm" && (
-        <>
-          <label>
-            Crop
-            <select value={building.crop ?? "corn"} onChange={(event) => {
-              const crop = farmCrops.find((item) => item === event.target.value);
-              if (!crop) throw new Error("Invalid farm crop selection.");
-              game.setBuildingCrop(index, crop);
-            }}>
-              {farmCrops.map((crop) => <option value={crop} key={crop}>{crop[0].toUpperCase() + crop.slice(1)}</option>)}
-            </select>
-          </label>
-          <p>At full staffing: {farmCropProduction[building.crop ?? "corn"].food} food, ${farmCropProduction[building.crop ?? "corn"].revenue}/month before upkeep.</p>
-        </>
-      )}
-      {building.type === "pub" && (
-        <>
-          <label>
-            Dress code
-            <select value={building.dressCode ?? "none"} onChange={(event) => {
-              const dressCode = pubDressCodes.find((item) => item === event.target.value);
-              if (!dressCode) throw new Error("Invalid pub dress code.");
-              game.setBuildingDressCode(index, dressCode);
-            }}>
-              <option value="none">No dress code</option>
-              <option value="upscale">Upscale dress code</option>
-            </select>
-          </label>
-          <p>Estimated visits: {state.pubVisitors[index]}/{pubCapacity} per month (staffed capacity: {state.pubStaffedCapacity}).</p>
-          <p>Estimated income: ${state.pubVisitors[index] * pubCharge}/month before upkeep.</p>
-          <p>Visits and income are aggregate estimates; individual needs and tourists are not simulated.</p>
-        </>
-      )}
-      {building.type === "restaurant" && (
-        <>
-          <label>
-            Table setting
-            <select value={building.tableSetting ?? "cloth"} onChange={(event) => {
-              const setting = restaurantTableSettings.find((item) => item === event.target.value);
-              if (!setting) throw new Error("Invalid restaurant table setting.");
-              game.setBuildingTableSetting(index, setting);
-            }}>
-              {restaurantTableSettings.map((setting) => (
-                <option value={setting} key={setting}>{restaurantTableSettingDetails[setting].name}</option>
-              ))}
-            </select>
-          </label>
-          <p>Service quality: {restaurantQuality(building.tableSetting)}. Upkeep: ${buildingUpkeep(building)}/month.</p>
-          <p>Estimated visits: {state.restaurantVisitors[index]}/{restaurantCapacity} per month (staffed capacity: {state.restaurantStaffedCapacity}).</p>
-          <p>Estimated income: ${state.restaurantVisitors[index] * restaurantCharge}/month before upkeep.</p>
-          <p>Visits and income are aggregate estimates; individual needs and tourists are not simulated.</p>
-        </>
-      )}
-      {building.type === "teamsters-office" && (
-        <>
-          <label>
-            Work hours
-            <select value={building.workMode ?? "normal"} onChange={(event) => {
-              const mode = teamsterWorkModes.find((item) => item === event.target.value);
-              if (!mode) throw new Error("Invalid teamster work mode.");
-              game.setBuildingWorkMode(index, mode);
-            }}>
-              {teamsterWorkModes.map((mode) => <option value={mode} key={mode}>{teamsterWorkModeDetails[mode].name}</option>)}
-            </select>
-          </label>
-          <p>This office: +{Math.round(teamsterWorkModeDetails[building.workMode ?? "normal"].hauling * 100)}% hauling, approval {teamsterWorkModeDetails[building.workMode ?? "normal"].approval >= 0 ? "+" : ""}{teamsterWorkModeDetails[building.workMode ?? "normal"].approval}.</p>
-          <p>Island hauling bonus to farm and ranch income: {Math.round(state.haulingBonus * 100)}% (all offices combined, up to {Math.round(maxHaulingBonus * 100)}%, scaled by staffing).</p>
-          <p>Hauling is an aggregate estimate; individual teamsters and goods are not simulated yet.</p>
-        </>
-      )}
+      <div className="inspection-body">
+        <div className="inspection-column">
+          <p className="inspection-description">{definition.description}</p>
+          <dl className="inspection-metrics">
+            <div><dt>Gross / month</dt><dd>${Math.round(state.buildingIncome[index] ?? 0).toLocaleString()}</dd></div>
+            <div><dt>Base upkeep / month</dt><dd>${buildingUpkeep(building).toLocaleString()}</dd></div>
+            {state.employmentMode === "individual" && definition.jobs > 0 && <div><dt>Payroll / month</dt><dd>${state.buildingPayroll[index]}</dd></div>}
+            {buildingHasProduction(building) && <div title="Operational staffing with an estimated profession-specific worker-skill bonus. Factory processing also needs available inputs."><dt>Production efficiency</dt><dd>{Math.round(state.buildingProductivity[index] * 100)}%</dd></div>}
+            {definition.housing > 0 && <div><dt>Housing capacity</dt><dd>{definition.housing}</dd></div>}
+            {services.length > 0 ? (
+              <>
+                <div><dt>Visits this month</dt><dd>{state.citizenServiceUsage[index] ?? 0} / {citizenServiceCapacity(state, index)}</dd></div>
+                {services.map((need) => <div key={need} title={state.employmentMode === "individual" ? "Includes an estimated quality bonus from assigned workers' experience in this profession." : undefined}><dt>{citizenNeedLabels[need]} quality</dt><dd>{citizenServiceQuality(state, index, need)}</dd></div>)}
+              </>
+            ) : effect.capacity !== undefined && (
+              <div><dt>Service capacity</dt><dd>{Math.floor(effect.capacity * operation)}</dd></div>
+            )}
+            {!services.length && effect.quality !== undefined && <div title={state.employmentMode === "individual" ? "Includes an estimated quality bonus from assigned workers' experience in this profession." : undefined}><dt>Service quality</dt><dd>{buildingServiceQuality(state, index)}</dd></div>}
+            {effect.beds !== undefined && <div><dt>Tourist guests / beds</dt><dd>{state.buildingTourists[index] ?? 0} / {Math.floor(effect.beds * operation)}</dd></div>}
+          </dl>
+          {buildingHasProduction(building) && state.employmentMode === "individual"
+            && <p className="inspection-note">Worker skill: +{state.buildingSkill[index]}% (estimated, maximum +15%). Long commutes slow skill growth; monthly output is still assignment-based.{effect.consumes && " Factory processing is limited by available inputs."}</p>}
+          {!services.length && effect.quality !== undefined && state.employmentMode === "individual"
+            && <p className="inspection-note">Quality includes estimated staff skill. Tourist movement, satisfaction and spending are not yet driven by this rating.</p>}
+          {effect.beauty !== undefined && <p>Beauty: +{effect.beauty}</p>}
+          {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
+          {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
+          <div className="inspection-demolition">
+            {demolitionId === building.id ? (
+              <>
+                <p role="status">Demolish {definition.name}? Removal is immediate, with no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
+                {displaced > 0 && <p>{displaced} resident(s) will need another home; shacks appear if housing is insufficient.</p>}
+                {detained > 0 && <p>{detained} detainee(s) will be released.</p>}
+                {affectedOrders.length > 0 && <p>{affectedOrders.length} security order(s) will be cancelled and ${affectedOrders.reduce((sum, order) => sum + order.cost, 0)} refunded.</p>}
+                <div className="inspection-demolition__actions">
+                  <button type="button" onClick={() => {
+                    setDemolitionId(null);
+                    const error = game.demolishBuilding(building.id);
+                    if (error) game.notify(error);
+                  }}>Confirm demolition</button>
+                  <button type="button" onClick={() => setDemolitionId(null)}>Keep building</button>
+                </div>
+              </>
+            ) : (
+              <button type="button" disabled={demolitionReason !== null} title={demolitionReason ?? "Remove this building"}
+                onClick={() => { setDismissalId(null); setRecruitmentQuote(null); setDemolitionId(building.id); }}>Demolish building</button>
+            )}
+            {demolitionReason && <p className="inspection-note">{demolitionReason}</p>}
+          </div>
+        </div>
+        <div className="inspection-column">
+          {definition.jobs > 0 && (
+            <div className="inspection-staff">
+              <h3 className="inspection-people-heading">Staff <span>{staff.length} / {definition.jobs} assigned</span></h3>
+              <div className="inspection-people" aria-label="Assigned staff">
+                {staff.map((id) => citizen(id, presentStaff.has(id) ? "At work" : "Away", true))}
+                {Array.from({ length: definition.jobs - staff.length }, (_, slot) => {
+                  const blocked = state.employmentMode === "individual" && staff.length + slot >= workerLimit;
+                  return <span key={`vacant-${slot}`} className="inspection-person inspection-person--vacant"
+                    title={blocked ? "Closed job slot" : "Vacant job"} aria-label={blocked ? "Closed job slot" : "Vacant job"}>{blocked ? "×" : "—"}</span>;
+                })}
+              </div>
+              <p className="inspection-note">{presentStaff.size} inside · Dimmed staff are away.</p>
+              <p>Operational staffing: {Math.round(staffing * 100)}% {state.employmentMode === "pooled" && <span className="inspection-note">(legacy pooled estimate)</span>}</p>
+              {state.employmentMode === "individual" && <>
+                <p className="inspection-note">{state.workExperienceMode === "attendance"
+                  ? `${staff.filter((id) => state.citizenProfiles[id].lastWorkedAt === currentMonthIndex(state)).length} / ${staff.length} current staff have practiced this month. Experience requires a completed shift; payroll remains monthly.`
+                  : "Legacy experience accrues from assigned months, not completed shifts."}</p>
+                <label>Monthly wage per worker
+                  <select value={buildingWage(building)} onChange={(event) => {
+                    const error = game.setBuildingWage(building.id, Number(event.target.value));
+                    if (error) game.notify(error);
+                  }}>
+                    {Array.from({ length: 50 }, (_, wage) => <option key={wage + 1} value={wage + 1}>${wage + 1}</option>)}
+                  </select>
+                </label>
+                <label>Open job slots
+                  <select value={workerLimit} onChange={(event) => {
+                    const error = game.setBuildingWorkerLimit(building.id, Number(event.target.value));
+                    if (error) game.notify(error);
+                  }}>
+                    {Array.from({ length: definition.jobs + 1 }, (_, limit) => <option key={limit} value={limit} disabled={limit < staff.length}>{limit} / {definition.jobs}</option>)}
+                  </select>
+                </label>
+                <p className="inspection-note">Shift-click a staff silhouette to dismiss. Occupied slots must be vacated before closing.</p>
+                {recruitment && <>
+                  <button type="button" disabled={recruitment.reason !== null}
+                    title={recruitment.reason ?? "Recruit a qualified adult from overseas"}
+                    onClick={() => {
+                      setDismissalId(null); setDemolitionId(null);
+                      setRecruitmentQuote({ buildingId: building.id, cost: recruitment.cost });
+                    }}>
+                    <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+                      <path d="M1 4 8 1l7 3-7 3zM4 6v3q4 3 8 0V6l-4 2zM14 5v5" fill={effect.education === "college" ? "#91cb91" : "#78b9ef"} />
+                    </svg>{" "}Recruit {educationName.toLowerCase()} worker · ${recruitment.cost.toLocaleString()} (estimated)</button>
+                  {recruitment.reason && <p className="inspection-note">{recruitment.reason}</p>}
+                  {recruitmentQuote?.buildingId === building.id && <div role="status">
+                    <p>Pay ${recruitmentQuote.cost.toLocaleString()} to recruit a {educationName.toLowerCase()} worker? The fee is non-refundable. Arrival is next month at an open Dock; fee and timing are estimates. They may take another available job.</p>
+                    <button type="button" onClick={() => {
+                      const error = game.recruitEducatedWorker(building.id, recruitmentQuote.cost);
+                      setRecruitmentQuote(null);
+                      if (error) game.notify(error);
+                    }}>Confirm overseas recruitment</button>
+                    <button type="button" onClick={() => setRecruitmentQuote(null)}>Cancel recruitment</button>
+                  </div>}
+                  {state.recruitmentOrders.filter((order) => order.buildingId === building.id).map((order) =>
+                    <p key={order.id} className="inspection-note">Recruit #{order.id}: {order.education === "college" ? "college" : "high-school"} worker · ${order.cost} paid · {order.arrivesAt > currentMonthIndex(state) ? "due next month" : "waiting for next open-dock arrival"}.</p>)}
+                </>}
+                {dismissalId !== null && state.citizenWorkplaces[dismissalId] === building.id && <div role="status">
+                  <p>Dismiss {state.citizenProfiles[dismissalId].name}? They cannot reapply to this building for two years. Other qualified citizens can fill the vacancy.</p>
+                  <button type="button" onClick={() => {
+                    const error = game.dismissCitizenWorker(dismissalId, building.id);
+                    setDismissalId(null);
+                    if (error) game.notify(error);
+                  }}>Confirm dismissal</button>
+                  <button type="button" onClick={() => {
+                    const error = game.dismissCitizenWorker(dismissalId, building.id, true);
+                    setDismissalId(null);
+                    if (error) game.notify(error);
+                  }}>Dismiss and close slot</button>
+                  <button type="button" onClick={() => setDismissalId(null)}>Keep worker</button>
+                </div>}
+              </>}
+            </div>
+          )}
+          {course && <section aria-label="Enrolled students">
+            <h3 className="inspection-people-heading">Students <span>{students.length} / {schoolCapacity(state, index)} staffed seats</span></h3>
+            {state.schoolingMode === "credits" ? <p className="inspection-note">Legacy graduation credits. Enable actual school attendance in the Game menu.</p> : <>
+              <div className="inspection-people">
+                {students.map((id) => {
+                  const progress = state.citizenProfiles[id].learning?.[course === "high-school" ? "highSchool" : "college"] ?? 0;
+                  return citizen(id, `${presentStudents.has(id) ? "In class" : "Away"} · ${Math.floor(progress * 100)}% learned`);
+                })}
+              </div>
+              <p className="inspection-note">{presentStudents.size} inside · Enrollment is unpaid and requires an educated job prospect. Existing students keep their place while the school operates.</p>
+              <p className="inspection-note">Estimated course length: {course === "high-school" ? 12 : 24} completed monthly visits at full staffing and normal education policy. Partial staffing slows learning.</p>
+              {!students.length && <p className="inspection-note">No eligible unemployed adults enrolled.</p>}
+            </>}
+          </section>}
+          {showGuests && (
+            <section className="inspection-guests" aria-label="Building guests">
+              <h3 className="inspection-people-heading">Guests <span>{guests.length + tourists.length}{effect.beds !== undefined ? " staying / visiting" : " inside"}</span></h3>
+              <div className="inspection-people">
+                {guests.map(({ citizenId }) => citizen(citizenId, "Visiting"))}
+                {tourists.map((id) => (
+                  <span key={`tourist-${id}`} className="inspection-person inspection-person--tourist" role="img"
+                    aria-label={`Tourist guest #${id} · Staying here`} title={`Tourist guest #${id} · Staying here`}>
+                    <CitizenSilhouette citizenId={id + 1000000} />
+                    <span>T{id}</span>
+                  </span>
+                ))}
+              </div>
+              {!guests.length && !tourists.length && <p className="inspection-note">No guests {effect.beds !== undefined ? "staying here" : "inside right now"}.</p>}
+              {!!tourists.length && <p className="inspection-note">T = registered tourist. Tourist movement is not simulated.</p>}
+            </section>
+          )}
+          {definition.housing > 0 && (
+            <section aria-label="Residents inside">
+              <h3 className="inspection-people-heading">Residents <span>{residents.length} inside</span></h3>
+              <div className="inspection-people">{residents.map(({ citizenId }) => citizen(citizenId, "At home"))}</div>
+              {!residents.length && <p className="inspection-note">Nobody home right now.</p>}
+            </section>
+          )}
+          <p>Education: {educationName}</p>
+          {(effect.powerDemand || building.type === "electric-substation" || building.type === "electric-power-plant") && (
+            <p role={!state.powered[index] && !closed ? "status" : undefined}>
+              Power: {state.powered[index] ? "Connected" : blackout ? "Rolling blackout" : "Disconnected"}.
+              {closed ? "" : building.type === "electric-power-plant" ? ` Generating ${((effect.powerGeneration ?? 0) * state.buildingStaffing[index]).toFixed(1)} MW of ${effect.powerGeneration} MW at full staffing.${operation > 0 ? " Supplying a 24-tile radius." : " College engineers are needed."}`
+                : building.type === "electric-substation" ? (state.powered[index] ? " Extending the grid by 10 tiles." : " Connect to a staffed plant or a live substation.")
+                  : blackout ? " Operations stopped by insufficient generation. Add engineers or another connected plant; substations do not generate power. Staff and upkeep are retained."
+                    : !state.powered[index] ? " Operations stopped. Build a staffed power plant or extend its grid with substations. Staff and upkeep are retained." : ""}
+            </p>
+          )}
+          {effect.powerDemand !== undefined && <p>Demand: {(effect.powerDemand * state.buildingStaffing[index]).toFixed(1)} MW ({effect.powerDemand} MW at full staffing).</p>}
+          {grid && (effect.powerDemand || effect.powerGeneration || building.type === "electric-substation") && (
+            <p>Local grid: {grid.generation.toFixed(1)} MW generation; {grid.demand.toFixed(1)} MW demand; {grid.supplied.toFixed(1)} MW supplied.</p>
+          )}
+          {closed && <p>Operations stopped by edict.</p>}
+          {building.type === "mine" && (
+            <>
+              <label>
+                Resource
+                <select value={building.mineResource ?? "gold"} onChange={(event) => {
+                  const resource = mineResources.find((item) => item === event.target.value);
+                  if (!resource) throw new Error("Invalid mine resource selection.");
+                  game.setBuildingMineResource(index, resource);
+                }}>
+                  {mineResources.map((resource) => <option value={resource} key={resource}>{resource[0].toUpperCase() + resource.slice(1)}</option>)}
+                </select>
+              </label>
+              <p>At full staffing: 1 load/month, ${mineResourcePrices[building.mineResource ?? "gold"]}/load before bonuses and upkeep. Gold can be processed into jewelry.</p>
+              <p>Resource selection and prices are provisional; terrain deposits are not yet simulated.</p>
+            </>
+          )}
+          {building.type === "immigration-office" && (
+            <label>
+              Immigration policy
+              <select value={building.immigrationOption ?? "open"} onChange={(event) => {
+                const option = immigrationOptions.find((item) => item === event.target.value);
+                if (!option) throw new Error("Invalid immigration option.");
+                game.setBuildingImmigrationOption(index, option);
+              }}>
+                <option value="open">Open (+1 immigrant/month)</option>
+                <option value="closed">Closed (no immigration)</option>
+              </select>
+            </label>
+          )}
+          {building.type === "farm" && (
+            <>
+              <label>
+                Crop
+                <select value={building.crop ?? "corn"} onChange={(event) => {
+                  const crop = farmCrops.find((item) => item === event.target.value);
+                  if (!crop) throw new Error("Invalid farm crop selection.");
+                  game.setBuildingCrop(index, crop);
+                }}>
+                  {farmCrops.map((crop) => <option value={crop} key={crop}>{crop[0].toUpperCase() + crop.slice(1)}</option>)}
+                </select>
+              </label>
+              <p>At full staffing: {farmCropProduction[building.crop ?? "corn"].food} food, ${farmCropProduction[building.crop ?? "corn"].revenue}/month before upkeep.</p>
+            </>
+          )}
+          {building.type === "pub" && (
+            <>
+              <label>
+                Dress code
+                <select value={building.dressCode ?? "none"} onChange={(event) => {
+                  const dressCode = pubDressCodes.find((item) => item === event.target.value);
+                  if (!dressCode) throw new Error("Invalid pub dress code.");
+                  game.setBuildingDressCode(index, dressCode);
+                }}>
+                  <option value="none">No dress code</option>
+                  <option value="upscale">Upscale dress code</option>
+                </select>
+              </label>
+              <p>Estimated visits: {state.pubVisitors[index]}/{pubCapacity} per month (staffed capacity: {state.employmentMode === "individual" ? Math.floor(pubCapacity * operation) : state.pubStaffedCapacity}).</p>
+              <p>Estimated income: ${state.pubVisitors[index] * pubCharge}/month before upkeep.</p>
+              <p>These income visits are aggregate estimates, separate from completed citizen service visits; tourists are not included.</p>
+            </>
+          )}
+          {building.type === "restaurant" && (
+            <>
+              <label>
+                Table setting
+                <select value={building.tableSetting ?? "cloth"} onChange={(event) => {
+                  const setting = restaurantTableSettings.find((item) => item === event.target.value);
+                  if (!setting) throw new Error("Invalid restaurant table setting.");
+                  game.setBuildingTableSetting(index, setting);
+                }}>
+                  {restaurantTableSettings.map((setting) => (
+                    <option value={setting} key={setting}>{restaurantTableSettingDetails[setting].name}</option>
+                  ))}
+                </select>
+              </label>
+              <p>Service quality: {restaurantQuality(building.tableSetting)}. Upkeep: ${buildingUpkeep(building)}/month.</p>
+              <p>Estimated visits: {state.restaurantVisitors[index]}/{restaurantCapacity} per month (staffed capacity: {state.employmentMode === "individual" ? Math.floor(restaurantCapacity * operation) : state.restaurantStaffedCapacity}).</p>
+              <p>Estimated income: ${state.restaurantVisitors[index] * restaurantCharge}/month before upkeep.</p>
+              <p>These income visits are aggregate estimates, separate from completed citizen service visits; tourists are not included.</p>
+            </>
+          )}
+          {building.type === "teamsters-office" && (
+            <>
+              <label>
+                Work hours
+                <select value={building.workMode ?? "normal"} onChange={(event) => {
+                  const mode = teamsterWorkModes.find((item) => item === event.target.value);
+                  if (!mode) throw new Error("Invalid teamster work mode.");
+                  game.setBuildingWorkMode(index, mode);
+                }}>
+                  {teamsterWorkModes.map((mode) => <option value={mode} key={mode}>{teamsterWorkModeDetails[mode].name}</option>)}
+                </select>
+              </label>
+              <p>This office: +{Math.round(teamsterWorkModeDetails[building.workMode ?? "normal"].hauling * 100)}% hauling, approval {teamsterWorkModeDetails[building.workMode ?? "normal"].approval >= 0 ? "+" : ""}{teamsterWorkModeDetails[building.workMode ?? "normal"].approval}.</p>
+              <p>Island hauling bonus to farm and ranch income: {Math.round(state.haulingBonus * 100)}% (all offices combined, up to {Math.round(maxHaulingBonus * 100)}%, scaled by staffing).</p>
+              <p>Hauling is an aggregate estimate; individual teamsters and goods are not simulated yet.</p>
+            </>
+          )}
+        </div>
+      </div>
     </section>
   );
 };

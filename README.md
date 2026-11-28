@@ -48,7 +48,28 @@ Move the cursor over dry land and click to build; trees on the site are cleared.
 indicate an obstruction (another building or a resident), terrain too steep to grade, rock, water, or insufficient funds. Press
 Escape or click the selected building again to cancel. With no construction
 selected, click a building to inspect it and change a farm's crop, a pub's
-dress code, a restaurant's table setting or a Teamster's Office's work hours. Escape closes the details. Drag or use the arrow
+dress code, a restaurant's table setting or a Teamster's Office's work hours.
+Building and citizen details replace the middle of the bottom HUD, between the
+minimap and island stats; they no longer open side popups. Building inspection
+shows finances, service visits/quality, staffing and available operating options.
+Use **Demolish building** in that same bottom panel, then confirm or keep the
+building. Removal is immediate for now and does not refund construction costs.
+Residents relocate (or build shacks if needed), unfinished visits stop, affected
+security orders refund their reserved funds, and inmates in a removed prison are
+released. The palace and pre-placed historic landmarks are protected.
+Open the small **Game menu** button beside the pause control to save/load three
+browser slots, restore the autosave, or export/import a JSON backup (up to 16 MB).
+Loading or replacing a slot requires confirmation. Autosave runs every three game
+months and can be disabled in the menu; the preference is kept in this browser.
+The menu also offers a new normal island, restart of this page's starting setup,
+and an end-of-reign summary. Starting over does not delete your save slots.
+Saves include modified terrain, surviving trees, building identities/options,
+individual needs, indoor visits/routes, security reservations/units, edicts,
+elections, RNG, calendar/daylight timing and camera view. Invalid files and storage
+failures are reported without silently discarding the current island or prior slot.
+Citizen inspection shows personal needs, home/work and edict/order status.
+Close the details or press Escape to return to the previous menu; Build, Edicts
+and View also leave inspection. Drag or use the arrow
 keys to pan; scroll or use the minimap buttons to zoom. The minimap buttons also
 rotate the camera. The minimap outlines the camera's view at sea level; click
 the map to move there, or focus it and use the arrow keys to pan. In the stats panel, click the green bars to select game speed
@@ -90,7 +111,8 @@ allocated in construction order. Capacity is reduced by the island-wide
 staffing ratio, rounded down, and each visit earns $15 before upkeep. Inspect a
 pub to see its estimated visits and income. These are prototype assumptions:
 individual citizens, actual wealth, tourists and service quality effects are
-not included in pub visit estimates yet; service quality does not alter visit routing.
+not included in pub income estimates yet. Actual citizen service trips separately
+consider personal needs, quality, distance, operation, capacity and dress code.
 
 Restaurants cost $2,000, provide two cook jobs, and seat up to ten diners with
 base service quality 40. Choose a table setting when placing or inspecting one:
@@ -134,10 +156,146 @@ and as the population grows. They take varied routes around buildings, trees
 and one another on dry land, including gaps between buildings that are wide
 enough to pass. When they reach a home, workplace or service they go inside and
 disappear from view for a while before stepping out again. Residents only enter
-their own home; they never go inside other residents' housing. These routines are a visual first step: people do not yet use roads, and their
-individual movements do not yet drive production, needs or the aggregate pub
-visit estimates. The game currently has no save system, individual citizen needs or roads. Elections and superpower relations now create win/loss conditions.
+their own home; they never go inside other residents' housing. Individual movement
+now drives personal service satisfaction, but not production or aggregate pub and
+restaurant income estimates. The game has versioned save/load and optional roads.
+Elections and superpower relations create win/loss conditions.
+
+Build → Infrastructure → Road places 1×1 dirt-road tiles. Drag to pave a
+continuous, gap-free route; Shift-drag removes only roads. Paving charges once
+per new tile, including current construction-cost policies; overlapping existing
+roads costs nothing. Roads can also be inspected and demolished in the bottom HUD.
+People and dispatched officers favor faster road routes and move 50% faster on
+paved ground, returning to ordinary speed at road edges. Unpaved travel still
+works. The $10 base price and speed bonus are Palmarico estimates; grading remains
+instant and uses existing dry-land/cliff rules. Actual cart/goods hauling is pending.
+Roads persist in version-7 saves and render as a batched surface rather than one
+draw call per tile.
+
+Citizen details also show a persistent generated name, calendar age, birthplace
+and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
+resident $100 once. Cash survives expiry of the temporary respect effects and
+save/load. Version-1/2 saves migrate to version 7 without replaying historical
+edict payments; version 1 receives generated adult profiles and zero initial cash.
+
+New normal islands use individual employment: one qualified job per citizen,
+matching staff silhouettes and operational staffing, editable monthly wages
+($1–$50), actual treasury payroll and persistent professional experience. Open a
+worker's building in the bottom inspector to change pay or open-job limits.
+Shift-click a worker silhouette to confirm dismissal, optionally closing the vacancy.
+Fired workers cannot reapply to that employer for two years; replacing a demolished
+building creates a different employer. These controls and restrictions survive saves;
+version-3 saves migrate with their existing jobs and an empty dismissal history.
+Citizen inspection shows reapplication restrictions and estimated job satisfaction:
+pay relative to education and unemployment affect personal respect and election support.
+Detained citizens and enrolled students receive no extra unemployment penalty; pooled islands retain their
+previous ratings. Educated-worker delegation rewards create two real high-school
+graduates in individual mode; these delegation gifts still arrive immediately.
+Educated workplaces also offer confirmed overseas recruitment, with estimated
+escalating fees and a saved next-month arrival queue. Recruits enter near an open
+dock as real qualified citizens; missing docks delay them. Fees are charged once,
+and closing/demolishing the intended workplace does not cancel paid travel or
+guarantee a job. Inbound workers appear in inspection and the almanac. Version-4
+saves migrate without inventing historical hiring fees or arrivals.
+Ordinary immigrants and delegation arrivals on individual islands also enter near
+an open Dock when available, then walk to their routines. Existing citizens are
+not relocated, and reloading preserves arrivals' saved positions. Without an open
+Dock these arrivals retain the inland fallback; only paid recruits wait for a
+Dock. Airport passenger travel and actual ship schedules remain unimplemented.
+Street characters and bottom-inspector silhouettes share occupational clothing
+colors for medical, clergy, police/prison, military, office/media and teaching
+staff. Farmers retain straw hats. Changing jobs or becoming unemployed updates
+clothes while preserving identity; saved jobs reconstruct the same appearance.
+These are Palmarico-specific color cues, not completed profession/life-stage models.
+Retained professional experience improves completed citizen services, with a bounded
+estimated quality bonus shown in building inspection. Novices dilute the bonus and
+experience in unrelated professions does not count.
+New normal islands earn one profession-experience month only after completing
+an indoor work shift, capped once per calendar month even after changing jobs.
+Travel and unfinished or interrupted shifts earn nothing. This growth rate is a
+Palmarico estimate. Version-1–6 saves and the showcase retain assigned-month
+experience until confirmed conversion in the Game menu; existing skills, jobs
+and cash stay intact. Version 7 saves pending shifts and the last practiced month,
+including mid-shift export/import without replaying rewards.
+Monthly payroll and base production remain assignment-based, not attendance-based.
+Individual farm, ranch, fishing, mining, logging and factory output now includes
+the same bounded profession-skill estimate: up to +15%, averaged across current
+staff with each worker capped at 60 practiced months. Novices dilute it; unrelated
+experience does not count. Production efficiency appears in bottom inspection.
+Raw output and food supply increase together; skilled factory capacity still
+requires available inputs. Individual lumber mills no longer create lumber without
+processing logs. Pooled economies retain their old rates. Longer commutes delay
+skill growth, but there is not yet a direct missed-shift production penalty or
+real goods inventory/hauling.
+Tourist-facility inspection uses the same bounded staff-skill quality estimate.
+Novices dilute it; unrelated experience does not count, and pooled quality is
+unchanged. Tourist movement, satisfaction, arrivals and receipts are still
+aggregate estimates and do not yet use this rating.
+Existing saves and the developer showcase retain the old pooled economy until you explicitly enable
+individual employment in the Game menu; save a backup before converting.
+New normal islands also use actual school attendance. Unemployed adults enroll
+when staffed seats and better-paying educated vacancies are available. Students
+walk to school, appear as distinct student silhouettes in bottom inspection, and
+earn learning progress only after completed classes, at most once each month.
+Estimated courses take 12 high-school or 24 college monthly visits at full staffing
+and normal education policy; partial staffing slows progress. Graduates apply for
+real jobs, and interrupted enrollment retains learning progress across saves.
+Version-1–5 saves keep legacy graduation credits until you explicitly enable
+school attendance in the Game menu. Conversion preserves degrees but clears unused
+teaching fractions; save a backup first. Employed-adult enrollment, intelligence
+and original graduation formulas remain provisional. Children, families, retirement, rent and personal service charges
+remain future work.
+
+Click a citizen, or the population readout, to inspect their food, health care,
+religion and entertainment meters. These decline over time. During service trips,
+citizens favor useful nearby facilities, including food farms, ranches, fishing
+wharves and markets. Satisfaction improves only after completing a visit inside;
+better-quality facilities can restore a higher score. Closed, unstaffed or
+unpowered services cannot help, and food services require island food production.
+Monthly capacity is shared between actual visitors, with at most one successful
+visit per need per citizen each month. These visits do not charge service fees a
+second time. Personal wellbeing affects estimated respect and election support;
+placing a building alone does not replenish these four meters.
+Needs pause while detained and resume after release. Decay, capacity rounding and
+wellbeing weights are prototype balance values; individual inventories, illnesses
+and starvation deaths are not yet simulated. The existing aggregate approval and
+production estimates remain in place.
+
+Citizens petition for elections before polling day. Accept for a twelve-month
+campaign or refuse at the cost of liberty and respect; repeated refusals provoke
+unrest. Petitions and the fair-or-rigged ballot decision one month before polling
+pause the simulation until you respond. These prompts appear as centered, textured
+paper letters with keyboard-accessible choices. Required decisions cannot be
+dismissed with Escape; ongoing campaign letters can be closed and reopened without
+blocking normal island play. The letter shows estimated support and lets you
+inspect the opponent in the bottom HUD; completed actions against that citizen
+can intimidate voters, but queued police or military orders do not.
+Early Elections starts a campaign immediately and has a three-year cooldown.
+Martial Law cancels an upcoming election. Results remain in the Almanac.
 
 Ground textures: [Cethiel's texture collection](https://opengameart.org/content/textures-collection).
 
 Newly added buildings pay operating upkeep in proportion to their staffed fraction (staffless landscape items retain fixed upkeep), keeping the development showcase affordable while preserving the original buildings’ monthly balance rules.
+
+Building inspection shows individual, clickable citizen silhouettes for assigned
+staff and current indoor guests, plus residents at home. Their appearance matches
+the street models. Tourist lodging displays individually registered guests
+separately; tourist movement is not simulated.
+
+## Performance checks
+
+Crowd collision checks use nearby-person and building spatial indexes instead of
+scanning the whole island for every step. Walking tiles and service-provider
+lookups are cached, with invalidation when terrain, buildings or snapshots change.
+Citizen and election inspectors plan only their displayed citizen's service trip.
+Simulation frequency and visual detail are unchanged.
+
+Run the synthetic CPU benchmark with:
+
+```sh
+node --experimental-strip-types --import ./tests/ts-resolve.mjs tests/residents.bench.mjs
+```
+
+It measures planning and steady walking for 100, 400 and 800 citizens with 256
+buildings, reporting median milliseconds and a deterministic position checksum.
+It does not measure rendered FPS, GPU cost or worst-case pathfinding spikes.

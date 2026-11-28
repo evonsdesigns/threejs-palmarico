@@ -151,6 +151,9 @@
   border-right: 4px ridge #705a42;
 }
 
+.hud-actions__menu { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.hud-actions__menu[hidden] { display: none; }
+
 .hud-interface .hud-actions__nav .MuiToggleButton-root {
   flex: 1;
   min-width: 83px;
@@ -177,7 +180,7 @@
 .hud-interface .hud-actions__nav .MuiToggleButton-root:hover { filter: brightness(1.15); }
 .hud-interface .hud-actions__nav .MuiToggleButton-root:focus-visible { outline: 2px solid #fff2ac; outline-offset: -4px; }
 
-.hud-actions > .MuiBox-root > .MuiToggleButtonGroup-root .MuiToggleButton-root {
+.hud-actions__menu > .MuiBox-root > .MuiToggleButtonGroup-root .MuiToggleButton-root {
   color: #382d20;
   background: var(--hud-stone);
   border: 2px ridge #a48a68;
@@ -185,7 +188,7 @@
   box-shadow: inset 0 0 5px #66513c;
   filter: sepia(.45) saturate(.8);
 }
-.hud-actions > .MuiBox-root > .MuiToggleButtonGroup-root .MuiToggleButton-root.Mui-selected {
+.hud-actions__menu > .MuiBox-root > .MuiToggleButtonGroup-root .MuiToggleButton-root.Mui-selected {
   background: linear-gradient(#c0a475, #92754c);
 }
 .hud-actions .build-tiles, .hud-actions .almanac, .hud-actions .MuiToggleButtonGroup-root { scrollbar-color: #786148 #a99573; scrollbar-width: thin; }
@@ -203,4 +206,9 @@
   .hud-interface .hud-actions__nav .MuiToggleButton-root { min-width: 48px; min-height: 0; padding: 2px; font-size: 9px; }
   .hud-tool-icon { width: 30px; height: 21px; }
   .island-stats__readout strong { font-size: 9px; }
+  .hud-interface .hud-actions--inspecting { flex-direction: column; gap: 0; }
+  .hud-interface .hud-actions--inspecting .hud-actions__nav { border-right: 0; border-bottom: 2px ridge #705a42; }
+  .hud-actions--inspecting .hud-actions__nav .MuiToggleButtonGroup-root { flex-direction: row; width: 100%; }
+  .hud-interface .hud-actions--inspecting .hud-actions__nav .MuiToggleButton-root { min-width: 0; padding: 3px 1px; }
+  .hud-actions--inspecting .hud-tool-icon { display: none; }
 }

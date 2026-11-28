@@ -1,4 +1,25 @@
 import { GRID_TILE_SIZE, type GridFootprint, type Rotation } from "./grid";
+import { arrayValue, invalidSave, numberValue, objectValue } from "./save-validation";
+
+export interface TerrainSave {
+  size: number;
+  heights: number[];
+  types: number[];
+  locked: number[];
+}
+
+export function parseTerrainSave(value: unknown): TerrainSave {
+  const save = objectValue({
+    size: numberValue(2, 512, true), heights: arrayValue(numberValue(-1000, 1000), 263169),
+    types: arrayValue(numberValue(0, 5, true), 262144),
+    locked: arrayValue(numberValue(0, 2, true), 263169),
+  })(value, "terrain");
+  if (save.size % 2 || save.heights.length !== (save.size + 1) ** 2
+    || save.locked.length !== save.heights.length || save.types.length !== save.size ** 2) {
+    invalidSave("terrain", "dimensions do not match the tile arrays");
+  }
+  return save;
+}
 
 /**
  * Tropico-style land: a height at every tile corner plus one terrain type per tile.
@@ -110,6 +131,19 @@ export class Terrain {
     this.locked = new Uint8Array((size + 1) * (size + 1));
   }
 
+  createSave(): TerrainSave {
+    return { size: this.size, heights: Array.from(this.heights), types: Array.from(this.types), locked: Array.from(this.locked) };
+  }
+
+  restoreSave(value: unknown) {
+    const save = parseTerrainSave(value);
+    if (save.size !== this.size) throw new Error("This save has a different island size.");
+    this.heights.set(save.heights);
+    this.types.set(save.types);
+    this.locked.set(save.locked);
+    this.listeners.forEach((listener) => listener({ minX: -this.half, maxX: this.half, minZ: -this.half, maxZ: this.half }));
+  }
+
   /** A deterministic island: sandy rim, rolling interior, jungle patches and a rocky north-western massif. */
   static generate(seed = 1959, size = 256): Terrain {
     const terrain = new Terrain(size);
@@ -215,7 +249,26 @@ export class Terrain {
     }
   }
 
+  releaseBuildingPad(footprint: GridFootprint, remaining: readonly GridFootprint[]) {
+    for (let z = Math.max(-this.half, footprint.minZ); z <= Math.min(this.half, footprint.minZ + footprint.sizeZ); z++) {
+      for (let x = Math.max(-this.half, footprint.minX); x <= Math.min(this.half, footprint.minX + footprint.sizeX); x++) {
+        const index = this.cornerIndex(x, z);
+        const shared = remaining.some((pad) => x >= pad.minX && x <= pad.minX + pad.sizeX
+          && z >= pad.minZ && z <= pad.minZ + pad.sizeZ);
+        if (this.locked[index] === 2 && !shared) this.locked[index] = 0;
+      }
+    }
+  }
+
   /** Can a building go here, and at what ground level will workers grade it? */
+  clone(): Terrain {
+    const terrain = new Terrain(this.size);
+    terrain.heights.set(this.heights);
+    terrain.types.set(this.types);
+    terrain.locked.set(this.locked);
+    return terrain;
+  }
+
   evaluate(footprint: GridFootprint, rotation: Rotation, coastal: boolean): TerrainSite {
     const corners: { x: number; z: number; h: number; pad: boolean }[] = [];
     for (let z = footprint.minZ; z <= footprint.minZ + footprint.sizeZ; z++) {

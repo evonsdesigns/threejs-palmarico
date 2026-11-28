@@ -4,7 +4,117 @@
 `building-effects.ts` is the typed per-building mechanics registry; `island.ts` contains pure ratings,
 faction, and relation helpers (`calculateIsland`, `relationLabel`, `atLeast`).
 
-The snapshot exposes `buildingStaffing`, `buildingOperation`, `buildingIncome`, `goods`, `powered`, `power`, `ratings`, `educated`,
+## Building identity and demolition
+
+Placement inputs are `PlacedBuilding`; buildings owned by `GameSnapshot` are
+`WorldBuilding` with a never-reused numeric `id`. Starting buildings, player
+construction and automatic shacks all receive identities from the same allocator.
+Operating-option changes retain them. Future persistence must save the allocator
+as well as the placed IDs, including IDs consumed by demolished buildings.
+
+Current calculation arrays, resident plans, occupancy and inspector APIs still
+use transient array indices. `buildingIndexRemap` translates those indices using
+IDs, not building type or location. `demolishBuilding(id)` remaps surviving orders,
+inmates, inspection, service history and monthly usage atomically before publishing
+state. Completed visits retain their provider ID/type and date even after removal;
+their live index becomes `null`, so demolition cannot reset same-month eligibility.
+Tourist registrations follow the lodging ID and cannot transfer to a replacement.
+Power and financial arrays are recalculated for the edited island.
+
+The bottom inspector provides an inline confirmation without changing HUD layout.
+The palace and historic landmarks cannot be removed. Other buildings disappear
+immediately, without a construction refund or a demolition fee; laborer-driven
+demolition, rubble and abandonment decay remain future work. Affected security
+orders are cancelled and their reservations refunded once, without a Swiss skim;
+inmates in a removed facility are released with the same citizen identity.
+The existing capacity-based planner reallocates homes/jobs, and the scene builds
+shacks when housing is short. This does not yet implement household relocation
+preferences or persistent employment.
+
+Scene models are reconciled by ID before residents and automatic shacks synchronize.
+Removed geometry, lights, fields and navigation bounds are cleaned up. Indoor visits
+follow surviving providers; removing the provider clears the pending reward and
+returns the citizen to street routines. Graded land stays level and cleared trees
+stay cleared, but the former pad unlocks for rebuilding; shared neighbouring pad
+corners and tree locks remain protected.
+
+## Roads and pedestrian travel
+
+`placeRoadTiles` and `removeRoadTiles` process whole stroke batches. Paving deduplicates
+existing tiles, rejects building overlaps or an unaffordable batch before allocating
+identities, and charges construction policies once per new tile. Removal reuses
+the same reference-remapping logic as demolition and never refunds construction.
+The scene validates sequential grading on a terrain clone before committing a
+stroke, keeping live pads unchanged on rejection.
+
+Roads are optional walkable surfaces, not obstacles or required connections.
+Residents and dispatched officers use weighted routes when roads can improve
+travel time; distant irrelevant roads do not disable the direct-path shortcut.
+Road-aware smoothing preserves paved corners. Movement integrates road/off-road
+time at tile boundaries, with an estimated 1.5× road speed. Collision avoidance,
+water/cliff restrictions and paused movement are preserved.
+Road surfaces render in one instanced batch; invisible individual models retain
+accurate inspection bounds. Dragging paves gap-free cardinal tiles, Shift-dragging
+removes only roads, and cancellation restores camera controls. Road price ($10)
+and speed are estimates; laborer-driven construction, carts and real hauling remain
+future work.
+
+## Versioned saves
+
+`game-save.ts` persists authoritative simulation fields and private identity
+allocators, partial-month time, warning state and permanent policy modifiers.
+`GameState.restoreSave` validates before changing state and recalculates economy,
+staffing, power and political ratings; derived arrays are not trusted input.
+Tourist registrations must match recalculated accommodation counts.
+`world-save.ts` defines version 7 of the complete JSON island format, including
+terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
+and resident/officer routines. Unknown versions and fields, broken dimensions,
+duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
+are rejected. Overlap validation indexes occupied tiles rather than comparing
+every pair of buildings, keeping large road networks practical to save.
+Version-1 files explicitly migrate to version 7: profiles receive
+deterministic adult names/ages, a migration-date arrival record and zero cash.
+Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
+dates and cash. Both formats preserve pooled operation until explicit conversion,
+so migration cannot unexpectedly change staffing, tourist registrations or wages.
+Version-3 files keep their employment mode, wages, jobs and profiles, adding empty
+dismissal history. Version 4 validates open-job limits and two-year reapplication
+restrictions, including the identities of demolished former employers.
+Version-4 files migrate with empty recruitment queues and zero paid overseas hires,
+preserving wages, cash, jobs, routines and dismissal history. Version 5 persists
+quoted recruitment fees, inbound orders and historic arrival docks. Loading does
+not charge a fee, deliver a recruit or pay salary; arrival waits for a calendar tick.
+Version-1–5 files preserve legacy monthly education credits, adding empty school
+assignments. Version 6 persists attendance mode, enrollment, individual learning
+progress, the last completed class month and pending indoor school visits. Mode
+conversion is explicit and confirmed; loading never awards a class or degree.
+Versions 1–6 retain legacy assigned-month professional experience on migration.
+Version 7 persists the work-experience mode, last practiced month and pending
+indoor shifts. Mid-shift loading preserves remaining dwell and does not award
+experience or pay wages. Confirmed work conversion preserves existing skills,
+cash, jobs, school enrollment and learning.
+Roads use ordinary durable building records with 1×1, grid-centered footprints;
+loading validates their coordinates and preserves routes without recharging paving.
+
+Timed effects, treasury, routes and reservations remain intact. Future changes need explicit
+migrations rather than silently guessing missing data.
+
+Residents use a saved local RNG instead of global `Math.random`. Walking paths,
+remaining indoor wait, pending service reward and dispatched unit positions/paths
+are restored without another payment or a free service completion. Navigation
+caches and decorative interior crowds are reconstructed. The scene validates state
+and prepares replacement models before replacing the island; model elevations,
+terrain pad locks, cleared trees and daylight are retained.
+
+`save-storage.ts` uses IndexedDB (three manual slots and a separate autosave),
+writing the island and slot header in one transaction. Header listings do not read
+every full terrain. The existing HUD hosts the game menu; import/load and overwrites
+require confirmation. File import is limited to 16 MB. Autosave captures after a
+calendar update and every third month, not every render; loading does not immediately
+overwrite the autosave. Storage denial/quota/load errors are visible, not successful
+fallbacks. The autosave preference uses a small browser-local setting.
+
+The snapshot exposes `buildingStaffing`, `buildingPayroll`, `buildingOperation`, `buildingIncome`, `goods`, `powered`, `power`, `ratings`, `educated`,
 `factions`, `superpowers`, `tourists`, `tourismIncome`, `military`, `police`, `jailCapacity`, `rebels`,
 `nextElectionYear`, `gameOver`, `activeEdicts`, `edictCooldowns`, `issuedOnce`, and `jailUsed`. `missingRequirement(type, state)` serves the construction menu and
 `buildingCost(type, state)` includes construction-office discounts and active edict price modifiers. `game.issueEdict(id)` / `game.cancelEdict(id)` return `null` on success or an explanatory error string; active effects, expiry, cooldown and once-only state are in the snapshot.
@@ -31,6 +141,8 @@ One unit operates per source facility, with further orders queued. Units chase
 moving citizens, wait outside occupied buildings, and visit the detention facility
 for an imprisoned elimination target. Unreachable routes retry with a visible
 blocked status; lost staffing or prison capacity pauses the order.
+These dispatched units remain facility-based visual proxies, not the individual
+employee identities used for staffing and payroll.
 The citizen inspector shows progress and offers cancellation. Payment is reserved
 once on confirmation; cancellation or target emigration refunds it. Any Swiss skim
 is settled only on successful completion, preventing cancellation from creating
@@ -41,8 +153,9 @@ release month. `jailUsed` and `jailReleases` are derived compatibility readouts.
 Arrest requires a staffed prison cell; Capture requires a Colonial Fort dungeon
 cell. They cannot borrow capacity from each other or detain the same person twice.
 Prisoners are hidden from street routines and interior crowds, cannot emigrate,
-and are removed from available labor. Aggregate educated worker pools scale with
-the available population share; individual qualifications are not yet tracked.
+and are removed from available labor. Legacy aggregate educated worker pools scale
+with the available population share. Individual mode keeps actual qualifications
+and clears the detained citizen's workplace instead.
 Existing inmates remain detained when staffing drops, but new admissions stop
 when their own facility has no staffed free cells.
 
@@ -54,15 +167,190 @@ restores the same citizen and model. Open the Jails exiles the actual detainees.
 Eliminate removes exactly the selected identity, recalculates population, and
 discards that citizen's personal effects.
 
-`citizens.ts` derives personal status. Bribes give an estimated +25 respect and
-$1,000 temporary benefit, both declining over 36 months. Heresy is permanent,
+`citizen-profiles.ts` defines stored personal names, birth/arrival dates, birthplace
+cash, education and retained profession experience, keyed by stable citizen ID. Starting residents are generated adults born
+in Palmarico; new arrivals are generated adults born overseas. Names and dates
+remain stable, age follows the calendar, departed profiles are removed and detention
+preserves the profile. Families, children and retirement are not yet simulated;
+personal rent and service charges are still pending.
+
+## Individual employment
+
+New normal islands use `employment.ts`: each citizen has at most one persistent
+workplace, linked by durable building ID. Qualified applicants consider wages,
+commute distance and service/job quality; existing jobs remain unless a meaningfully
+better vacancy appears, the workplace closes/disappears, or detention prevents work.
+Actual worker counts determine staffing, power, production and service capacity.
+Street routines and inspector staff lists use those same assignments.
+
+`citizenAppearance(id, profession)` shares occupational shirt colors and farmer
+hats between street residents and bottom-inspector silhouettes, including service
+guests who work elsewhere. Skin/body variation remains keyed by citizen ID.
+Existing torso, sleeve and skirt meshes switch shared materials when jobs change;
+no extra meshes or draw calls are introduced. Loading derives clothing from saved
+jobs, and unemployment restores personal casual clothes. Medical, clergy,
+police/prison, military, office/media and teaching palettes are original Palmarico
+color cues; specialized profession geometry and life stages remain future work.
+
+Monthly payroll is deducted once from the treasury and paid once to each assigned
+worker's stored cash. New normal islands gain one experience month in the current
+profession only after a completed indoor work shift, capped once per calendar
+month across all employers and professions. Walking, unfinished shifts and
+interrupted assignments earn nothing. Closure, demolition, dismissal and detention
+cancel pending rewards; pause stops dwell. Experience survives changing jobs.
+This growth rate is a Palmarico estimate, not a recovered original-game formula.
+Versions 1–6 and the showcase retain assigned-month accrual until confirmed work
+conversion. Wages are editable from $1 to $50 in the bottom inspector.
+Default wages (uneducated $6, high school $9, college $12) and recruitment-score
+weights are Palmarico balance estimates, not recovered original-game formulas.
+Salary payment is not attendance-dependent. Actual assigned employees' profession-specific experience does
+improve completed citizen service visits: each worker's credit is capped at 60
+experience months, then averaged across staff, adding one quality point per four
+average months (maximum +15, final quality capped at 100). These are balance
+estimates, not recovered original-game formulas. Novices dilute the bonus; changing
+building within the same profession retains it, while unrelated experience does
+not count. `buildingWorkerSkill` calculates the shared per-building bonus once
+for economic changes. `buildingSkill` is derived snapshot data, not trusted save
+input. Completed shifts recalculate the economy only when the bounded bonus
+actually changes, without rematching employment; visitors reuse the same bonus.
+The shared quality calculation also supplies tourist-facility inspection, including
+hotels and spas. Pooled quality is unchanged. Tourist movement, satisfaction,
+arrivals and receipts do not yet use this rating. Attendance-dependent production,
+construction and actual tourist-service consequences remain pending.
+
+Individual farm/ranch food and raw production, fishing, mining and logging output,
+and factory processing capacity multiply operational staffing by
+`1 + buildingSkill / 100`. The bottom inspector shows this production efficiency.
+Factory processing still consumes at most the available inputs; individual lumber
+mills create lumber only from processed logs. Pooled production remains unchanged.
+Payroll, upkeep, service capacity, education and power generation do not gain the
+production bonus. Longer commutes delay skill growth rather than directly reducing
+monthly output; real inventories, hauling and missed-shift penalties remain future
+work. Production and service skill share the same explicitly estimated cap/rate.
+
+Ordinary immigration and delegation education arrivals reuse the saved
+`arrivalDockId` and resident dock-spawn path on individual islands. Creation
+chooses an existing non-closed dock; routine movement and saved positions then
+remain authoritative, even after that dock is demolished. Monthly creation uses
+the next month's effective policies, including expired closures. Missing/closed
+docks retain the old inland fallback and pooled islands retain their earlier
+behavior. Paid recruits still wait for an open dock and pay only their confirmed
+recruitment fee. Airports, ship schedules and general passenger queues remain
+future work.
+
+Shift-clicking assigned staff in the bottom inspector opens dismissal confirmation.
+An ordinary dismissal leaves a vacancy other applicants can immediately fill;
+dismiss-and-close also reduces the open-slot limit atomically. Occupied slots cannot
+be silently closed. Staffing uses physical job capacity, so closing a vacancy reduces
+maximum output rather than making a partly staffed building operate at 100%.
+Fired citizens cannot reapply to that employer for exactly 24 months, as specified
+by the official manual. Restrictions survive saves and demolition; a new building
+has a fresh identity and is not barred. Citizen inspection shows remaining restrictions.
+Special firing/family anger remains pending.
+
+Individual job satisfaction is an explicitly approximate derived score: pay at the
+education-specific default wage scores 50%, double that wage scores 100%, and
+unemployment scores 20%. Its bounded -10 to +10 contribution affects personal
+respect and election support, not the provisional aggregate approval formula.
+Detention, enrolled students and pooled mode have no job adjustment.
+
+Whole-person qualifications replace fractional worker identities in this mode.
+The initial one college/one high-school qualification matches the previous pool.
+Legacy monthly teaching credits carry fractions across months and promote actual
+eligible people, prioritizing unemployed adults. They remain unchanged for saved
+islands until explicit attendance conversion.
+Trade delegation education rewards create two new overseas high-school graduates
+in individual mode rather than modifying a pool reconciliation would discard.
+These gift arrivals are immediate; their gateway travel remains pending.
+Legacy pooled education rewards retain their previous behavior.
+
+## School attendance
+
+New normal islands use attendance-based education. `education.ts` enrolls unpaid,
+unemployed adults (18+) into staffed high-school/college seats for better-paying
+vacancies requiring the next degree, excluding vacancies reserved for inbound
+recruits. Already-employed adults do not quit to study. Existing students retain
+their seats while eligible and the school operates; younger adults have priority
+for new admission. Intelligence, family/life stages and employed-worker enrollment
+remain pending. The strategy guide establishes the job/pay incentive and youthful
+preference, but these eligibility rules are a limited Palmarico implementation.
+
+Students route through school instead of a workplace and enter with the distinct
+`student` occupancy role. Only completed indoor waits emit attendance events.
+Progress advances at most once per citizen per calendar month, even after transfer
+or graduation. Estimated progress is school operation × education policy / 12
+(high school) or / 24 (college); these are not verified original formulas.
+Assigned teacher staffing controls seats and learning speed. Graduation promotes
+the real profile and releases it for ordinary job applications; it neither pays
+backdated wages nor automatically grants another degree.
+
+Closures, missing staff, demolition and detention clear enrollment and interrupt
+pending classes without discarding earned learning. Pause/game-over blocks awards.
+Enrollment and course progress appear in bottom school/citizen inspection. Version
+6 validates degree prerequisites, staffed seats, job/student exclusivity, learning
+dates and pending course identity. Mid-class saves preserve the remaining wait and
+reward exactly once after resuming. Legacy conversion retains qualifications and
+clears unused global teaching fractions, with confirmation and a backup warning.
+
+## Overseas recruitment
+
+The bottom building inspector offers confirmed recruitment for high-school and
+college workplaces, marked with blue/green mortarboards. This follows the official
+manual's Employee Education Level section (printed pages 30–31) and the strategy
+guide's overseas hiring rules. An open dock and an unreserved open vacancy are
+required; current staff plus already-inbound recruits cannot exceed the open-slot
+limit when ordering. A stale quote, insufficient treasury or unavailable vacancy
+fails without charging or changing the queue.
+
+The first high-school/college worker costs $500/$1,500; every paid hire raises both
+prices by $100. These fees and next-month arrival timing are explicitly labeled
+Palmarico estimates: the references establish escalating fees and dock arrivals,
+not these exact formulas. Confirmation charges once and increments a persistent
+lifetime hire counter. The travel fee is non-refundable; canceling confirmation
+costs nothing. Ordinary immigration controls remain separate from paid recruitment.
+
+Arrival allocates a fresh overseas adult profile with the requested degree, zero
+cash and no professional experience. The citizen enters near an open dock and
+applies through the normal employment model, rather than being forced into an
+occupied or unsuitable job. No arrival-month wages are paid retrospectively.
+Closing vacancies or demolishing the intended workplace does not cancel paid
+travel; another suitable job may be taken. Without an open dock, recruits remain
+queued with a visible waiting notice. Rebuilding a dock resumes arrivals through
+its new identity. Inbound workers are listed in building inspection and the
+almanac, including demolished intended employers.
+
+Saved routines preserve arrival positions without respawning loaded citizens.
+Freighter schedules, animated ships and actual passenger disembarkation remain
+future transport work; currently arrivals use monthly ticks and walkable dock-adjacent land.
+
+Legacy saves and the developer showcase remain in pooled mode. The game menu
+offers explicit, confirmed conversion after advising a backup. Conversion maps
+existing educated pools to actual people, preserves cash and treasury, and starts
+payroll prospectively rather than retroactively. Existing pooled-model estimates
+remain available for preview/backwards compatibility, not as a second workforce
+inside individual-employment islands.
+
+## Citizen wealth and personal effects
+
+Bribe transfers $1,000 to its target once; Tax Cut transfers $100 per resident once.
+Their treasury charges and repeat restrictions are atomic with the transfer.
+Direct personal cash transfers do not also generate construction-permit Swiss
+skim. Stored cash does not disappear when a respect modifier expires, and loads
+do not pay again. Social Security remains a provisional aggregate policy until
+students and retirees exist: actual wages are available, but recipient life stages
+are not. The strategy guide specifies a $500
+setup fee and two-thirds of average wage for students/retirees, not $1 for everyone.
+
+`citizens.ts` derives personal status. Bribes give an estimated +25 respect
+declining over 36 months. Its legacy `bribeBenefit` estimate is not a cash balance;
+the inspector displays actual profile cash separately. Heresy is permanent,
 lowers estimated personal respect by 25, and excludes its target from the pool
 used for protest/rebel recruitment. Prison arrest applies an estimated -35 respect.
 Personal respect adjustments influence the election estimate rather than adding
 blanket loyalist/religious faction bonuses. The inspector's baseline respect uses
 island approval; these numbers are explicit Palmarico balance approximations,
-not the original game's private formulas. Family relations, permanent personal
-wealth, individual faction membership, dungeon-survival respect bonuses, prisoner
+not the original game's private formulas. Family relations,
+individual faction membership, dungeon-survival respect bonuses, prisoner
 escort animations and resistance/escape AI are not yet modeled. Dispatched units
 represent the facility's pooled staffing rather than additional citizen workers.
 Gold and purple map tags identify bribed and heretic citizens;
@@ -71,6 +359,154 @@ the selection ring follows a visible inspected citizen.
 This follows the official manual's **Individual Edicts** interaction and the
 strategy guide's **Bribery and Intimidation** example: choose an edict, then
 click a person on the main map.
+
+## Individual needs and service attendance
+
+The official manual's **Happiness**, **Food**, **Religion**, **Entertainment** and
+**Health Care** sections (PDF page 10, printed pages 18-19) describe individual
+satisfaction, better care from higher-quality facilities and the importance of
+food access. The strategy guide's **Managing Food** describes free collection
+from food producers and nearby markets; **Managing Religion** explicitly requires
+attending a service rather than simply placing a church.
+
+`citizen-needs.ts` defines four personal satisfaction scores and the shared service
+catalog used by citizen planning and visit validation. `citizenNeeds` is keyed by
+stable citizen ID: newcomers receive fresh scores, survivors retain their history
+and departed citizens are removed. A new citizen starts at 80 in each category.
+Monthly losses are food 4 (scaled by food-consumption policy), health care 1,
+religion 2 and entertainment 3, floored at zero. Needs freeze while detained;
+release restores civilian service seeking, without a free satisfaction refill.
+
+`planCitizens` suggests useful operational services instead of round-robin visits.
+On starting or replanning a service leg, residents choose again using their actual
+position, current need deficits, service quality, distance and known unreachable
+destinations. Calendar/edict updates do not reset unchanged walking routes.
+Food can come from corn/fruit farms, ranches, wharves, markets or restaurants;
+cash-crop farms cannot feed residents. Upscale pubs retain the existing
+half-population eligibility approximation. A fully satisfied citizen does not
+consume capacity merely to visit a lower-quality facility.
+
+Service-leg entry records the specific need being served. Only after the indoor
+dwell finishes does the scene emit a typed `service` event. `completeCitizenService`
+rechecks identity, detention, facility type, operation (including electricity),
+food availability, dress code, current capacity and repeat eligibility. Errors
+return explanatory strings and the scene displays them through the normal notice.
+Successful attendance raises only that person's selected score to the facility's
+quality; restaurants honor their table setting. Basic food collection quality is
+55, with food-policy quality applied when higher.
+
+`citizenServiceUsage` counts completed visits at each facility this month and resets
+monthly. Capacities reuse building effects; markets allow 40 visits and direct
+food producers 16 before operation scaling. Personal visit capacity rounds up
+after scaling, allowing even a partially staffed facility to complete a visit.
+Each citizen can fulfill a given need only once per month, even across providers.
+Different needs at the same facility share its capacity. Existing estimated
+pub/restaurant receipts are unchanged: actual visits do not add more income.
+Food remains an aggregate production availability check, not a local stockpile.
+
+Wellbeing weights food/health/religion/entertainment by 35/25/20/20 percent.
+Its respect contribution is `(wellbeing - 80) / 4`, separate from the existing
+edict-only `respectAdjustment`, and both contribute to election forecasts.
+The citizen inspector shows all four meters, last-visit tooltips and a suggested
+service. Aggregate approval still uses the existing island-wide estimates.
+These starting scores, rates, weights, distance penalties, throughput rounding
+and detention handling are explicit Palmarico balance approximations, not original
+game formulas. Individual importance/preferences, inventories, diseases, deaths,
+prices/affordability and service reservations are not yet simulated.
+
+Service planning reuses a snapshot-keyed weak lookup for citizen indices,
+detention and available providers. Snapshots and their arrays must stay immutable:
+operation changes, monthly usage and departures take effect through new snapshots,
+without invalidating older snapshot results. Legacy round-robin service lists are
+built once per resident-planning pass. `planCitizen` computes one citizen's
+service suggestion for the HUD rather than planning the entire population.
+
+`spatial-index.ts` supplies conservative collision candidates, never final
+walkability decisions. Resident movement still uses the original exact separation
+and segment checks. Street occupancy is rebuilt each movement update and updated
+as each person moves, enters or exits, preserving sequential crowd avoidance.
+Cached two-unit walking tiles reset on terrain invalidation and changed building
+bounds. Large spatial queries fall back to all indexed items rather than scanning
+huge rectangles of empty cells.
+
+## Building occupants
+
+The bottom inspector shows identifiable citizens using the same stable-ID
+clothing, skin and skirt variants as their street models. Assigned workers come
+from `planCitizenAssignments`, shared with resident routing; this is separate
+from the existing education-adjusted pooled operational staffing estimate.
+Dimmed workers are away from the building, not vacant jobs.
+
+Residents record the purpose of each actual indoor stay: work, home or service.
+Only arrived service visitors appear under Guests; suggested destinations and
+monthly visit totals are not current occupancy. The scene publishes identities
+for the inspected building through `building-occupants.ts`, notifying React only
+when the selected building or its indoor membership/roles change, not every frame.
+
+Lodging guest registrations track the existing tourist accommodation allocation.
+Each tourist has a stable, separate ID during their stay; checkout removes it
+and later arrivals receive new IDs. They do not consume citizen population or
+jobs. Tourist travel and personal tourist needs are not yet simulated, and the
+inspector labels them as registered tourists rather than physical indoor citizens.
+
+## Elections
+
+The official manual's **Elections** section (printed pages 39-41, especially
+PDF page 21) establishes a twelve-month campaign, a fair-or-rigged decision one
+month before polling, Martial Law cancellation and intimidation when actions
+against the opponent actually succeed. The strategy guide's **Managing Elections**
+and **Early Election** sections establish accept/refuse petitions, escalating
+unrest after repeated refusals, and the edict's twelve-month delay/36-month cooldown.
+
+`election` tracks petition, campaign and ballot phases, the exact polling month,
+a stable opponent ID, ballot conduct and whether voters have been intimidated.
+The first petition arrives in January 1953 for January 1954. Accepting resumes
+the simulation with a twelve-month campaign. Petitions and undecided ballots
+automatically pause; neither Pause nor direct clock advancement bypasses the
+decision. `respondElection("hold" | "refuse" | "fair" | "rig")` validates the phase
+and resumes after a valid response. Large time steps discard unused elapsed time
+when interrupted, so responding cannot skip the campaign.
+
+The election panel uses an independently styled native modal dialog: a centered
+paper letter with a faint Palmarico seal, typewriter text, polling date, forecast
+and opponent information. It does not inherit the bottom building inspector's
+layout or the HUD's disabled pointer events. Native modal focus keeps keyboard
+interaction inside the letter. Escape cannot dismiss required decisions.
+Valid responses close the letter and resume through the existing election API;
+ongoing campaigns reopen from a compact button. Inspect opponent closes the
+campaign letter and opens that citizen's bottom-HUD details. A later mandatory
+ballot always reopens even if the campaign was previously closed. The almanac
+retains the last result after the letter closes.
+`nextElectionAt` is the absolute polling month and `nextElectionYear` is derived.
+
+Forecasts retain the aggregate faction-respect/approval formula and personal
+respect adjustments. Rigging adds at most 15 percentage points, so overwhelming
+opposition can still win. Fraud penalties apply at counting: -10 liberty,
+-15 intellectual respect and -10 U.S. relations. A fair election adds 5 to each
+of those values. Refusal costs 10 liberty and 5 U.S. relations; intellectual
+respect falls by 10 times the consecutive refusal count. Protest pressure rises
+by 10 times that count; further refusals also add up to three rebels immediately.
+
+Only completed Arrest, Capture or Eliminate orders against the current opponent,
+or an immediate Heretic edict, grant intimidation. Pending orders and natural
+emigration do not. Each successful action costs 5 liberty, 10 intellectual
+respect and 5 approval; the forecast bonus stays capped at 5 percentage points.
+An ineligible or departed opponent is replaced by another free, non-heretic
+citizen with the lowest estimated respect, never by reusing their array index.
+No eligible opponent does not automatically award victory.
+
+`lastElectionResult` records the date, support, final vote, conduct and outcome.
+Losing ends and pauses the game. Another defeat such as invasion takes precedence
+over an election result. Martial Law cancels petitions and campaigns immediately,
+including paused decisions, suppresses new requests and clears forced triggers.
+Early Elections starts its campaign on issue, rejects duplicate/suspended requests
+before charging, and enforces a three-year cooldown.
+
+The four-year regular polling cadence, annual repeat petitions after refusal,
+numerical bonuses/penalties and deterministic aggregate vote counts are explicit
+Palmarico balance approximations, not recovered original-game formulas.
+Individual democratic expectations, faction membership, courage/intelligence,
+candidate leadership and vote randomness are not yet simulated.
 
 ## Electricity
 
@@ -126,8 +562,9 @@ Call `game.setSimulationModifiers(patch: Partial<IslandModifiers>)`; the merged 
 - `monthlyIncome`, `monthlyCostPerResident`, `monthlyCostPerSecurityStaff`, and `factoryUpkeepMultiplier`
   apply recurring treasury changes. `halfPriceBuildingTypes`, `swissSkimRate`, and `costMultiplier`
   affect construction; `protectedSuperpowers` prevents the listed invasion check.
-- `electionTrigger` requests an election during the next month advance and is then cleared, so it is
-  suitable for early-election edicts.
+- `electionTrigger` starts one twelve-month campaign during the next month advance and is then
+  cleared. An existing election or Martial Law consumes it without creating another campaign.
+  The Early Elections edict starts its own campaign immediately and tracks its own cooldown.
 
 Modifier fields are intentionally general-purpose; timed edict durations and cooldowns belong in the
 edict layer, which should set/restore the relevant modifier values as effects activate and expire.

@@ -1,5 +1,7 @@
 import type { GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
+import { citizenWellbeing } from "./citizen-needs";
+import { citizenJobSatisfaction } from "./employment";
 
 export interface Prisoner {
   citizenId: number;
@@ -58,6 +60,11 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const order = state.citizenOrders.find((entry) => entry.citizenId === citizenId);
   const arrested = prisoner && state.placed[prisoner.buildingIndex].type === "prison";
   const respectAdjustment = 25 * Math.min(1, bribeMonths / 36) - (heretic ? 25 : 0) - (arrested ? 35 : 0);
+  const needs = state.citizenNeeds[citizenId];
+  const wellbeing = citizenWellbeing(needs);
+  const wellbeingAdjustment = (wellbeing - 80) / 4;
+  const jobSatisfaction = citizenJobSatisfaction(state, citizenId);
+  const jobAdjustment = jobSatisfaction === null ? 0 : (jobSatisfaction - 50) / 5;
   return {
     bribeMonths,
     bribeBenefit: Math.round(1000 * Math.min(1, bribeMonths / 36)),
@@ -65,6 +72,10 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     prisoner,
     order,
     respectAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment))),
+    needs,
+    wellbeing: Math.round(wellbeing),
+    wellbeingAdjustment,
+    jobSatisfaction, jobAdjustment,
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment))),
   };
 }

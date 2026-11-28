@@ -62,6 +62,7 @@ Construction Office
 Electric Power Plant
 Electric Substation
 Dock
+Road
 Teamster's Office
 
 # Government
@@ -91,3 +92,12 @@ Bushes and Shrubs
 Large Fountain
 Small Fountain
 Statue
+
+# Road tool
+
+Infrastructure includes a 1×1 Road tool. Drag on the island to pave a continuous
+cardinal stroke; Shift-drag removes only roads. Existing road tiles are not charged
+again. Paving/removal leaves the Build / Edicts / View layout unchanged, and roads
+can also be inspected and demolished through the bottom details panel.
+The base price ($10) and 50% pedestrian speed bonus are Palmarico estimates.
+Roads are optional; goods hauling and laborer-driven road construction remain pending.

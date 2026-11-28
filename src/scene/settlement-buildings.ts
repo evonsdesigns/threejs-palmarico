@@ -74,10 +74,12 @@ import { buildLuxuryHotel } from "./models/luxury-hotel";
 import { buildSmallFountain } from "./models/small-fountain";
 import { buildLargeFountain } from "./models/large-fountain";
 import { buildStatue } from "./models/statue";
+import { buildRoad } from "./models/road";
 
 export type SettlementBuildingType = Exclude<BuildingType, "palace">;
 
 const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => void> = {
+  road: buildRoad,
   "house": buildHouse,
   "country-house": buildCountryHouse,
   "bungalow": buildBungalow,

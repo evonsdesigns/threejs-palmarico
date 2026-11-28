@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import Minimap from "./minimap/Minimap";
 import StatsPanel from "./stats/StatsPanel";
@@ -6,14 +6,57 @@ import ActionHud from "./action-hud/ActionHud";
 import NotificationsPanel from "./notifications/NotificationsPanel";
 import { buildings, game, restaurantTableSettingDetails, teamsterWorkModeDetails } from "../logic/game";
 import { edictDefinitions } from "../logic/edicts";
-import BuildingDetails from "./BuildingDetails";
-import CitizenDetails from "./CitizenDetails";
+import ElectionPanel from "./ElectionPanel";
+import GameScene from "../scene/GameScene";
+import { currentMonthIndex } from "../logic/edicts";
+import { writeSave } from "../logic/save-storage";
 import "./hud-frame.css";
 
 const HUD: React.FC = () => {
-  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const [gameMenuOpen, setGameMenuOpen] = useState(false);
+  const [autosaveEnabled, setAutosaveEnabled] = useState(true);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("palmarico-autosave");
+      if (stored !== null && stored !== "on" && stored !== "off") throw new Error("Invalid autosave preference.");
+      if (stored !== null) setAutosaveEnabled(stored === "on");
+    } catch (error) {
+      game.notify(`Unable to read autosave preference; autosave is enabled: ${String(error)}`);
+    }
+  }, []);
+  useEffect(() => {
+    let lastMonth = currentMonthIndex(game.getSnapshot());
+    let saving = false;
+    let active = true;
+    const unsubscribe = game.subscribe(() => {
+      const state = game.getSnapshot();
+      const month = currentMonthIndex(state);
+      if (month === lastMonth) return;
+      lastMonth = month;
+      if (!autosaveEnabled || saving || month % 3 !== 0 || state.notice === "Island loaded.") return;
+      saving = true;
+      queueMicrotask(async () => {
+        try {
+          if (active) await writeSave("autosave", GameScene.instance.createSave());
+        } catch (error) {
+          game.notify(`Autosave failed; your previous save is unchanged: ${String(error)}`);
+        } finally {
+          saving = false;
+        }
+      });
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [autosaveEnabled]);
+  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, placed, gameOver } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  useEffect(() => {
+    if (gameOver) {
+      game.inspectBuilding(null);
+      setGameMenuOpen(true);
+    }
+  }, [gameOver]);
   const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
   const building = buildings.find((item) => item.id === selected);
+  const inspectedName = inspectedBuilding === null ? null : buildings.find((item) => item.id === placed[inspectedBuilding].type)!.name;
   const option = selected === "farm" ? farmCrop
     : selected === "pub" ? (pubDressCode === "none" ? "no dress code" : "upscale dress code")
     : selected === "restaurant" ? restaurantTableSettingDetails[restaurantTableSetting].name.toLowerCase()
@@ -24,14 +67,24 @@ const HUD: React.FC = () => {
       <div className="hud-foundation" aria-hidden="true" />
       <Box component="div" className="hud-status" role="status" aria-label="Building selection">
         {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
-          : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · Click to build, [ ] or right-click to rotate` : "Select a building to build"}
+          : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${building.id === "road" ? "Drag to pave, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
+          : inspectedName ? `${inspectedName} · Building details · Esc to close`
+          : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
+          : "Select a building to build"}
       </Box>
       <Minimap />
       <NotificationsPanel />
-      <BuildingDetails />
-      <CitizenDetails />
-      <StatsPanel />
-      <ActionHud />
+      <ElectionPanel />
+      <StatsPanel onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
+      <ActionHud gameMenuOpen={gameMenuOpen} onCloseGameMenu={() => setGameMenuOpen(false)}
+        autosaveEnabled={autosaveEnabled} onAutosaveChange={(enabled) => {
+          try {
+            localStorage.setItem("palmarico-autosave", enabled ? "on" : "off");
+            setAutosaveEnabled(enabled);
+          } catch (error) {
+            game.notify(`Unable to change autosave preference: ${String(error)}`);
+          }
+        }} />
     </Box>
   );
 };

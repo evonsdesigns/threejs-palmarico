@@ -1,102 +1,143 @@
 import * as THREE from "three";
 import type { Kit } from "./kit";
-import { bench, face, plant, wallLamp } from "./services-parts";
-import { arch, archedDoor, cross, gableRoof, windowBay } from "./human-services-parts";
+import { beam, face, type Face } from "./services-parts";
+import { arch, cross } from "./human-services-parts";
+import { buildingTexture } from "../building-textures";
+import { markNightMaterial } from "../building-lights";
 
-const WALL = 0xe9e3d3;
-const TRIM = 0xf6f0df;
-const STONE = 0xb9a98b;
-const TILE = 0xa64f32;
+const WALL = 0xaaa17b;
+const TRIM = 0xe3ddce;
+const STONE = 0xb9b8a2;
+const ROOF = 0x303632;
+const DARK = 0x343b32;
 
 export function buildChurch(kit: Kit) {
   const { box, solid } = kit;
-  box(0xc8b995, 0, 0.06, 0, 15.7, 0.12, 11.7);
-  box(0xd8c9a9, 0, 0.13, 3.2, 14.8, 0.06, 4.8);
-  for (let x = -7.3; x <= 7.3; x += 0.72) box(0xc5b58f, x, 0.17, 3.15, 0.035, 0.012, 4.65);
-  for (let z = 0.95; z <= 5.35; z += 0.72) box(0xc5b58f, 0, 0.17, z, 14.8, 0.012, 0.035);
-  for (let x = -7.4; x <= 7.4; x += 1.4) {
-    box(0xb9a884, x, 0.28, 5.55, 0.12, 0.5, 0.12);
-    box(STONE, x, 0.57, 5.55, 0.24, 0.12, 0.24);
-  }
-  box(STONE, 0, 0.25, 5.55, 14.8, 0.34, 0.16);
-  box(STONE, 0, 0.47, 5.55, 14.8, 0.08, 0.2);
+  const opening = (F: Face, lat: number, bottom: number, width: number, height: number, color: number, lit = false) => {
+    const radius = width / 2;
+    const [x, z] = F.at(lat, 0.06);
+    if (lit) kit.litBox(color, x, bottom + height / 2, z, width, height, 0.08, 0, F.f);
+    else F.put(color, lat, bottom + height / 2, 0.06, width, height, 0.08);
+    const cap = solid(new THREE.CircleGeometry(radius, 12, 0, Math.PI), color, x, bottom + height, z);
+    cap.rotation.y = F.f;
+    if (lit && !kit.ghost) markNightMaterial(cap.material);
+    for (const side of [-1, 1]) F.put(TRIM, lat + side * (radius + 0.09), bottom + height / 2, 0.13, 0.18, height + 0.12, 0.2);
+    arch(F, lat, bottom + height, radius + 0.09, 0.13, TRIM, 0.18);
+    F.put(STONE, lat, bottom - 0.05, 0.15, width + 0.42, 0.15, 0.3);
+  };
+  const finial = (x: number, z: number, y: number) => {
+    box(TRIM, x, y + 0.12, z, 0.52, 0.24, 0.52);
+    box(STONE, x, y + 0.48, z, 0.3, 0.5, 0.3);
+    solid(new THREE.ConeGeometry(0.23, 0.3, 4), TRIM, x, y + 0.83, z);
+    solid(new THREE.SphereGeometry(0.13, 8, 6), TRIM, x, y + 1.08, z);
+  };
 
-  box(STONE, 0, 0.35, -1.15, 10.1, 0.55, 9.0);
-  box(WALL, 0, 3.2, -1.15, 9.6, 5.2, 8.6);
-  box(TRIM, 0, 5.85, -1.15, 9.9, 0.26, 8.9);
-  box(0xd9d0bc, 0, 0.76, -1.15, 9.76, 0.22, 8.75);
-  gableRoof(kit, 0, -5.55, 3.05, 5.05, 5.95, 2.35, TILE, 0x87432e);
-  for (const z of [-5.45, 2.95]) {
-    box(TRIM, 0, 6.0, z, 10.2, 0.26, 0.24);
-    for (const x of [-4.6, -2.4, 0, 2.4, 4.6]) box(STONE, x, 3.15, z + (z > 0 ? 0.08 : -0.08), 0.2, 4.7, 0.18);
+  box(STONE, 0, 0.08, 0, 7.8, 0.16, 15.8);
+  box(0xc9c5af, 0, 0.2, 6.6, 7.3, 0.12, 2.45);
+  for (let ix = 0; ix < 12; ix++) for (let iz = 0; iz < 4; iz++) {
+    box((ix + iz) % 2 ? 0x737d68 : 0xe3ddce, -3.3 + ix * 0.6, 0.27, 5.7 + iz * 0.6, 0.58, 0.02, 0.58);
   }
-  box(WALL, 0, 6.5, 2.87, 4.0, 0.85, 0.18);
-  for (let x = -1.85; x <= 1.85; x += 0.3) {
-    const h = 0.9 * (1 - Math.abs(x) / 2);
-    if (h > 0.1) box(WALL, x, 6.9 + h / 2, 2.87, 0.32, h, 0.18);
-  }
-  box(TRIM, 0, 6.92, 3.0, 4.2, 0.16, 0.3);
-
-  const front = face(kit, 0, 3.18, 0);
-  for (const x of [-4.05, 4.05]) {
-    front.put(STONE, x, 3.25, 0.08, 0.56, 5.2, 0.38);
-    for (let y = 0.95; y < 5.8; y += 0.8) front.put(TRIM, x, y, 0.29, 0.66, 0.12, 0.46);
-  }
-  archedDoor(front, 0, 0.45, 2.1, 2.55, 0x543a2d, STONE);
-  arch(front, 0, 3.0, 1.2, 0.18, TRIM, 0.22);
-  windowBay(front, -2.55, 2.6, 0.9, 1.65, STONE, 0x567b7c);
-  windowBay(front, 2.55, 2.6, 0.9, 1.65, STONE, 0x567b7c);
-  wallLamp(front, -1.6, 2.65);
-  wallLamp(front, 1.6, 2.65);
-  box(TRIM, 0, 3.35, 3.29, 0.22, 0.18, 0.15);
-  for (const x of [-3.25, 3.25]) {
-    box(STONE, x, 0.85, 3.38, 0.36, 1.0, 0.45);
-    box(TRIM, x, 1.39, 3.38, 0.56, 0.12, 0.55);
-  }
-  cross(kit, 0, 4.35, 3.22, 1.35, 0xc3a65c, 0.12);
-
   for (const side of [-1, 1]) {
-    const F = face(kit, side * 4.84, -1.15, side > 0 ? Math.PI / 2 : -Math.PI / 2);
-    for (const z of [-4.2, -2.0, 0.2, 2.0]) {
-      windowBay(F, z + 1.15, 3.15, 0.85, 1.5, STONE, 0x547b80);
-      box(STONE, z + 1.15, 0.88, 0.18, 1.05, 0.2, 0.32);
+    box(STONE, side * 3.65, 0.43, 6.55, 0.25, 0.45, 2.4);
+    box(TRIM, side * 3.65, 0.97, 6.55, 0.32, 0.15, 2.4);
+    box(STONE, side * 2.42, 0.43, 7.65, 2.5, 0.45, 0.25);
+    box(TRIM, side * 2.42, 0.97, 7.65, 2.5, 0.15, 0.32);
+    for (let i = 0; i < 7; i++) {
+      box(TRIM, side * (1.3 + i * 0.36), 0.75, 7.65, 0.12, 0.4, 0.12);
+      box(TRIM, side * 3.65, 0.75, 5.55 + i * 0.32, 0.12, 0.4, 0.12);
     }
-    for (const z of [-5.0, -2.9, -0.75, 1.45]) F.put(TRIM, z + 1.15, 3.2, 0.07, 0.18, 5.1, 0.22);
+    for (const z of [5.45, 7.65]) {
+      box(TRIM, side * 3.65, 0.76, z, 0.42, 1.12, 0.42);
+      solid(new THREE.SphereGeometry(0.14, 8, 6), TRIM, side * 3.65, 1.42, z);
+    }
+    box(TRIM, side * 1.14, 0.7, 7.65, 0.38, 0.95, 0.38);
   }
-  const back = face(kit, 0, -5.55, Math.PI);
-  windowBay(back, -2.1, 3.0, 1.05, 1.55, STONE, 0x547b80);
-  windowBay(back, 2.1, 3.0, 1.05, 1.55, STONE, 0x547b80);
+  box(STONE, 0, 0.07, 7.75, 2.0, 0.14, 0.35);
+  box(TRIM, 0, 0.15, 7.5, 2.0, 0.16, 0.3);
 
-  const tx = -4.55, tz = 2.05;
-  box(STONE, tx, 0.56, tz, 3.25, 1.12, 3.25);
-  box(WALL, tx, 3.05, tz, 2.75, 4.0, 2.75);
-  box(TRIM, tx, 5.1, tz, 3.0, 0.2, 3.0);
-  for (const side of [-1, 1]) {
-    const F = face(kit, tx + side * 1.39, tz, side > 0 ? Math.PI / 2 : -Math.PI / 2);
-    F.put(STONE, 0, 3.0, 0.08, 0.82, 2.4, 0.16);
-    F.put(0x413b32, 0, 3.0, 0.19, 0.52, 1.95, 0.08);
-    F.put(TRIM, 0, 4.27, 0.22, 0.86, 0.16, 0.24);
-    F.put(TRIM, 0, 1.72, 0.22, 0.86, 0.16, 0.24);
+  box(STONE, 0, 0.4, -0.65, 6.3, 0.55, 12.15);
+  box(WALL, 0, 2.95, -0.65, 5.9, 4.8, 11.9);
+  for (const y of [0.76, 5.18, 5.5]) box(TRIM, 0, y, -0.65, 6.25, 0.22, 12.15);
+  const roof = new THREE.Shape();
+  roof.moveTo(-2.95, 5.57);
+  roof.lineTo(0, 7.15);
+  roof.lineTo(2.95, 5.57);
+  roof.closePath();
+  solid(new THREE.ExtrudeGeometry(roof, { depth: 11.95, bevelEnabled: false, steps: 1 }), ROOF, 0, 0, -6.62, buildingTexture("tile"));
+  for (let x = -2.7; x <= 2.7; x += 0.45) {
+    const y = 7.15 - Math.abs(x) / 2.95 * 1.58 + 0.025;
+    box(0x454b42, x, y, -0.65, 0.025, 0.025, 11.85);
   }
-  for (const y of [5.45, 8.65, 12.35]) {
-    const w = y > 10 ? 2.2 : 2.95;
-    const d = y > 10 ? 2.2 : 2.95;
-    box(WALL, tx, y + 1.35, tz, w, 2.7, d);
-    box(TRIM, tx, y, tz, w + 0.3, 0.22, d + 0.3);
-    for (const side of [-1, 1]) for (const f of [0, Math.PI / 2]) {
-      const F = face(kit, tx + side * (f === 0 ? w / 2 + 0.04 : 0), tz + side * (f === 0 ? 0 : d / 2 + 0.04), f === 0 ? side * Math.PI / 2 : (side > 0 ? 0 : Math.PI));
-      F.put(TRIM, 0, y + 1.32, 0.1, 0.62, 2.1, 0.16);
-      F.put(0x403b33, 0, y + 1.32, 0.2, 0.34, 1.75, 0.06);
-      F.put(STONE, 0, y + 2.45, 0.24, 0.7, 0.15, 0.22);
+  box(TRIM, 0, 7.2, -0.65, 0.18, 0.18, 12.15);
+  for (const z of [-6.65, 5.35]) for (const side of [-1, 1]) {
+    beam(kit, TRIM, [0, 7.23, z], [side * 3.15, 5.55, z], 0.2, 0.24);
+  }
+  for (const side of [-1, 1]) {
+    const F = face(kit, side * 2.97, 0, side * Math.PI / 2);
+    for (const z of [-5.4, -3.1, -0.8, 1.5, 3.8]) {
+      const lat = -side * z;
+      opening(F, lat, 1.05, 0.95, 2.85, 0x526e6b, true);
+      for (const y of [1.95, 3.05]) F.put(0x897d53, lat, y, 0.13, 0.92, 0.06, 0.04);
+    }
+    for (const z of [-6.5, -4.25, -1.95, 0.35, 2.65, 5.15]) {
+      F.put(TRIM, -side * z, 2.98, 0.09, 0.35, 4.7, 0.32);
+      F.put(STONE, -side * z, 0.8, 0.16, 0.58, 0.38, 0.48);
+      F.put(TRIM, -side * z, 4.98, 0.16, 0.55, 0.28, 0.48);
+    }
+    for (const z of [-6.45, -0.7, 5.15]) finial(side * 3.05, z, 5.58);
+    for (const z of [-5.5, -3.25, -1.0, 1.25, 3.5]) {
+      box(0x3f5833, side * 3.42, 0.37, z, 0.44, 0.38, 0.54);
+      box(0x5b7042, side * 3.42, 0.59, z, 0.34, 0.22, 0.4);
     }
   }
-  solid(new THREE.CylinderGeometry(1.05, 1.18, 0.5, 10), TILE, tx, 15.05, tz);
-  solid(new THREE.ConeGeometry(1.02, 1.3, 8), 0x46534c, tx, 15.9, tz);
-  solid(new THREE.CylinderGeometry(0.13, 0.13, 1.05, 6), 0xc9bd9e, tx, 16.02, tz);
-  cross(kit, tx, 16.55, tz, 0.78, 0xc9bd9e, 0.12);
+  const front = face(kit, 0, 5.34, 0);
+  for (const lat of [-2.15, 2.15]) opening(front, lat, 1.0, 0.58, 2.7, 0x716447);
+  const back = face(kit, 0, -6.62, Math.PI);
+  opening(back, 0, 2.0, 1.1, 1.9, 0x526e6b, true);
 
-  for (const [x, z] of [[-6.7, 4.45], [6.7, 4.45], [-6.9, -4.7], [6.9, -4.7]]) plant(kit, x, z, 0.16, 0x9a6242, [0xe1b64e, 0xd55c50, 0xe7d59b], 0.75);
-  bench(kit, -2.1, 4.7, 0.18, 2.2);
-  bench(kit, 2.1, 4.7, 0.18, 2.2);
-  return kit.finish();
+  const tz = 4.3;
+  box(STONE, 0, 0.52, tz, 2.95, 0.8, 2.95);
+  box(WALL, 0, 4.4, tz, 2.5, 7.4, 2.5);
+  for (const y of [0.96, 5.6, 8.15, 11.35]) {
+    box(STONE, 0, y, tz, 2.9, 0.18, 2.9);
+    box(TRIM, 0, y + 0.17, tz, 3.08, 0.16, 3.08);
+  }
+  for (const x of [-1.12, 1.12]) for (const z of [tz - 1.12, tz + 1.12]) {
+    box(TRIM, x, 4.4, z, 0.22, 7.3, 0.22);
+    box(TRIM, x, 9.84, z, 0.3, 2.75, 0.3);
+    box(STONE, x, 8.57, z, 0.43, 0.22, 0.43);
+    box(TRIM, x, 11.06, z, 0.43, 0.22, 0.43);
+  }
+  const entrance = face(kit, 0, tz + 1.26, 0);
+  opening(entrance, 0, 0.55, 1.48, 2.3, 0x493f2a);
+  entrance.put(0x7d673d, 0, 1.7, 0.13, 0.07, 2.25, 0.05);
+  for (const side of [-1, 1]) entrance.put(0xc3ac6f, side * 0.13, 1.65, 0.16, 0.05, 0.2, 0.06);
+  for (let i = 0; i < 4; i++) {
+    const angle = i * Math.PI / 2;
+    const F = face(kit, Math.sin(angle) * 1.27, tz + Math.cos(angle) * 1.27, angle);
+    const [x, z] = F.at(0, 0.04);
+    solid(new THREE.CircleGeometry(0.29, 16), DARK, x, 7.06, z).rotation.y = angle;
+    solid(new THREE.RingGeometry(0.29, 0.4, 16), TRIM, x, 7.06, z).rotation.y = angle;
+    arch(F, 0, 10.37, 0.78, 0, TRIM, 0.22);
+    F.put(WALL, 0, 11.16, -0.04, 2.24, 0.25, 0.3);
+    for (const side of [-1, 1]) F.put(STONE, side * 0.83, 9.45, 0, 0.15, 1.85, 0.25);
+  }
+  box(0x4c4434, 0, 10.6, tz, 0.13, 1.3, 0.13);
+  solid(new THREE.CylinderGeometry(0.25, 0.43, 0.6, 12), 0x8c784b, 0, 9.74, tz);
+  solid(new THREE.CylinderGeometry(0.44, 0.44, 0.1, 12), 0xa18b57, 0, 9.41, tz);
+
+  solid(new THREE.CylinderGeometry(1.06, 1.16, 0.27, 8), TRIM, 0, 11.72, tz);
+  solid(new THREE.CylinderGeometry(0.95, 0.95, 1.2, 8), WALL, 0, 12.4, tz);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    box(TRIM, Math.sin(a) * 0.94, 12.4, tz + Math.cos(a) * 0.94, 0.12, 1.2, 0.12);
+  }
+  solid(new THREE.CylinderGeometry(1.1, 1.08, 0.2, 8), TRIM, 0, 13.08, tz);
+  solid(new THREE.ConeGeometry(1.03, 2.3, 8), ROOF, 0, 14.28, tz);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    beam(kit, STONE, [Math.sin(a), 13.17, tz + Math.cos(a)], [0, 15.45, tz], 0.065);
+  }
+  solid(new THREE.SphereGeometry(0.14, 8, 6), TRIM, 0, 15.48, tz);
+  cross(kit, 0, 16.03, tz, 1.05, TRIM, 0.07);
 }

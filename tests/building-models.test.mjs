@@ -51,6 +51,20 @@ for (const [type, xEdge, zEdge] of [["hotel", 9, 6.8], ["luxury-hotel", 9, 6.6]]
   });
 }
 
+if (!only || only.includes("church")) {
+  test("church has a narrow 2×4-tile envelope and illuminated arched windows on both long walls", () => {
+    const model = createSettlementBuilding("church");
+    const bounds = new THREE.Box3().setFromObject(model);
+    assert.ok(bounds.min.x >= -4 && bounds.max.x <= 4);
+    assert.ok(bounds.min.z >= -8 && bounds.max.z <= 8);
+    const windows = findWindowAnchors(model);
+    for (const side of [-1, 1]) {
+      assert.equal(windows.filter(({ normal }) => side * normal.x > 0.9).length, 5);
+    }
+    assert.ok(windows.some(({ normal }) => normal.z < -0.9));
+  });
+}
+
 if (!only || only.includes("cabaret")) {
   test("cabaret has illuminated sign bulbs and windows for interior silhouettes", () => {
     const model = createSettlementBuilding("cabaret");

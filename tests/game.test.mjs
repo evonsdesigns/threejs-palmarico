@@ -2,6 +2,43 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildingFootprint, buildings, GameState, planResidents, starterBuildings } from "../src/logic/game.ts";
 
+test("building identities survive options and removal, and stale demolition cannot remove a replacement", () => {
+  const game = new GameState();
+  game.place("house", 0, 0);
+  game.place("farm", 40, 0);
+  const before = game.getSnapshot();
+  const [house, farm] = before.placed;
+  game.setBuildingCrop(1, "coffee");
+  assert.equal(game.getSnapshot().placed[1].id, farm.id);
+  game.inspectBuilding(1);
+  assert.equal(game.demolishBuilding(house.id), null);
+  const after = game.getSnapshot();
+  assert.equal(after.inspectedBuilding, 0);
+  assert.equal(after.placed[0].id, farm.id);
+  assert.equal(after.placed[0].crop, "coffee");
+  assert.equal(after.housing, 0);
+  assert.equal(after.money, before.money);
+  assert.equal(before.placed.length, 2);
+  assert.equal(game.place("house", 0, 0), true);
+  assert.ok(game.getSnapshot().placed[1].id > farm.id);
+  const replacement = game.getSnapshot();
+  assert.match(game.demolishBuilding(house.id), /no longer exists/);
+  assert.equal(game.getSnapshot(), replacement);
+});
+
+test("demolition protects the palace, landmarks and a finished game", () => {
+  const game = new GameState();
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  for (const building of game.getSnapshot().placed.filter((item) => item.type === "palace"
+    || buildings.find((definition) => definition.id === item.type).landmark)) {
+    const before = game.getSnapshot();
+    assert.match(game.demolishBuilding(building.id), /cannot be demolished|protected/);
+    assert.equal(game.getSnapshot(), before);
+  }
+  game.getSnapshot().gameOver = "The reign has ended.";
+  assert.equal(game.demolishBuilding(game.getSnapshot().placed.find((item) => item.type === "house").id), "The reign has ended.");
+});
+
 test("the starting settlement adds housing and production without construction charges", () => {
   const game = new GameState();
   const placed = starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 }));

@@ -3,6 +3,143 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { buildings, GameState } from "../src/logic/game.ts";
 import { Residents } from "../src/scene/residents.ts";
+import { residentStep } from "../src/logic/grid.ts";
+import { createCitizenNeeds, citizenServiceQuality } from "../src/logic/citizen-needs.ts";
+import { BuildingOccupants } from "../src/logic/building-occupants.ts";
+import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
+
+test("indoor citizens and unfinished visits follow building identities and safely leave demolished buildings", () => {
+  const game = new GameState();
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  const models = new Map();
+  const modelAt = (index) => {
+    const building = game.getSnapshot().placed[index];
+    if (!models.has(building.id)) {
+      const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+      model.position.set(building.x, 2, building.z);
+      models.set(building.id, model);
+    }
+    return models.get(building.id);
+  };
+  const residents = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const market = game.getSnapshot().placed.findIndex((building) => building.type === "market");
+  const marketId = game.getSnapshot().placed[market].id;
+  const person = residents.people[0];
+  person.inside = market;
+  person.insideRole = "guest";
+  person.plan.service = market;
+  person.model.visible = false;
+  person.wait = 3;
+  person.visit = { type: "service", citizenId: 1, buildingIndex: market, need: "food" };
+  assert.equal(game.demolishBuilding(game.getSnapshot().placed.find((building) => building.type === "house").id), null);
+  residents.sync(game.getSnapshot());
+  assert.equal(game.getSnapshot().placed[person.inside].id, marketId);
+  assert.equal(person.visit.buildingIndex, person.inside);
+  assert.equal(person.plan.service, person.inside);
+  assert.equal(person.wait, 3);
+  assert.deepEqual(residents.occupantsOf(person.inside), [{ citizenId: 1, role: "guest" }]);
+  assert.equal(game.demolishBuilding(marketId), null);
+  residents.sync(game.getSnapshot());
+  assert.equal(person.inside, null);
+  assert.equal(person.insideRole, null);
+  assert.equal(person.visit, null);
+  assert.equal(person.plan.service, null);
+  assert.equal(person.wait, 0);
+  assert.equal(person.model.visible, true);
+  assert.ok(Number.isFinite(residents.positionOf(1).x));
+});
+
+test("building occupancy subscriptions publish identity and role changes, not identical frames", () => {
+  const store = new BuildingOccupants();
+  let updates = 0;
+  const unsubscribe = store.subscribe(() => updates++);
+  store.update(2, [{ citizenId: 7, role: "guest" }]);
+  const snapshot = store.getSnapshot();
+  store.update(2, [{ citizenId: 7, role: "guest" }]);
+  assert.equal(updates, 1);
+  assert.equal(store.getSnapshot(), snapshot);
+  store.update(2, [{ citizenId: 7, role: "staff" }]);
+  assert.equal(updates, 2);
+  assert.equal(snapshot.people[0].role, "guest");
+  store.update(3, []);
+  assert.equal(store.getSnapshot().people.length, 0);
+  assert.equal(updates, 3);
+  unsubscribe();
+  store.update(null, []);
+  assert.equal(updates, 3);
+});
+
+test("indexed crowd movement matches all-person avoidance, including cell crossings, hidden people and moved positions", () => {
+  const game = new GameState();
+  game.place("house", 500, 500);
+  const citizenIds = Array.from({ length: 100 }, (_, i) => i + 1);
+  const state = {
+    ...game.getSnapshot(), population: citizenIds.length, citizenIds,
+    citizenNeeds: Object.fromEntries(citizenIds.map((id) => [id, createCitizenNeeds()])),
+  };
+  const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+  model.position.set(500, 2, 500);
+  const residents = new Residents(new THREE.Scene(), () => 2, [], () => model);
+  residents.sync(state);
+  residents.people.forEach((person, i) => {
+    person.plan.home = 0;
+    person.model.position.set((i % 20 - 10) * 3, 2, -20 - Math.floor(i / 20) * 3);
+    person.model.visible = true;
+    person.wait = 0;
+    person.step = 1;
+    person.speed = 3;
+    person.path = [{ x: 300, z: Math.floor(person.model.position.z / 2) }];
+  });
+  const checkStep = () => {
+    const expected = residents.people.map((person) => ({ x: person.model.position.x, z: person.model.position.z }));
+    residents.people.forEach((person, i) => {
+      if (person.wait > 0) return;
+      const tile = person.path[0];
+      const target = { x: (tile.x + 0.5) * 2, z: (tile.z + 0.5) * 2 };
+      const others = expected.filter((_, j) => j !== i && residents.people[j].model.visible);
+      expected[i] = residentStep(expected[i], target, person.speed / 60, others, () => true);
+    });
+    residents.update(1 / 60, state);
+    residents.people.forEach((person, i) => {
+      assert.ok(Math.hypot(person.model.position.x - expected[i].x, person.model.position.z - expected[i].z) < 1e-10);
+    });
+  };
+  checkStep();
+  residents.people[60].model.position.copy(residents.people[0].model.position).add(new THREE.Vector3(1.4, 0, 0));
+  residents.people[1].model.visible = false;
+  residents.people[1].wait = 100;
+  for (let frame = 0; frame < 20; frame++) checkStep();
+});
+
+test("cached walking tiles are invalidated after terrain changes and new building bounds", () => {
+  const game = new GameState();
+  game.place("house", 0, 0);
+  let height = 2;
+  const models = [];
+  const modelAt = (index) => {
+    if (!models[index]) {
+      const building = game.getSnapshot().placed[index];
+      const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+      model.position.set(building.x, 2, building.z);
+      models[index] = model;
+    }
+    return models[index];
+  };
+  const residents = new Residents(new THREE.Scene(), () => height, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const tile = { x: 10, z: 10 };
+  assert.equal(residents.walkable(tile), true);
+  height = 0;
+  residents.invalidateTerrain();
+  assert.equal(residents.walkable(tile), false);
+  height = 2;
+  residents.invalidateTerrain();
+  assert.equal(residents.walkable(tile), true);
+  assert.equal(game.place("house", 20, 20), true);
+  residents.sync(game.getSnapshot());
+  assert.equal(residents.walkable(tile), false);
+});
 
 test("citizen picking returns the nearest visible person's stable identity, never hidden residents", () => {
   const game = new GameState();
@@ -123,8 +260,10 @@ function dispatchFixture(heightAt = () => 2) {
           assert.ok(officer.position.distanceTo(target.position) <= 1.6, "Effects require real contact, not just an elapsed timer.");
         }
         assert.equal(game.completeCitizenOrder(event.orderId), null);
-      } else {
+      } else if (event.type === "status") {
         assert.equal(game.setCitizenOrderStatus(event.orderId, event.status), null);
+      } else {
+        assert.equal(game.completeCitizenService(event.citizenId, event.buildingIndex, event.need), null);
       }
     }
     residents.sync(game.getSnapshot());
@@ -132,6 +271,297 @@ function dispatchFixture(heightAt = () => 2) {
   };
   return { game, scene, residents, tick };
 }
+
+function serviceFixture() {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 100, z: 0 }]);
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
+  game.advanceMonth();
+  assert.equal(game.place("house", 0, 0), true);
+  assert.equal(game.place("market", 20, 0), true);
+  for (let month = 0; month < 10; month++) game.advanceMonth();
+  const models = game.getSnapshot().placed.map((building) => {
+    const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+    model.position.set(building.x, 2, building.z);
+    return model;
+  });
+  const residents = new Residents(new THREE.Scene(), () => 2, [], (index) => models[index]);
+  residents.sync(game.getSnapshot());
+  residents.people.forEach((person, index) => {
+    person.model.position.set(-20 - index * 3, 2, 40);
+    person.wait = 10000;
+  });
+  const person = residents.people[0];
+  person.model.position.set(6, 2, 2);
+  person.step = 3;
+  person.wait = 0;
+  const market = game.getSnapshot().placed.findIndex((building) => building.type === "market");
+  return { game, residents, person, market, id: person.model.userData.citizenId };
+}
+
+test("employment-only changes update resident jobs and release former staff from an indoor workplace", () => {
+  const { game, residents, market } = serviceFixture();
+  const worker = residents.people.find((person) => person.plan.work === market);
+  assert.ok(worker);
+  worker.inside = market;
+  worker.insideRole = "staff";
+  worker.model.visible = false;
+  worker.wait = 10000;
+  const placed = game.getSnapshot().placed;
+  game.setSimulationModifiers({ closedBuildingTypes: ["market"] });
+  assert.equal(game.getSnapshot().placed, placed);
+  residents.sync(game.getSnapshot());
+  assert.equal(worker.plan.work, null);
+  assert.equal(worker.wait, 0);
+  residents.update(0.1, game.getSnapshot());
+  assert.notEqual(worker.inside, market);
+  assert.ok(!residents.occupantsOf(market).some((person) => person.citizenId === worker.model.userData.citizenId && person.role === "staff"));
+});
+
+test("recruited citizens enter near their arrival dock without relocating survivors or respawning after load", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }]);
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
+  game.advanceMonth();
+  assert.equal(game.place("house", 0, 30), true);
+  assert.equal(game.place("dock", 60, 0), true);
+  const dock = game.getSnapshot().placed.at(-1);
+  assert.equal(game.place("church", 100, 0), true);
+  const church = game.getSnapshot().placed.at(-1);
+  assert.equal(game.recruitEducatedWorker(church.id, 500), null);
+  const models = new Map();
+  const modelAt = (index) => {
+    const building = game.getSnapshot().placed[index];
+    if (!models.has(building.id)) {
+      const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+      model.position.set(building.x, 2, building.z);
+      models.set(building.id, model);
+    }
+    return models.get(building.id);
+  };
+  const residents = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const survivors = new Map(residents.people.map((person) => [person.model.userData.citizenId, person.model.position.clone()]));
+  game.advanceMonth();
+  residents.sync(game.getSnapshot());
+  const newcomer = residents.people.find((person) => !survivors.has(person.model.userData.citizenId));
+  assert.ok(newcomer.model.visible);
+  const home = game.getSnapshot().placed[newcomer.plan.home];
+  const position = newcomer.model.position;
+  assert.ok(Math.hypot(position.x - dock.x, position.z - dock.z) < Math.hypot(position.x - home.x, position.z - home.z));
+  for (const person of residents.people) {
+    const previous = survivors.get(person.model.userData.citizenId);
+    if (previous) assert.deepEqual(person.model.position, previous);
+  }
+  const saved = residents.createSave(game.getSnapshot());
+  const restored = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  restored.restoreSave(saved, game.getSnapshot());
+  restored.sync(game.getSnapshot());
+  assert.deepEqual(restored.createSave(game.getSnapshot()), saved);
+});
+
+test("ordinary immigrants enter through the open dock, walk away, and retain saved positions and historic gateway identity", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }]);
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
+  game.advanceMonth();
+  assert.equal(game.place("house", 0, 30), true);
+  assert.equal(game.place("house", 0, -30), true);
+  assert.equal(game.place("dock", 60, 0), true);
+  const dock = game.getSnapshot().placed.at(-1);
+  assert.equal(game.place("logging-camp", 100, 0), true);
+  const models = new Map();
+  const modelAt = (index) => {
+    const building = game.getSnapshot().placed[index];
+    if (!models.has(building.id)) {
+      const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+      model.position.set(building.x, 2, building.z);
+      models.set(building.id, model);
+    }
+    return models.get(building.id);
+  };
+  const residents = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const survivors = new Map(residents.people.map((person) => [person.model.userData.citizenId, person.model.position.clone()]));
+  game.setSimulationModifiers({ populationGrowthMultiplier: 1 });
+  game.advanceMonth();
+  residents.sync(game.getSnapshot());
+  const newcomers = residents.people.filter((person) => !survivors.has(person.model.userData.citizenId));
+  assert.equal(newcomers.length, 2);
+  for (const newcomer of newcomers) {
+    assert.equal(game.getSnapshot().citizenProfiles[newcomer.model.userData.citizenId].arrivalDockId, dock.id);
+    const home = game.getSnapshot().placed[newcomer.plan.home];
+    assert.ok(newcomer.model.visible);
+    assert.ok(Math.hypot(newcomer.model.position.x - dock.x, newcomer.model.position.z - dock.z)
+      < Math.hypot(newcomer.model.position.x - home.x, newcomer.model.position.z - home.z));
+  }
+  for (const person of residents.people) {
+    const previous = survivors.get(person.model.userData.citizenId);
+    if (previous) assert.deepEqual(person.model.position, previous);
+  }
+  const moving = newcomers[0];
+  const landed = moving.model.position.clone();
+  moving.wait = 0;
+  residents.update(0.1, game.getSnapshot());
+  assert.ok(moving.model.position.distanceTo(landed) > 0);
+  assert.ok(moving.model.position.distanceTo(landed) <= moving.speed * 0.1 + 1e-9);
+  const saved = residents.createSave(game.getSnapshot());
+  const restored = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  restored.restoreSave(saved, game.getSnapshot());
+  restored.sync(game.getSnapshot());
+  assert.deepEqual(restored.createSave(game.getSnapshot()), saved);
+  assert.equal(game.demolishBuilding(dock.id), null);
+  restored.sync(game.getSnapshot());
+  assert.deepEqual(restored.people.find((person) => person.model.userData.citizenId === moving.model.userData.citizenId).model.position, moving.model.position);
+  const loaded = new GameState();
+  loaded.restoreSave(game.createSave());
+  assert.equal(loaded.getSnapshot().citizenProfiles[moving.model.userData.citizenId].arrivalDockId, dock.id);
+});
+
+test("occupational clothes follow job changes and unemployment without rebuilding bodies or losing saved identity", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }]);
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
+  game.advanceMonth();
+  assert.equal(game.place("house", 0, 30), true);
+  for (const [type, x] of [["clinic", 60], ["church", 90], ["police-station", 120], ["bank", 150]]) {
+    assert.equal(game.place(type, x, 0), true);
+  }
+  const modelAt = (index) => {
+    const site = game.getSnapshot().placed[index];
+    const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+    model.position.set(site.x, 2, site.z);
+    return model;
+  };
+  const residents = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const person = residents.people.find((person) => person.model.userData.citizenId === 1);
+  const model = person.model;
+  const meshCount = model.children.length;
+  const garments = [...person.clothing];
+  const profile = game.getSnapshot().citizenProfiles[1];
+  let previous;
+  for (const type of ["clinic", "church", "police-station", "bank", "farm"]) {
+    const site = game.getSnapshot().placed.find((site) => site.type === type);
+    if (previous) assert.equal(game.setBuildingWage(previous.id, 49), null);
+    const staff = game.getSnapshot().citizenIds.filter((id) => game.getSnapshot().citizenWorkplaces[id] === site.id);
+    for (const id of staff) assert.equal(game.dismissCitizenWorker(id, site.id, true), null);
+    assert.equal(game.setBuildingWorkerLimit(site.id, 0), null);
+    assert.equal(game.setBuildingWage(site.id, 50), null);
+    assert.equal(game.setBuildingWorkerLimit(site.id, type === "clinic" ? 2 : 1), null);
+    residents.sync(game.getSnapshot());
+    assert.equal(game.getSnapshot().citizenWorkplaces[1], site.id);
+    const appearance = citizenAppearance(1, type);
+    assert.ok(person.clothing.every((mesh) => mesh.material.color.getHex() === appearance.shirt));
+    assert.equal(person.hat.visible, appearance.hat);
+    assert.equal(person.model, model);
+    assert.equal(person.model.children.length, meshCount);
+    assert.deepEqual(person.clothing, garments);
+    assert.equal(game.getSnapshot().citizenProfiles[1], profile);
+    if (type === "clinic") {
+      const colleague = residents.people.find((worker) => worker !== person && worker.plan.work === person.plan.work);
+      assert.equal(colleague.clothing[0].material, person.clothing[0].material);
+    }
+    previous = site;
+  }
+  const workTypes = ["farm", "clinic", "church", "police-station", "bank"];
+  game.setSimulationModifiers({ closedBuildingTypes: workTypes });
+  residents.sync(game.getSnapshot());
+  assert.equal(person.plan.work, null);
+  assert.ok(person.clothing.every((mesh) => mesh.material.color.getHex() === citizenAppearance(1).shirt));
+  assert.equal(person.hat.visible, false);
+  assert.equal(person.model, model);
+  game.setSimulationModifiers({ closedBuildingTypes: workTypes.filter((type) => type !== "bank") });
+  residents.sync(game.getSnapshot());
+  const saved = residents.createSave(game.getSnapshot());
+  const restored = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  restored.restoreSave(saved, game.getSnapshot());
+  const banker = restored.people.find((person) => person.model.userData.citizenId === 1);
+  assert.ok(banker.clothing.every((mesh) => mesh.material.color.getHex() === citizenAppearance(1, "bank").shirt));
+  assert.deepEqual(restored.createSave(game.getSnapshot()), saved);
+  assert.equal(game.getSnapshot().citizenProfiles[1], profile);
+});
+
+test("needs improve only after walking to a useful service and completing the indoor visit, without monthly path resets", () => {
+  const { game, residents, person, market, id } = serviceFixture();
+  assert.deepEqual(residents.occupantsOf(market), []);
+  const before = game.getSnapshot().citizenNeeds[id].levels.food;
+  assert.deepEqual(residents.update(0.1, game.getSnapshot()), []);
+  assert.equal(person.plan.service, market);
+  assert.ok(person.path?.length);
+  const path = person.path;
+  game.advanceMonth();
+  residents.sync(game.getSnapshot());
+  assert.equal(person.path, path, "Calendar changes must not restart residents' journeys.");
+  assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, before - 4);
+  let steps = 0;
+  while (person.inside === null && steps++ < 200) {
+    const previous = person.model.position.clone();
+    assert.deepEqual(residents.update(0.1, game.getSnapshot()), []);
+    assert.ok(person.model.position.distanceTo(previous) <= person.speed * 0.1 + 0.000001);
+  }
+  assert.ok(steps > 1 && steps < 200);
+  assert.equal(person.inside, market);
+  assert.deepEqual(residents.occupantsOf(market), [{ citizenId: id, role: "guest" }]);
+  assert.equal(person.model.visible, false);
+  assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, before - 4);
+  const wait = person.wait;
+  game.togglePause();
+  assert.deepEqual(residents.update(10, game.getSnapshot()), []);
+  assert.equal(person.wait, wait);
+  game.togglePause();
+  let visits = 0;
+  for (let step = 0; step < 100; step++) {
+    for (const event of residents.update(0.1, game.getSnapshot())) {
+      assert.deepEqual(event, { type: "service", citizenId: id, buildingIndex: market, need: "food" });
+      assert.equal(game.completeCitizenService(event.citizenId, event.buildingIndex, event.need), null);
+      visits++;
+      residents.sync(game.getSnapshot());
+    }
+  }
+  assert.equal(visits, 1, "A completed dwell must not emit repeated service events.");
+  assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, citizenServiceQuality(game.getSnapshot(), market, "food"));
+  assert.deepEqual(residents.occupantsOf(market), []);
+});
+
+test("work and home arrivals retain the citizen identity and distinguish staff from guests", () => {
+  const { game, residents, person, id } = serviceFixture();
+  person.step = 1;
+  person.model.position.set(-55, 2, 3);
+  person.path = [{ x: -28, z: 1 }];
+  residents.update(0.1, game.getSnapshot());
+  assert.deepEqual(residents.occupantsOf(person.plan.work), [{ citizenId: id, role: "staff" }]);
+  const workplace = person.plan.work;
+  person.wait = 0;
+  residents.update(0.1, game.getSnapshot());
+  assert.deepEqual(residents.occupantsOf(workplace), []);
+  person.step = 2;
+  person.wait = 0;
+  person.model.position.set(5, 2, 3);
+  person.path = [{ x: 2, z: 1 }];
+  residents.update(0.1, game.getSnapshot());
+  assert.deepEqual(residents.occupantsOf(person.plan.home), [{ citizenId: id, role: "resident" }]);
+});
+
+test("a service that closes while the citizen is inside is revalidated and cannot improve needs", () => {
+  const { game, residents, person, market, id } = serviceFixture();
+  for (let step = 0; person.inside === null && step < 200; step++) residents.update(0.1, game.getSnapshot());
+  assert.equal(person.inside, market);
+  const needs = game.getSnapshot().citizenNeeds[id];
+  game.setSimulationModifiers({ closedBuildingTypes: ["market"] });
+  residents.sync(game.getSnapshot());
+  let completions = 0;
+  for (let step = 0; step < 100; step++) {
+    for (const event of residents.update(0.1, game.getSnapshot())) {
+      assert.equal(event.type, "service");
+      assert.match(game.completeCitizenService(event.citizenId, event.buildingIndex, event.need), /closed/i);
+      completions++;
+    }
+  }
+  assert.equal(completions, 1);
+  assert.equal(game.getSnapshot().citizenNeeds[id], needs);
+  assert.equal(game.getSnapshot().citizenServiceUsage[market], undefined);
+});
 
 for (const action of ["capture", "eliminate"]) {
   test(`${action} dispatches a visible unit from the correct facility and walks around buildings before affecting the exact target`, () => {

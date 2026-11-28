@@ -3,8 +3,8 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { Terrain } from "../logic/terrain";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingFootprint, buildings, BuildingDefinition, BuildingType, game, PlacedBuilding, starterBuildings } from "../logic/game";
-import { footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, Rotation, rotatedTiles } from "../logic/grid";
+import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings } from "../logic/game";
+import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
 import { WaterScene } from "./water";
@@ -17,6 +17,9 @@ import { InteriorOccupants } from "./interior-occupants";
 import { createTreeGrove, treeKindForTerrain, type TreePosition } from "./palms";
 import { daylightAt } from "./daylight";
 import { BuildingLights } from "./building-lights";
+import { buildingOccupants } from "../logic/building-occupants";
+import type { WorldBuilding } from "../logic/game";
+import { parseWorldSave, type WorldSave } from "../logic/world-save";
 
 const FARM_FIELD_REACH = 2;
 const FARM_FIELD_TILES = 24;
@@ -57,15 +60,121 @@ class GameScene {
   private placement: THREE.Vector3 | null = null;
   private readonly trees: THREE.Vector2[] = [];
   private readonly treeSlots = new WeakMap<THREE.Vector2, { instance: number; tileX: number; tileZ: number }>();
+  private readonly treeDescriptions = new WeakMap<THREE.Vector2, TreePosition>();
   private treeGrove: ReturnType<typeof createTreeGrove> | null = null;
   private readonly placedModels: THREE.Group[] = [];
+  private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private pointerDown: { x: number; y: number } | null = null;
+  private roadStroke = false;
+  private removingRoads = false;
+  private lastRoadTile: GridTile | null = null;
+  private roadSurface: THREE.InstancedMesh | null = null;
+  private readonly roadGeometry = new THREE.BoxGeometry(GRID_TILE_SIZE, 0.08, GRID_TILE_SIZE);
+  private readonly roadMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8c6d, roughness: 0.9 });
   private ready = false;
   private settlementReady = false;
   private syncingShacks = false;
   private dayElapsed = 0;
   private shadowElapsed = 0;
+  private restoring = false;
+
+  public createSave(): WorldSave {
+    if (!this.ready) throw new Error("Wait until the island has finished loading before saving.");
+    const state = game.getSnapshot();
+    this.residents.sync(state);
+    return parseWorldSave({
+      version: 7, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      trees: this.trees.map((tree) => {
+        const description = this.treeDescriptions.get(tree);
+        if (!description) throw new Error("A tree has no saved appearance.");
+        return { ...description };
+      }),
+      residents: this.residents.createSave(state),
+      view: {
+        dayElapsed: this.dayElapsed,
+        camera: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+        target: { x: this.controls.target.x, y: this.controls.target.y, z: this.controls.target.z },
+        zoom: this.camera.zoom, grid: this.terrainMesh.grid,
+      },
+    });
+  }
+
+  public restoreSave(value: unknown) {
+    if (!this.ready) throw new Error("Wait until the island has finished loading before loading a save.");
+    const save = parseWorldSave(value);
+    if (save.terrain.size !== this.terrain.size) throw new Error("This save uses an unsupported island size.");
+    if (save.view.zoom < this.controls.minZoom || save.view.zoom > this.controls.maxZoom) throw new Error("Saved camera zoom is outside the supported range.");
+    // Validate derived state and prepare replacement models before touching the current island.
+    const restored = new GameState();
+    restored.restoreSave(save.game);
+    const terrain = new Terrain(save.terrain.size);
+    terrain.restoreSave(save.terrain);
+    const models = save.game.state.placed.map((building, index) => {
+      const definition = buildings.find((item) => item.id === building.type)!;
+      const site = terrain.evaluate(buildingFootprint(building), building.rotation ?? 0, !!definition.coastal);
+      return this.makePlacedModel(index, building, new THREE.Vector3(building.x, site.height, building.z));
+    });
+    const grove = createTreeGrove(save.trees);
+    this.finishRoadStroke();
+    this.restoring = true;
+    try {
+      for (const model of this.placedModels) {
+        this.scene.remove(model);
+        this.buildingLights.remove(model);
+        this.disposeBuilding(model);
+      }
+      if (this.treeGrove) {
+        this.scene.remove(this.treeGrove.group);
+        this.disposeBuilding(this.treeGrove.group);
+      }
+      if (this.ghost) {
+        this.scene.remove(this.ghost);
+        this.disposeBuilding(this.ghost);
+        this.ghost = null;
+      }
+      this.ghostType = null;
+      this.ghostCrop = null;
+      this.placement = null;
+      this.footprintOutline.visible = false;
+      this.placedModels.splice(0, this.placedModels.length, ...models);
+      this.trees.length = 0;
+      save.trees.forEach((description, instance) => {
+        const tree = new THREE.Vector2(description.x, description.z);
+        this.treeSlots.set(tree, { instance, tileX: Math.floor(tree.x / GRID_TILE_SIZE), tileZ: Math.floor(tree.y / GRID_TILE_SIZE) });
+        this.treeDescriptions.set(tree, description);
+        this.trees.push(tree);
+      });
+      this.treeGrove = grove;
+      this.scene.add(grove.group);
+      this.terrain.restoreSave(save.terrain);
+      models.forEach((model, index) => {
+        this.scene.add(model);
+        const building = save.game.state.placed[index];
+        this.buildingLights.add(model, buildings.find((item) => item.id === building.type)!.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
+      });
+      game.restoreSave(save.game);
+      this.lastModelPlaced = game.getSnapshot().placed;
+      this.syncRoadSurface();
+      this.lastFieldPlaced = null;
+      this.residents.restoreSave(save.residents, game.getSnapshot());
+      this.dayElapsed = save.view.dayElapsed;
+      this.camera.position.set(save.view.camera.x, save.view.camera.y, save.view.camera.z);
+      this.controls.target.set(save.view.target.x, save.view.target.y, save.view.target.z);
+      this.camera.zoom = save.view.zoom;
+      this.camera.updateProjectionMatrix();
+      this.controls.update();
+      this.terrainMesh.setGridMode(save.view.grid);
+      this.clock.getDelta();
+    } finally {
+      this.restoring = false;
+    }
+    this.syncGhost();
+    this.syncCropFields();
+    this.updateDaylight(0);
+    this.renderer.shadowMap.needsUpdate = true;
+    buildingOccupants.update(null, []);
+  }
 
   private constructor() {
     const target = document.querySelector<HTMLDivElement>("#app");
@@ -90,12 +199,13 @@ class GameScene {
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
     this.renderer.domElement.addEventListener("pointerleave", this.onPointerLeave);
+    this.renderer.domElement.addEventListener("pointercancel", this.onPointerLeave);
     this.renderer.domElement.addEventListener("contextmenu", this.onContextMenu);
     game.subscribe(this.syncGhost);
-    game.subscribe(this.syncShacks);
     game.subscribe(this.syncPlacedModels);
     game.subscribe(this.syncResidents);
     game.subscribe(this.syncCropFields);
+    game.subscribe(this.syncShacks);
     game.subscribe(this.syncRotation);
   }
 
@@ -123,11 +233,16 @@ class GameScene {
     const simulationDelta = game.advanceTime(delta);
     if (simulationDelta > 0) {
       for (const event of this.residents.update(simulationDelta, game.getSnapshot())) {
-        const error = event.type === "arrived" ? game.completeCitizenOrder(event.orderId)
+        const error = event.type === "service" ? game.completeCitizenService(event.citizenId, event.buildingIndex, event.need)
+          : event.type === "school" ? game.completeSchoolAttendance(event.citizenId, event.buildingIndex)
+          : event.type === "work" ? game.completeCitizenWork(event.citizenId, event.buildingIndex)
+          : event.type === "arrived" ? game.completeCitizenOrder(event.orderId)
           : game.setCitizenOrderStatus(event.orderId, event.status);
         if (error) game.notify(error);
       }
     }
+    const inspectedBuilding = game.getSnapshot().inspectedBuilding;
+    buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.controls.update();
     this.updateDaylight(simulationDelta);
     this.shadowElapsed += delta;
@@ -212,12 +327,15 @@ class GameScene {
   };
 
   private syncResidents = () => {
+    if (this.restoring) return;
     const state = game.getSnapshot();
     if (this.ready && state.placed.every((_, index) => this.placedModels[index])) this.residents.sync(state);
   };
 
   private syncGhost = () => {
+    if (this.restoring) return;
     const { selected, farmCrop, targetingEdict } = game.getSnapshot();
+    if (selected !== "road") this.finishRoadStroke();
     this.renderer.domElement.style.cursor = targetingEdict ? "crosshair" : "";
     const crop = selected === "farm" ? farmCrop : null;
     if (!this.ready || (selected === this.ghostType && crop === this.ghostCrop)) return;
@@ -291,8 +409,7 @@ class GameScene {
     return distance === null ? null : { distance, point: ray.at(distance, new THREE.Vector3()) };
   }
 
-  private addPlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
-    if (!this.placedModels[index]) this.gradeSite(building, site.y);
+  private makePlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
     const model = createBuilding(building.type, false, building.crop);
     model.traverse((child) => {
       if (child instanceof THREE.Mesh) {
@@ -303,7 +420,15 @@ class GameScene {
     model.position.copy(site);
     model.rotation.y = (building.rotation ?? 0) * Math.PI / 2;
     model.userData.buildingIndex = index;
+    if ("id" in building) model.userData.buildingId = building.id;
     model.userData.crop = building.crop;
+    if (building.type === "road") model.visible = false;
+    return model;
+  }
+
+  private addPlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
+    if (!this.placedModels[index]) this.gradeSite(building, site.y);
+    const model = this.makePlacedModel(index, building, site);
     this.placedModels[index] = model;
     this.scene.add(model);
     const definition = buildings.find((item) => item.id === building.type)!;
@@ -311,15 +436,79 @@ class GameScene {
   }
 
   private syncPlacedModels = () => {
-    game.getSnapshot().placed.forEach((building, index) => {
-      const model = this.placedModels[index];
-      if (!model || building.type !== "farm" || model.userData.crop === building.crop) return;
+    if (this.restoring) return;
+    const { placed } = game.getSnapshot();
+    if (this.lastModelPlaced === placed) return;
+    const models = new Map<number, THREE.Group>();
+    this.placedModels.forEach((model, index) => {
+      // Starting models precede state initialization; adopt their assigned identity once.
+      const id = model.userData.buildingId ?? placed[index]?.id;
+      if (id !== undefined) models.set(id, model);
+    });
+    const living = new Set(placed.map((building) => building.id));
+    let removedPad = false;
+    for (const [id, model] of models) {
+      if (living.has(id)) continue;
+      const removed = this.lastModelPlaced?.find((building) => building.id === id);
+      if (removed) {
+        this.terrain.releaseBuildingPad(buildingFootprint(removed), placed.map(buildingFootprint));
+        removedPad = true;
+      }
       this.scene.remove(model);
       this.buildingLights.remove(model);
-      this.addPlacedModel(index, building, model.position);
       this.disposeBuilding(model);
+    }
+    if (removedPad) {
+      for (const tree of this.trees) {
+        const slot = this.treeSlots.get(tree);
+        if (slot) this.terrain.lockTile(slot.tileX, slot.tileZ);
+      }
+    }
+    this.placedModels.length = 0;
+    placed.forEach((building, index) => {
+      const model = models.get(building.id);
+      if (model && (building.type !== "farm" || model.userData.crop === building.crop)) {
+        this.placedModels[index] = model;
+      } else {
+        const definition = buildings.find((item) => item.id === building.type)!;
+        const site = model?.position.clone() ?? new THREE.Vector3(building.x,
+          this.terrain.evaluate(buildingFootprint(building), building.rotation ?? 0, !!definition.coastal).height, building.z);
+        if (model) {
+          this.scene.remove(model);
+          this.buildingLights.remove(model);
+          this.placedModels[index] = model;
+        }
+        this.addPlacedModel(index, building, site);
+        if (model) this.disposeBuilding(model);
+      }
+      this.placedModels[index].userData.buildingId = building.id;
+      this.placedModels[index].userData.buildingIndex = index;
     });
+    this.lastModelPlaced = placed;
+    this.syncRoadSurface();
   };
+
+  private syncRoadSurface() {
+    const models = this.placedModels.filter((_, index) => game.getSnapshot().placed[index].type === "road");
+    if (!this.roadSurface && !models.length) return;
+    if (!this.roadSurface || this.roadSurface.instanceMatrix.count < models.length) {
+      if (this.roadSurface) {
+        this.scene.remove(this.roadSurface);
+        this.roadSurface.dispose();
+      }
+      this.roadSurface = new THREE.InstancedMesh(this.roadGeometry, this.roadMaterial, Math.ceil(models.length / 64) * 64);
+      this.roadSurface.receiveShadow = true;
+      this.scene.add(this.roadSurface);
+    }
+    const matrix = new THREE.Matrix4();
+    models.forEach((model, index) => {
+      matrix.makeTranslation(model.position.x, model.position.y + 0.04, model.position.z);
+      this.roadSurface!.setMatrixAt(index, matrix);
+    });
+    this.roadSurface.count = models.length;
+    this.roadSurface.instanceMatrix.needsUpdate = true;
+    this.roadSurface.computeBoundingSphere();
+  }
 
   private createStartingSettlement() {
     if (import.meta.env.DEV && !new URLSearchParams(window.location.search).has("normal-start")) {
@@ -409,14 +598,13 @@ class GameScene {
   }
 
   private syncShacks = () => {
-    if (this.syncingShacks || !this.settlementReady) return;
+    if (this.restoring || this.syncingShacks || !this.settlementReady) return;
     if (game.getSnapshot().housing >= game.getSnapshot().population) return;
     this.syncingShacks = true;
     try {
       const definition = buildings.find((item) => item.id === "shack")!;
       while (game.getSnapshot().housing < game.getSnapshot().population) {
         const site = this.findSite(definition, game.getSnapshot().placed);
-        this.addPlacedModel(game.getSnapshot().placed.length, { type: "shack", x: site.x, z: site.z }, site);
         game.addShack(site.x, site.z);
       }
     } finally {
@@ -446,7 +634,9 @@ class GameScene {
         const tree = new THREE.Vector2(px, pz);
         this.treeSlots.set(tree, { instance: trees.length, tileX: tx, tileZ: tz });
         const variety = Math.abs(Math.sin(tx * 47.317 + tz * 13.771 + 4.3) * 31718.927) % 1;
-        trees.push({ x: px, y: height, z: pz, seed: jitter, kind: treeKindForTerrain(terrain!, variety) });
+        const description = { x: px, y: height, z: pz, seed: jitter, kind: treeKindForTerrain(terrain!, variety) };
+        this.treeDescriptions.set(tree, description);
+        trees.push(description);
         this.trees.push(tree);
       }
     }
@@ -466,14 +656,15 @@ class GameScene {
     }
   }
 
-  private validate(point: THREE.Vector3, definition: BuildingDefinition, rotation: Rotation, placedBuildings = game.getSnapshot().placed, avoidFields = false, free = false): string | null {
+  private validate(point: THREE.Vector3, definition: BuildingDefinition, rotation: Rotation, placedBuildings: PlacedBuilding[] = game.getSnapshot().placed, avoidFields = false, free = false): string | null {
     const footprint = footprintAt(point.x, point.z, ...rotatedTiles(definition.tiles, rotation));
     const site = this.terrain.evaluate(footprint, rotation, !!definition.coastal);
     if (site.error) return site.error;
     // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
     if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
-    if (this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
-    if (placedBuildings.some((placed) => footprintsOverlap(footprint, buildingFootprint(placed)))) return "There is another building in the way.";
+    if (definition.id !== "road" && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
+    if (placedBuildings.some((placed) => !(definition.id === "road" && placed.type === "road")
+      && footprintsOverlap(footprint, buildingFootprint(placed)))) return "There is another building in the way.";
     if (avoidFields) {
       for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {
         for (let z = footprint.minZ; z < footprint.minZ + footprint.sizeZ; z++) {
@@ -481,12 +672,13 @@ class GameScene {
         }
       }
     }
-    if (!free && definition.cost > 0 && game.getSnapshot().money < definition.cost) return "Not enough treasury funds.";
+    if (!free && game.getSnapshot().money < buildingCost(definition.id, game.getSnapshot())) return "Not enough treasury funds.";
     return null;
   }
 
   // Farms plant their crops on nearby open tiles, giving way to any building later placed over them.
   private syncCropFields = () => {
+    if (this.restoring) return;
     const { placed } = game.getSnapshot();
     if (!this.ready || placed === this.lastFieldPlaced) return;
     this.lastFieldPlaced = placed;
@@ -570,6 +762,10 @@ class GameScene {
   private onPointerMove = (event: PointerEvent) => {
     this.lastPointer = { clientX: event.clientX, clientY: event.clientY };
     this.updatePlacement(this.lastPointer);
+    if (this.roadStroke) {
+      if (document.elementFromPoint(event.clientX, event.clientY) === this.renderer.domElement) this.paintRoad();
+      else this.lastRoadTile = null;
+    }
   };
 
   private updatePlacement(pointer: { clientX: number; clientY: number }) {
@@ -599,7 +795,8 @@ class GameScene {
     this.ghost.visible = true;
     this.ghost.position.copy(this.placement);
     this.ghost.rotation.y = rotation * Math.PI / 2;
-    const invalid = this.validate(this.placement, definition, rotation);
+    const invalid = this.ghostType === "road" && this.roadStroke && this.removingRoads
+      ? null : this.validate(this.placement, definition, rotation);
     this.showFootprint(footprint, invalid !== null);
     this.ghost.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
@@ -609,10 +806,61 @@ class GameScene {
   }
 
   private onPointerDown = (event: PointerEvent) => {
-    if (event.button === 0) this.pointerDown = { x: event.clientX, y: event.clientY };
+    if (event.button !== 0) return;
+    this.pointerDown = { x: event.clientX, y: event.clientY };
+    if (game.getSnapshot().selected === "road") {
+      this.roadStroke = true;
+      this.removingRoads = event.shiftKey;
+      this.lastRoadTile = null;
+      this.controls.enabled = false;
+      this.updatePlacement(event);
+      this.paintRoad();
+    }
   };
 
+  private finishRoadStroke() {
+    if (!this.roadStroke) return;
+    this.roadStroke = false;
+    this.removingRoads = false;
+    this.lastRoadTile = null;
+    this.pointerDown = null;
+    this.controls.enabled = true;
+  }
+
+  private paintRoad() {
+    if (!this.placement || game.getSnapshot().selected !== "road") return;
+    const tile = { x: Math.floor(this.placement.x / GRID_TILE_SIZE), z: Math.floor(this.placement.z / GRID_TILE_SIZE) };
+    if (this.lastRoadTile?.x === tile.x && this.lastRoadTile.z === tile.z) return;
+    const tiles = continuousTiles(this.lastRoadTile ?? tile, tile);
+    if (this.removingRoads) {
+      const error = game.removeRoadTiles(tiles);
+      if (error) { game.notify(error); this.finishRoadStroke(); return; }
+    } else {
+      const definition = buildings.find((item) => item.id === "road")!;
+      const covered = new Set(game.getSnapshot().placed.filter((site) => site.type === "road")
+        .map((site) => `${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`));
+      const fresh = tiles.filter((tile) => !covered.has(`${tile.x},${tile.z}`));
+      if (fresh.length) {
+        const trial = this.terrain.clone();
+        for (const tile of fresh) {
+          const footprint = { minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 };
+          const center = footprintCenter(footprint);
+          const site = trial.evaluate(footprint, 0, false);
+          const error = site.error ?? this.validate(new THREE.Vector3(center.x, site.height, center.z), definition, 0);
+          if (error) { game.notify(error); this.finishRoadStroke(); return; }
+          trial.grade(footprint, site.height);
+        }
+        const error = game.placeRoadTiles(fresh);
+        if (error) { game.notify(error); this.finishRoadStroke(); return; }
+        fresh.forEach((tile) => this.clearTrees({ minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 }));
+      }
+    }
+    this.lastRoadTile = tile;
+    if (this.lastPointer) this.updatePlacement(this.lastPointer);
+  }
+
   private onPointerUp = (event: PointerEvent) => {
+    if (this.roadStroke && event.button === 0) { this.finishRoadStroke(); return; }
     const down = this.pointerDown;
     this.pointerDown = null;
     if (!down || event.button !== 0 || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
@@ -648,16 +896,14 @@ class GameScene {
       game.notify(invalid);
       return;
     }
-    const index = game.getSnapshot().placed.length;
     if (game.place(type, this.placement.x, this.placement.z)) {
       this.clearTrees(footprintAt(this.placement.x, this.placement.z, ...rotatedTiles(definition.tiles, game.getSnapshot().placementRotation)));
-      this.addPlacedModel(index, game.getSnapshot().placed[index], this.placement);
-      this.syncResidents();
       this.onPointerMove(event);
     }
   };
 
   private onPointerLeave = () => {
+    this.finishRoadStroke();
     this.pointerDown = null;
     this.placement = null;
     if (this.ghost) this.ghost.visible = false;

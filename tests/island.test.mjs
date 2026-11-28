@@ -10,18 +10,20 @@ function showcase() {
   return game;
 }
 
-test("legacy-only islands keep approval, balance, food, and population growth unchanged", () => {
+test("normal starting islands preserve base needs and population growth while paying actual farm wages", () => {
   const game = new GameState();
   game.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })));
   for (let i = 0; i < 4; i++) game.addShack(i * 12, 30);
   const before = game.getSnapshot();
   assert.equal(before.approval, 85);
-  assert.equal(before.balance, 250);
+  assert.equal(before.balance, 226);
+  assert.equal(before.buildingPayroll.reduce((sum, amount) => sum + amount, 0), 24);
   assert.equal(before.food, 16);
   assert.equal(before.ratings.health, 0);
   assert.equal(before.tourists, 0);
   game.advanceMonth();
   assert.equal(game.getSnapshot().population, 8);
+  assert.equal(game.getSnapshot().money, before.money + 226);
 });
 
 test("farms feed value-added production chains and report processed goods", () => {
@@ -243,6 +245,41 @@ test("tourist beds produce no visitors without a staffed gateway", () => {
   assert.equal(game.place("dock", 40, 0), true);
   assert.ok(game.getSnapshot().tourists > 0);
   assert.ok(game.getSnapshot().tourismIncome > 0);
+  const occupied = game.getSnapshot();
+  const guests = occupied.touristGuests[0];
+  assert.equal(guests.length, occupied.buildingTourists[0]);
+  assert.equal(new Set(guests).size, guests.length);
+  game.togglePause();
+  assert.equal(game.getSnapshot().touristGuests[0], guests);
+  game.setSimulationModifiers({ tourismIncomeMultiplier: 0 });
+  assert.deepEqual(game.getSnapshot().touristGuests[0], guests);
+  game.setSimulationModifiers({ closedBuildingTypes: ["bungalow"] });
+  assert.deepEqual(game.getSnapshot().touristGuests[0], []);
+  assert.equal(occupied.touristGuests[0], guests);
+  game.setSimulationModifiers({ closedBuildingTypes: [] });
+  assert.ok(game.getSnapshot().touristGuests[0].length > 0);
+  assert.ok(game.getSnapshot().touristGuests[0].every((id) => !guests.includes(id)));
+  assert.equal(game.getSnapshot().population, occupied.population);
+});
+
+test("lodging guests retain their identities when earlier buildings are removed and new lodging never inherits them", () => {
+  const game = new GameState();
+  assert.equal(game.place("house", 0, 0), true);
+  assert.equal(game.place("bungalow", 40, 0), true);
+  assert.equal(game.place("dock", 80, 0), true);
+  const occupied = game.getSnapshot();
+  const lodgingId = occupied.placed[1].id;
+  const guests = occupied.touristGuests[1];
+  assert.ok(guests.length > 0);
+  assert.equal(game.demolishBuilding(occupied.placed[0].id), null);
+  assert.equal(game.getSnapshot().placed[0].id, lodgingId);
+  assert.equal(game.getSnapshot().touristGuests[0], guests);
+  assert.equal(game.demolishBuilding(lodgingId), null);
+  assert.equal(game.getSnapshot().tourists, 0);
+  assert.equal(game.place("bungalow", 40, 0), true);
+  assert.ok(game.getSnapshot().touristGuests[1].length > 0);
+  assert.ok(game.getSnapshot().touristGuests[1].every((id) => !guests.includes(id)));
+  assert.equal(occupied.touristGuests[1], guests);
 });
 
 test("staffed schools graduate residents and colleges promote graduates", () => {
@@ -257,22 +294,21 @@ test("staffed schools graduate residents and colleges promote graduates", () => 
   assert.ok(after.highSchool + after.college <= game.getSnapshot().population);
 });
 
-test("elections can be won or lost and forced election hooks are one-shot", () => {
+test("forced election hooks start one twelve-month campaign and are consumed once", () => {
   const winner = new GameState();
   winner.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })));
   for (let i = 0; i < 4; i++) winner.addShack(i * 12, 30);
   winner.setSimulationModifiers({ electionTrigger: true });
   winner.advanceMonth();
   assert.equal(winner.getSnapshot().gameOver, null);
-  assert.match(winner.getSnapshot().notice, /Election won/);
+  assert.equal(winner.getSnapshot().election.phase, "campaign");
+  assert.equal(winner.getSnapshot().election.votingAt, 1951 * 12 + 1);
   assert.equal(winner.getSnapshot().modifiers.electionTrigger, false);
-
-  const loser = new GameState();
-  loser.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })));
-  loser.setSimulationModifiers({ electionTrigger: true, approvalModifier: -100 });
-  loser.advanceMonth();
-  assert.match(loser.getSnapshot().gameOver, /lost the election/);
-  assert.equal(loser.getSnapshot().paused, true);
+  const deadline = winner.getSnapshot().election.votingAt;
+  winner.setSimulationModifiers({ electionTrigger: true });
+  winner.advanceMonth();
+  assert.equal(winner.getSnapshot().election.votingAt, deadline);
+  assert.equal(winner.getSnapshot().modifiers.electionTrigger, false);
 });
 
 test("superpowers drift and hostile relations trigger invasion", () => {

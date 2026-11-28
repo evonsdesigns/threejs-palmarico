@@ -16,6 +16,46 @@ function arrive(game, citizenId) {
   assert.equal(game.completeCitizenOrder(order.id), null);
 }
 
+test("demolition remaps surviving orders and inmates, refunds affected reservations once and releases displaced detainees", () => {
+  const game = showcase();
+  game.setSimulationModifiers({
+    closedBuildingTypes: buildings.filter((building) => !["prison", "police-station", "colonial-fort", "palace", "house", "farm"].includes(building.id)).map((building) => building.id),
+  });
+  assert.equal(game.issueEdict("arrest", 1), null);
+  arrive(game, 1);
+  assert.equal(game.issueEdict("arrest", 2), null);
+  assert.equal(game.issueEdict("capture", 3), null);
+  const before = game.getSnapshot();
+  const prisonId = before.placed[before.prisoners[0].buildingIndex].id;
+  const policeId = before.placed[before.citizenOrders[0].source].id;
+  const fortId = before.placed[before.citizenOrders[1].destination].id;
+  assert.equal(game.demolishBuilding(before.placed.find((item) => item.type === "house").id), null);
+  const shifted = game.getSnapshot();
+  assert.equal(shifted.placed[shifted.prisoners[0].buildingIndex].id, prisonId);
+  assert.equal(shifted.placed[shifted.citizenOrders[0].source].id, policeId);
+  assert.equal(shifted.placed[shifted.citizenOrders[0].destination].id, prisonId);
+  assert.equal(shifted.placed[shifted.citizenOrders[1].destination].id, fortId);
+  assert.equal(shifted.prisoners[0].releaseAt, before.prisoners[0].releaseAt);
+  assert.equal(before.placed[before.prisoners[0].buildingIndex].id, prisonId);
+  const prisonRefund = shifted.citizenOrders[0].cost;
+  assert.equal(game.demolishBuilding(prisonId), null);
+  const released = game.getSnapshot();
+  assert.equal(released.prisoners.length, 0);
+  assert.equal(released.jailUsed, 0);
+  assert.deepEqual(released.citizenIds, before.citizenIds);
+  assert.equal(released.money, shifted.money + prisonRefund);
+  assert.equal(released.slushFund, before.slushFund);
+  assert.equal(released.citizenOrders.length, 1);
+  assert.equal(released.citizenOrders[0].citizenId, 3);
+  const policeRefund = released.citizenOrders[0].cost;
+  assert.equal(game.demolishBuilding(policeId), null);
+  assert.equal(game.getSnapshot().money, released.money + policeRefund);
+  assert.equal(game.getSnapshot().citizenOrders.length, 0);
+  const final = game.getSnapshot();
+  assert.match(game.demolishBuilding(policeId), /no longer exists/);
+  assert.equal(game.getSnapshot(), final);
+});
+
 test("edict requirements block unavailable actions and costs are charged on issue", () => {
   const game = new GameState();
   assert.match(game.selectEdictTarget("bribe"), /bank/i);
@@ -320,10 +360,13 @@ test("a personal bribe influences the election instead of only changing the insp
     assert.equal(game.issueEdict("early-elections"), null);
   }
   assert.equal(bribed.issueEdict("bribe", bribed.getSnapshot().citizenIds[0]), null);
-  control.advanceMonth();
-  bribed.advanceMonth();
-  const controlVote = Number(control.getSnapshot().notice.match(/Election won with (\d+)%/)[1]);
-  const bribedVote = Number(bribed.getSnapshot().notice.match(/Election won with (\d+)%/)[1]);
+  for (const game of [control, bribed]) {
+    for (let month = 0; month < 11; month++) game.advanceMonth();
+    assert.equal(game.respondElection("fair"), null);
+    game.advanceMonth();
+  }
+  const controlVote = control.getSnapshot().lastElectionResult.vote;
+  const bribedVote = bribed.getSnapshot().lastElectionResult.vote;
   assert.ok(bribedVote > controlVote);
 });
 

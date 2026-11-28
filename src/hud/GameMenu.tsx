@@ -1,0 +1,203 @@
+import React, { useEffect, useState, useSyncExternalStore } from "react";
+import { game } from "../logic/game";
+import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
+import { decodeWorldSave } from "../logic/world-save";
+import GameScene from "../scene/GameScene";
+import "./game-menu.css";
+
+const GameMenu: React.FC<{
+  onClose: () => void;
+  autosaveEnabled: boolean;
+  onAutosaveChange: (enabled: boolean) => void;
+}> = ({ onClose, autosaveEnabled, onAutosaveChange }) => {
+  const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const [headers, setHeaders] = useState<SaveHeader[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
+  const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
+  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | null>(null);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => listSaveHeaders().then((headers) => {
+      if (active) setHeaders(headers);
+    }, (error: unknown) => {
+      if (active) setError(`Unable to read save slots: ${String(error)}`);
+    });
+    void refresh().finally(() => { if (active) setBusy(false); });
+    const unsubscribe = onSavesChanged(() => void refresh());
+    return () => { active = false; unsubscribe(); };
+  }, []);
+
+  const execute = async (action: "save" | "load", slot: SaveSlot) => {
+    setNewIsland(null);
+    setConfirmation(null);
+    setConversion(null);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      if (action === "save") {
+        await writeSave(slot, GameScene.instance.createSave());
+        setMessage(`Saved to slot ${slot}.`);
+      } else {
+        const save = await readSave(slot);
+        if (!save) throw new Error("This save slot is empty.");
+        GameScene.instance.restoreSave(save);
+        setMessage(`Loaded ${slot === "autosave" ? "autosave" : `slot ${slot}`}.`);
+      }
+    } catch (error) {
+      const message = `${action === "save" ? "Save" : "Load"} failed: ${String(error)}`;
+      setError(message);
+      game.notify(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="game-menu" aria-label="Game menu">
+      <header><strong>Game menu</strong><button type="button" disabled={busy} onClick={onClose}>Back to island</button></header>
+      <div className="game-menu__body">
+        {state.gameOver && <section aria-label="End of reign summary">
+          <h3>End of reign</h3>
+          <p>{state.gameOver}</p>
+          <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.approval}%</p>
+          <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
+          {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
+        </section>}
+        <div className="game-menu__files">
+          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("new"); }}>New island</button>
+          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("restart"); }}>Restart</button>
+          <label><span><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</span></label>
+        </div>
+        <p>Employment: {state.employmentMode === "individual" ? "Individual workers and monthly wages" : "Legacy pooled simulation (preserved for existing saves and the developer showcase)"}.</p>
+        {state.employmentMode === "pooled" && !state.gameOver && <button type="button" disabled={busy} onClick={() => {
+          setConfirmation(null); setNewIsland(null); setConversion("employment");
+        }}>Enable individual employment</button>}
+        {conversion === "employment" && <div className="game-menu__confirmation" role="status">
+          <p>Convert this island to real worker assignments? Staffing will change and workers will receive monthly wages from the treasury. Save a backup first; conversion cannot be undone except by loading it.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableIndividualEmployment();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Individual employment enabled.");
+          }}>Confirm individual employment</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel conversion</button>
+        </div>}
+        <p>Education: {state.schoolingMode === "attendance" ? "Actual enrollment and completed school visits" : "Legacy monthly graduation credits (preserved for existing saves)"}.</p>
+        {state.employmentMode === "individual" && state.schoolingMode === "credits" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("schooling");
+          }}>Enable school attendance</button>}
+        {conversion === "schooling" && <div className="game-menu__confirmation" role="status">
+          <p>Switch to actual school attendance? Unemployed adults enroll for better-paying educated vacancies. Students are unpaid and graduate only through completed classes. Existing degrees stay, but unused legacy teaching fractions are cleared. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableSchoolAttendance();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("School attendance enabled.");
+          }}>Confirm school attendance</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel school conversion</button>
+        </div>}
+        <p>Professional experience: {state.workExperienceMode === "attendance" ? "Completed work shifts, capped once per month" : "Legacy assigned employment months"}.</p>
+        {state.employmentMode === "individual" && state.workExperienceMode === "assigned" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("work");
+          }}>Enable work attendance</button>}
+        {conversion === "work" && <div className="game-menu__confirmation" role="status">
+          <p>Earn profession experience through completed work shifts instead of assigned months? Existing experience, jobs and cash stay unchanged. Monthly wages are still paid by assignment; output is not yet attendance-dependent. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableWorkAttendance();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Work attendance enabled.");
+          }}>Confirm work attendance</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel work conversion</button>
+        </div>}
+        {newIsland && <div className="game-menu__confirmation" role="status">
+          <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>
+          <button type="button" onClick={() => {
+            if (newIsland === "restart") window.location.reload();
+            else {
+              const url = new URL(window.location.href);
+              url.searchParams.set("normal-start", "");
+              window.location.assign(url.href);
+            }
+          }}>Confirm {newIsland === "new" ? "new island" : "restart"}</button>
+          <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
+        </div>}
+        <p>Save slots stay in this browser. Export a file for backups or another computer.</p>
+        {saveSlots.map((slot) => {
+          const header = headers.find((header) => header.slot === slot);
+          return (
+            <div className="game-menu__slot" key={slot}>
+              <span><b>{slot === "autosave" ? "Autosave" : `Slot ${slot}`}</b>
+                <small>{header ? `${header.month}/${header.year} · ${header.population} citizens · ${new Date(header.savedAt).toLocaleString()}` : "Empty"}</small></span>
+              {slot !== "autosave" && <button type="button" disabled={busy} aria-label={`Save to slot ${slot}`}
+                onClick={() => { setConversion(null); setNewIsland(null); if (header) setConfirmation({ action: "save", slot }); else void execute("save", slot); }}>Save</button>}
+              <button type="button" disabled={busy || !header} aria-label={`Load ${slot === "autosave" ? "autosave" : `slot ${slot}`}`}
+                onClick={() => { setConversion(null); setNewIsland(null); setConfirmation({ action: "load", slot }); }}>Load</button>
+            </div>
+          );
+        })}
+        {confirmation && <div className="game-menu__confirmation" role="status">
+          <p>{confirmation.action === "save" ? "Overwrite this save slot?" : "Replace the current island? Unsaved progress will be lost."}</p>
+          <button type="button" disabled={busy} onClick={() => void execute(confirmation.action, confirmation.slot)}>Confirm {confirmation.action}</button>
+          <button type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+        </div>}
+        <div className="game-menu__files">
+          <button type="button" disabled={busy} onClick={() => {
+            setError("");
+            try {
+              const save = GameScene.instance.createSave();
+              const file = new Blob([JSON.stringify(save)], { type: "application/json" });
+              if (file.size > 16000000) throw new Error("This island exceeds the 16 MB export/import limit. Keep it in a browser save slot.");
+              const url = URL.createObjectURL(file);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `palmarico-${save.game.state.year}-${save.game.state.month}.json`;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              setMessage("Save file exported.");
+            } catch (error) {
+              setError(`Export failed: ${String(error)}`);
+            }
+          }}>Export save file</button>
+          <label>Import save file (replaces current island)
+            <input type="file" accept=".json,application/json" disabled={busy} onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setConversion(null);
+              setNewIsland(null);
+              setConfirmation(null);
+              setBusy(true);
+              setError("");
+              setMessage("");
+              try {
+                if (file.size > 16000000) throw new Error("Save file exceeds the 16 MB limit.");
+                const save = decodeWorldSave(await file.text());
+                if (!window.confirm("Replace the current island with this file? Unsaved progress will be lost.")) return;
+                GameScene.instance.restoreSave(save);
+                setMessage("Save file imported. Save it to a slot to keep it in this browser.");
+              } catch (error) {
+                const message = `Import failed: ${String(error)}`;
+                setError(message);
+                game.notify(message);
+              } finally {
+                setBusy(false);
+              }
+            }} />
+          </label>
+        </div>
+        {busy && <p role="status">Working...</p>}
+        {error && <p role="alert" className="game-menu__error">{error}</p>}
+        {!error && message && <p role="status">{message}</p>}
+      </div>
+    </section>
+  );
+};
+
+export default GameMenu;

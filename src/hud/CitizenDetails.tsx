@@ -1,8 +1,11 @@
 import React, { useSyncExternalStore } from "react";
-import { buildings, game, planCitizens } from "../logic/game";
+import { buildings, game, planCitizen } from "../logic/game";
 import { citizenStatus, citizenOrderStatusLabels } from "../logic/citizens";
+import { citizenNeedIds, citizenNeedLabels } from "../logic/citizen-needs";
 import { currentMonthIndex, edictDefinitions } from "../logic/edicts";
 import GameScene from "../scene/GameScene";
+import { citizenAge } from "../logic/citizen-profiles";
+import { buildingWage } from "../logic/employment";
 import "./building-details.css";
 
 const CitizenDetails: React.FC = () => {
@@ -12,9 +15,13 @@ const CitizenDetails: React.FC = () => {
   const status = citizenStatus(state, id);
   if (!status) throw new Error("Cannot display a citizen who has left the island.");
   const index = state.citizenIds.indexOf(id);
-  const plan = planCitizens(state)[index];
+  const plan = planCitizen(state, id);
   const home = plan.home;
+  const work = plan.work;
+  const school = plan.school ?? null;
+  const service = plan.service;
   const prisoner = status.prisoner;
+  const profile = state.citizenProfiles[id];
   const order = status.order;
   const buildingName = (buildingIndex: number) => buildings.find((entry) => entry.id === state.placed[buildingIndex].type)!.name;
   const viewBuilding = (buildingIndex: number) => {
@@ -29,36 +36,95 @@ const CitizenDetails: React.FC = () => {
   return (
     <section className="building-details citizen-details" aria-label="Citizen details">
       <header>
-        <strong>Citizen #{id}</strong>
+        <strong title={`Citizen #${id}`}>Citizen #{id}</strong>
         <button type="button" aria-label="Close citizen details" onClick={() => game.inspectCitizen(null)}>×</button>
       </header>
-      <nav className="citizen-details__navigation" aria-label="Browse citizens">
-        <button type="button" aria-label="Previous citizen" disabled={state.population < 2} onClick={() => browse(-1)}>Previous</button>
-        <button type="button" onClick={() => GameScene.instance.locateCitizen(id)}>Locate</button>
-        <button type="button" aria-label="Next citizen" disabled={state.population < 2} onClick={() => browse(1)}>Next</button>
-      </nav>
-      <p>Estimated respect: {status.respect}%</p>
-      <p>Home: {home === null ? "Homeless" : <button type="button" onClick={() => viewBuilding(home)}>{buildingName(home)}</button>}</p>
-      <p>Work: {prisoner ? "Unavailable while detained" : plan.work === null ? "Unemployed" : buildingName(plan.work)}</p>
-      {order && (
-        <div role="status">
-          <p>{edictDefinitions.find((edict) => edict.id === order.action)!.name} pending: {citizenOrderStatusLabels[order.status]}.</p>
-          <p>Dispatched from <button type="button" onClick={() => viewBuilding(order.source)}>{buildingName(order.source)}</button>. ${order.cost} reserved.</p>
-          <button type="button" onClick={() => {
-            const error = game.cancelCitizenOrder(order.id);
-            if (error) game.notify(error);
-          }}>Cancel order and refund</button>
+      <div className="inspection-body">
+        <div className="inspection-column">
+          <p><strong>{profile.name}</strong> · Age {citizenAge(profile, currentMonthIndex(state))} · Born in {profile.birthplace}</p>
+          <p>Personal cash: ${profile.wealth.toLocaleString()}</p>
+          <p>Estimated respect: {status.respect}%</p>
+          <div className="citizen-details__needs" aria-label="Personal needs">
+            {citizenNeedIds.map((need) => {
+              const value = Math.round(status.needs.levels[need]);
+              const visit = status.needs.lastVisits[need];
+              return (
+                <label key={need} title={visit ? `Last served at ${visit.buildingIndex === null
+                  ? `${buildings.find((item) => item.id === visit.buildingType)!.name} (demolished)`
+                  : buildingName(visit.buildingIndex)}, ${currentMonthIndex(state) - visit.month} month(s) ago` : "No completed service visit yet"}>
+                  <span>{citizenNeedLabels[need]} <b>{value}%</b></span>
+                  <meter min={0} max={100} low={30} high={65} optimum={100} value={value} aria-label={citizenNeedLabels[need]}>{value}%</meter>
+                </label>
+              );
+            })}
+            {status.jobSatisfaction !== null && <label title="Estimated from pay relative to your education; unemployment lowers satisfaction.">
+              <span>Job satisfaction <b>{status.jobSatisfaction}%</b></span>
+              <meter min={0} max={100} low={30} high={65} optimum={100} value={status.jobSatisfaction} aria-label="Job satisfaction">{status.jobSatisfaction}%</meter>
+            </label>}
+          </div>
+          <p>Wellbeing: {status.wellbeing}% ({status.wellbeingAdjustment >= 0 ? "+" : ""}{Math.round(status.wellbeingAdjustment)} respect).</p>
+          {state.election?.opponentId === id && <p>Opposition candidate in the current election.</p>}
         </div>
-      )}
-      {prisoner && (
-        <p role="status">
-          Detained at <button type="button" onClick={() => viewBuilding(prisoner.buildingIndex)}>{buildingName(prisoner.buildingIndex)}</button>.
-          {" "}{prisoner.releaseAt - currentMonthIndex(state)} months until release.
-        </p>
-      )}
-      {status.bribeMonths > 0 && <p>Bribe benefit: ${status.bribeBenefit.toLocaleString()} · {status.bribeMonths} months remaining. Benefits decline monthly.</p>}
-      {status.heretic && <p>Marked as heretic. Excluded from protest and rebel recruitment.</p>}
-      {!status.order && !status.prisoner && !status.heretic && !status.bribeMonths && <p>No personal edicts.</p>}
+        <div className="inspection-column">
+          <nav className="citizen-details__navigation" aria-label="Browse citizens">
+            <button type="button" aria-label="Previous citizen" disabled={state.population < 2} onClick={() => browse(-1)}>Previous</button>
+            <button type="button" onClick={() => GameScene.instance.locateCitizen(id)}>Locate</button>
+            <button type="button" aria-label="Next citizen" disabled={state.population < 2} onClick={() => browse(1)}>Next</button>
+          </nav>
+          <p>Home: {home === null ? "Homeless" : <button type="button" onClick={() => viewBuilding(home)}>{buildingName(home)}</button>}</p>
+          <p>Work: {prisoner ? "Unavailable while detained" : school !== null ? "Unpaid student" : work === null ? "Unemployed" : <button type="button" onClick={() => viewBuilding(work)}>{buildingName(work)}</button>}</p>
+          {state.employmentMode === "individual" && <>
+            <p>Education: {profile.education === "college" ? "College" : profile.education === "high-school" ? "High school" : "Uneducated"}</p>
+            {work !== null && <>
+              <p>Wage: ${buildingWage(state.placed[work])}/month · {profile.experience[state.placed[work].type] ?? 0} experience months in this profession.</p>
+              <p className="inspection-note">{state.workExperienceMode === "attendance"
+                ? "Experience comes from completed work shifts, at most once per month. Wages still follow monthly assignment."
+                : "Legacy experience accrues each assigned employment month."}</p>
+            </>}
+          </>}
+          {profile.lastWorkedAt !== undefined && <p className="inspection-note">Last completed work shift: {currentMonthIndex(state) - profile.lastWorkedAt} month(s) ago.</p>}
+          {school !== null && <p>School: <button type="button" onClick={() => viewBuilding(school)}>{buildingName(school)}</button>. Completed attendance advances learning once per month; students receive no wage or unemployment respect penalty.</p>}
+          {(school !== null || profile.learning) && <div className="citizen-details__needs" aria-label="Learning progress">
+            {(["highSchool", "college"] as const).filter((course) => school !== null
+              && (state.placed[school].type === "high-school" ? course === "highSchool" : course === "college")
+              || (profile.learning?.[course] ?? 0) > 0).map((course) => {
+              const progress = Math.floor((profile.learning?.[course] ?? 0) * 100);
+              return <label key={course}><span>{course === "highSchool" ? "High school" : "College"} learning <b>{progress}%</b></span>
+                <meter min={0} max={100} value={progress} aria-label={`${course === "highSchool" ? "High school" : "College"} learning`}>{progress}%</meter></label>;
+            })}
+            {profile.learning?.lastAttendedAt !== null && profile.learning?.lastAttendedAt !== undefined
+              && <p className="inspection-note">Last completed class: {currentMonthIndex(state) - profile.learning.lastAttendedAt} month(s) ago. Progress is retained if enrollment is interrupted.</p>}
+          </div>}
+          {state.employmentDismissals.filter((entry) => entry.citizenId === id).map((entry) => {
+            const index = state.placed.findIndex((building) => building.id === entry.buildingId);
+            const name = buildings.find((building) => building.id === entry.buildingType)!.name;
+            return <p key={entry.buildingId}>{index < 0 ? `Dismissal history: ${name} (demolished).`
+              : <>Cannot reapply at <button type="button" onClick={() => viewBuilding(index)}>{name}</button> for {entry.reapplyAt - currentMonthIndex(state)} more months.</>}</p>;
+          })}
+          <p>{prisoner ? "Service visits resume after release." : service === null
+            ? "No useful service currently available."
+            : <>Suggested service: <button type="button" onClick={() => viewBuilding(service)}>{buildingName(service)}</button></>}</p>
+          {order && (
+            <div role="status">
+              <p>{edictDefinitions.find((edict) => edict.id === order.action)!.name} pending: {citizenOrderStatusLabels[order.status]}.</p>
+              <p>Dispatched from <button type="button" onClick={() => viewBuilding(order.source)}>{buildingName(order.source)}</button>. ${order.cost} reserved.</p>
+              <button type="button" onClick={() => {
+                const error = game.cancelCitizenOrder(order.id);
+                if (error) game.notify(error);
+              }}>Cancel order and refund</button>
+            </div>
+          )}
+          {prisoner && (
+            <p role="status">
+              Detained at <button type="button" onClick={() => viewBuilding(prisoner.buildingIndex)}>{buildingName(prisoner.buildingIndex)}</button>.
+              {" "}{prisoner.releaseAt - currentMonthIndex(state)} months until release.
+            </p>
+          )}
+          {status.bribeMonths > 0 && <p>Bribe: {status.bribeMonths} months of declining respect benefit remain.</p>}
+          {status.heretic && <p>Marked as heretic. Excluded from protest and rebel recruitment.</p>}
+          {!status.order && !status.prisoner && !status.heretic && !status.bribeMonths && <p>No personal edicts.</p>}
+        </div>
+      </div>
     </section>
   );
 };

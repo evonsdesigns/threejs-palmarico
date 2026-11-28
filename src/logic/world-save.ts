@@ -1,0 +1,261 @@
+import { buildingFootprint, buildings, type BuildingType } from "./game";
+import { citizenNeedIds, citizenServiceNeeds, type CitizenNeed } from "./citizen-needs";
+import { parseGameSave, type GameSave } from "./game-save";
+import { parseTerrainSave, type TerrainSave } from "./terrain";
+import { createCitizenProfile } from "./citizen-profiles";
+import { seedCareerProfiles } from "./employment";
+import { schoolCourse, type SchoolCourse } from "./education";
+import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, invalidSave, nullable, numberValue, numericKey, objectValue, recordValue, stringValue, uniqueIds, type Parser } from "./save-validation";
+
+interface SavedRoute {
+  path: { x: number; z: number }[] | null;
+  stride: number;
+}
+
+export interface SavedResident extends SavedRoute {
+  citizenId: number;
+  x: number;
+  z: number;
+  step: number;
+  wait: number;
+  speed: number;
+  insideId: number | null;
+  insideRole: "staff" | "guest" | "resident" | "student" | null;
+  serviceId: number | null;
+  visit: { buildingId: number; need: CitizenNeed } | { buildingId: number; course: SchoolCourse } | { buildingId: number; profession: BuildingType } | null;
+  blockedTime: number;
+  avoiding: boolean;
+  retreating: boolean;
+}
+
+export interface ResidentSave {
+  rngSeed: number;
+  people: SavedResident[];
+  officers: (SavedRoute & { orderId: number; x: number; z: number; retry: number })[];
+}
+
+export interface SavedTree {
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+  kind: "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
+}
+
+export interface WorldSave {
+  version: 7;
+  savedAt: string;
+  game: GameSave;
+  terrain: TerrainSave;
+  trees: SavedTree[];
+  residents: ResidentSave;
+  view: {
+    dayElapsed: number;
+    camera: { x: number; y: number; z: number };
+    target: { x: number; y: number; z: number };
+    zoom: number;
+    grid: 0 | 1 | 2;
+  };
+}
+
+export function parseWorldSave(value: unknown): WorldSave {
+  const source = recordValue(value, "save");
+  const legacyWork = [1, 2, 3, 4, 5, 6].some((version) => source.version === version);
+  if (legacyWork) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    if (state.workExperienceMode !== undefined) invalidSave("save.game.state.workExperienceMode", "work attendance is not part of this legacy format");
+    if (state.citizenProfiles !== undefined) Object.entries(recordValue(state.citizenProfiles, "save.game.state.citizenProfiles")).forEach(([id, value]) => {
+      if (recordValue(value, `save.game.state.citizenProfiles.${id}`).lastWorkedAt !== undefined) invalidSave(`save.game.state.citizenProfiles.${id}`, "work attendance dates are not part of this legacy format");
+    });
+    const residents = recordValue(source.residents, "save.residents");
+    if (Array.isArray(residents.people)) residents.people.forEach((value) => {
+      const person = recordValue(value, "save.residents.people");
+      if (person.visit && recordValue(person.visit, "save.residents.people.visit").profession !== undefined) invalidSave("save.residents.people", "pending work shifts are not part of this legacy format");
+    });
+  }
+  const legacySchooling = [1, 2, 3, 4, 5].some((version) => source.version === version);
+  if (legacySchooling) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    for (const key of ["schoolingMode", "citizenSchools"]) {
+      if (state[key] !== undefined) invalidSave(`save.game.state.${key}`, "school attendance is not part of this legacy format");
+    }
+    if (state.citizenProfiles !== undefined) Object.entries(recordValue(state.citizenProfiles, "save.game.state.citizenProfiles")).forEach(([id, value]) => {
+      if (recordValue(value, `save.game.state.citizenProfiles.${id}`).learning !== undefined) invalidSave(`save.game.state.citizenProfiles.${id}`, "learning progress is not part of this legacy format");
+    });
+    const residents = recordValue(source.residents, "save.residents");
+    if (Array.isArray(residents.people)) residents.people.forEach((value) => {
+      const person = recordValue(value, "save.residents.people");
+      if (person.insideRole === "student" || person.visit && recordValue(person.visit, "save.residents.people.visit").course !== undefined) invalidSave("save.residents.people", "student routines are not part of this legacy format");
+    });
+  }
+  if (source.version === 1 || source.version === 2 || source.version === 3 || source.version === 4) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    for (const key of ["recruitmentOrders", "overseasHires"]) {
+      if (state[key] !== undefined) invalidSave(`save.game.state.${key}`, "recruitment is not part of this legacy format");
+    }
+    if (state.citizenProfiles !== undefined) {
+      Object.entries(recordValue(state.citizenProfiles, "save.game.state.citizenProfiles")).forEach(([id, value]) => {
+        if (recordValue(value, `save.game.state.citizenProfiles.${id}`).arrivalDockId !== undefined) invalidSave(`save.game.state.citizenProfiles.${id}`, "arrival docks are not part of this legacy format");
+      });
+    }
+  }
+  if (source.version === 1 || source.version === 2 || source.version === 3) {
+    const game = recordValue(source.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    if (state.employmentDismissals !== undefined) invalidSave("save.game.state.employmentDismissals", "dismissals are not part of this legacy format");
+    if (Array.isArray(state.placed)) state.placed.forEach((item, index) => {
+      const building = recordValue(item, `save.game.state.placed[${index}]`);
+      if (building.workerLimit !== undefined) invalidSave(`save.game.state.placed[${index}].workerLimit`, "vacancy limits are not part of this legacy format");
+    });
+    if (source.version === 3) value = { ...source, version: 4, game: { ...game, state: { ...state, employmentDismissals: [] } } };
+  }
+  if (source.version === 1 || source.version === 2) {
+    const game = recordValue(source.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    if (source.version === 1 && state.citizenProfiles !== undefined) invalidSave("save.game.state.citizenProfiles", "profiles are not part of version 1");
+    for (const key of ["employmentMode", "citizenWorkplaces", "educationProgress"]) {
+      if (state[key] !== undefined) invalidSave(`save.game.state.${key}`, "employment is not part of this legacy format");
+    }
+    const year = numberValue(1950, 50000, true)(state.year, "save.game.state.year");
+    const month = numberValue(1, 12, true)(state.month, "save.game.state.month");
+    const citizenIds = arrayValue(idValue)(state.citizenIds, "save.game.state.citizenIds");
+    const legacyProfiles = source.version === 1 ? Object.fromEntries(citizenIds.map((id) => [id,
+      createCitizenProfile(id, year * 12 + month - 1, id <= 8 ? "Palmarico" : "Overseas")]))
+      : Object.fromEntries(Object.entries(dictionaryValue(objectValue({
+        name: stringValue, bornAt: numberValue(0, Number.MAX_SAFE_INTEGER, true),
+        arrivedAt: numberValue(0, Number.MAX_SAFE_INTEGER, true), birthplace: enumValue(["Palmarico", "Overseas"] as const),
+        wealth: numberValue(0),
+      }), numericKey)(state.citizenProfiles, "save.game.state.citizenProfiles")).map(([id, profile]) =>
+        [id, { ...profile, education: "none" as const, experience: {} }]));
+    if (citizenIds.some((id) => !legacyProfiles[id]) || Object.keys(legacyProfiles).length !== citizenIds.length) invalidSave("save.game.state.citizenProfiles", "legacy profile population disagrees");
+    const educated = objectValue({ highSchool: numberValue(0, 100000), college: numberValue(0, 100000) })(state.educated, "save.game.state.educated");
+    if (educated.highSchool + educated.college > citizenIds.length) invalidSave("save.game.state.educated", "education exceeds population");
+    const citizenProfiles = seedCareerProfiles(legacyProfiles, citizenIds, educated);
+    value = { ...source, version: 4, game: { ...game, state: {
+      ...state, citizenProfiles, employmentMode: "pooled",
+      citizenWorkplaces: Object.fromEntries(citizenIds.map((id) => [id, null])),
+      educationProgress: { highSchool: educated.highSchool % 1, college: educated.college % 1 },
+      employmentDismissals: [],
+    } } };
+  }
+  if (source.version === 1 || source.version === 2 || source.version === 3 || source.version === 4) {
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 5, game: { ...game, state: { ...state, recruitmentOrders: [], overseasHires: 0 } } };
+  }
+  if (legacySchooling) {
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    const ids = arrayValue(idValue)(state.citizenIds, "save.game.state.citizenIds");
+    value = { ...migrated, version: 6, game: { ...game, state: {
+      ...state, schoolingMode: "credits", citizenSchools: Object.fromEntries(ids.map((id) => [id, null])),
+    } } };
+  }
+  if (legacyWork) {
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 7, game: { ...game, state: { ...state, workExperienceMode: "assigned" } } };
+  }
+  const coordinate = numberValue(-100000, 100000);
+  const profession = enumValue(buildings.map((building) => building.id));
+  const nonnegative = numberValue(0);
+  const tile = numberValue(-1024, 1024, true);
+  const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
+  const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
+  const parser: Parser<WorldSave> = objectValue({
+    version: enumValue([7] as const), savedAt: stringValue,
+    game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
+    trees: arrayValue(objectValue({
+      x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
+      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const),
+    })),
+    residents: objectValue({
+      rngSeed: numberValue(0, 0xffffffff, true),
+      people: arrayValue(objectValue({
+        citizenId: idValue, x: coordinate, z: coordinate, step: numberValue(0, 3, true),
+        wait: nonnegative, stride: nonnegative, speed: numberValue(0.1, 20),
+        insideId: nullable(idValue), insideRole: nullable(enumValue(["staff", "guest", "resident", "student"] as const)),
+        serviceId: nullable(idValue), visit: nullable((value, path) => {
+          const source = recordValue(value, path);
+          return source.course !== undefined
+            ? objectValue({ buildingId: idValue, course: enumValue(["high-school", "college"] as const) })(value, path)
+            : source.profession !== undefined ? objectValue({ buildingId: idValue, profession })(value, path)
+            : objectValue({ buildingId: idValue, need: enumValue(citizenNeedIds) })(value, path);
+        }),
+        path, blockedTime: nonnegative, avoiding: booleanValue, retreating: booleanValue,
+      })),
+      officers: arrayValue(objectValue({
+        orderId: idValue, x: coordinate, z: coordinate, stride: nonnegative, path, retry: nonnegative,
+      })),
+    }),
+    view: objectValue({
+      dayElapsed: nonnegative, camera: position, target: position, zoom: numberValue(0.01, 1000),
+      grid: enumValue([0, 1, 2] as const),
+    }),
+  });
+  const save = parser(value, "save");
+  if (!Number.isFinite(Date.parse(save.savedAt))) invalidSave("save.savedAt", "invalid timestamp");
+  const state = save.game.state;
+  const living = new Set(state.citizenIds);
+  const buildingIds = new Map(state.placed.map((building) => [building.id, building]));
+  uniqueIds(save.residents.people.map((person) => person.citizenId), "save.residents");
+  uniqueIds(save.residents.officers.map((person) => person.orderId), "save.residents.officers");
+  if (save.residents.people.length !== state.population) invalidSave("save.residents", "population does not match routines");
+  const halfWorld = save.terrain.size * 2;
+  const onIsland = (x: number, z: number) => x >= -halfWorld && x < halfWorld && z >= -halfWorld && z < halfWorld;
+  const footprints = state.placed.map(buildingFootprint);
+  const occupiedTiles = new Set<string>();
+  footprints.forEach((footprint) => {
+    const half = save.terrain.size / 2;
+    if (footprint.minX < -half || footprint.minZ < -half || footprint.minX + footprint.sizeX > half
+      || footprint.minZ + footprint.sizeZ > half) {
+      invalidSave("save.game.state.placed", "buildings overlap or lie outside the island");
+    }
+    for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {
+      for (let z = footprint.minZ; z < footprint.minZ + footprint.sizeZ; z++) {
+        const key = `${x},${z}`;
+        if (occupiedTiles.has(key)) invalidSave("save.game.state.placed", "buildings overlap or lie outside the island");
+        occupiedTiles.add(key);
+      }
+    }
+  });
+  for (const person of save.residents.people) {
+    if (!living.has(person.citizenId) || !onIsland(person.x, person.z)) invalidSave("save.residents", "invalid citizen or position");
+    if ((person.insideId === null) !== (person.insideRole === null)) invalidSave("save.residents", "indoor role and location disagree");
+    if (person.insideId !== null && !buildingIds.has(person.insideId)) invalidSave("save.residents", "missing indoor building");
+    if (person.serviceId !== null && !buildingIds.has(person.serviceId)) invalidSave("save.residents", "missing service destination");
+    if (person.visit) {
+      const building = buildingIds.get(person.visit.buildingId);
+      if (!building || person.visit.buildingId !== person.insideId) invalidSave("save.residents", "invalid pending visit");
+      if ("course" in person.visit) {
+        if (person.insideRole !== "student" || schoolCourse(building.type) !== person.visit.course
+          || state.schoolingMode !== "attendance" || state.citizenSchools[person.citizenId] !== building.id
+          || state.citizenProfiles[person.citizenId].learning?.lastAttendedAt === state.year * 12 + state.month - 1) invalidSave("save.residents", "invalid pending school attendance");
+      } else if ("profession" in person.visit) {
+        if (person.insideRole !== "staff" || building.type !== person.visit.profession
+          || state.workExperienceMode !== "attendance" || state.citizenWorkplaces[person.citizenId] !== building.id
+          || state.citizenProfiles[person.citizenId].lastWorkedAt === state.year * 12 + state.month - 1) invalidSave("save.residents", "invalid pending work experience");
+      } else if (person.insideRole !== "guest" || !citizenServiceNeeds(building).includes(person.visit.need)) invalidSave("save.residents", "invalid pending service reward");
+    }
+    const indoor = person.insideId === null ? undefined : buildingIds.get(person.insideId);
+    if (indoor?.type === "road" || (person.serviceId !== null && buildingIds.get(person.serviceId)?.type === "road")) invalidSave("save.residents", "roads are outdoor travel surfaces, not indoor destinations");
+    if (person.insideRole === "student" && (!indoor || !schoolCourse(indoor.type))) invalidSave("save.residents", "student is inside a non-school building");
+    if (person.path?.some((tile) => !onIsland((tile.x + 0.5) * 2, (tile.z + 0.5) * 2))) invalidSave("save.residents", "route leaves the island");
+  }
+  for (const officer of save.residents.officers) {
+    if (!state.citizenOrders.some((order) => order.id === officer.orderId) || !onIsland(officer.x, officer.z)
+      || officer.path?.some((tile) => !onIsland((tile.x + 0.5) * 2, (tile.z + 0.5) * 2))) invalidSave("save.residents.officers", "invalid dispatched unit");
+  }
+  for (const tree of save.trees) {
+    if (!onIsland(tree.x, tree.z)) invalidSave("save.trees", "tree lies outside the island");
+  }
+  return save;
+}
+
+export function decodeWorldSave(text: string): WorldSave {
+  if (text.length > 16000000) throw new Error("Save file exceeds the 16 MB limit.");
+  return parseWorldSave(JSON.parse(text));
+}

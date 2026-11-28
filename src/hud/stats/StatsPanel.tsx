@@ -7,7 +7,7 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 const money = (value: number) => `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString()}`;
 
-const StatsPanel: React.FC = () => {
+const StatsPanel: React.FC<{ onGameMenu: () => void }> = ({ onGameMenu }) => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
   const readouts = [
     { label: "Treasury", value: money(state.money) },
@@ -51,6 +51,9 @@ const StatsPanel: React.FC = () => {
         <span title="Food supply / population">Food {state.food}/{state.population}</span>
         <span title="Approval">★ {state.approval}%</span>
         <MusicPlayer />
+        <button type="button" onClick={onGameMenu} aria-label="Game menu" title="Save / load island">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10M1 6h10M1 10h10" stroke="currentColor" strokeWidth="2" /></svg>
+        </button>
         <button type="button" onClick={() => game.togglePause()} aria-label={state.paused ? "Resume simulation" : "Pause simulation"}>
           {state.paused ? "▶" : "❚❚"}
         </button>

@@ -1,10 +1,19 @@
 import * as THREE from "three";
-import { buildings, type GameSnapshot, planCitizens, type ResidentPlan } from "../logic/game";
+import { buildings, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
+import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts } from "../logic/citizen-appearance";
+import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
+import { chooseCitizenService, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { SpatialIndex } from "../logic/spatial-index";
+import { buildingIndexRemap } from "../logic/building-identity";
+import type { ResidentSave } from "../logic/world-save";
+import { schoolAttendanceBlock, schoolCourse, type CitizenSchoolEvent } from "../logic/education";
+import { workAttendanceBlock, type CitizenWorkEvent } from "../logic/employment";
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
+type CitizenVisitEvent = CitizenServiceEvent | CitizenSchoolEvent | CitizenWorkEvent;
 
 interface Resident {
   model: THREE.Group;
@@ -16,17 +25,21 @@ interface Resident {
   path: GridTile[] | null;
   unreachable: Set<number>;
   hat: THREE.Group;
+  clothing: THREE.Mesh[];
   speed: number;
   blockedTime: number;
   avoiding: boolean;
   retreating: boolean;
   inside: number | null;
+  insideRole: BuildingOccupantRole | null;
   detained: boolean;
+  visit: CitizenVisitEvent | null;
   tag: THREE.Mesh;
 }
 
 export class Residents {
   private readonly scene: THREE.Scene;
+  private randomSeed = 1959;
   private readonly heightAt: (x: number, z: number) => number | null;
   private readonly trees: THREE.Vector2[];
   private readonly buildingModel: (index: number) => THREE.Object3D;
@@ -37,6 +50,9 @@ export class Residents {
   private lastPrisoners: GameSnapshot["prisoners"] | null = null;
   private lastEdicts: GameSnapshot["activeEdicts"] | null = null;
   private lastOrders: GameSnapshot["citizenOrders"] | null = null;
+  private lastWorkplaces: GameSnapshot["citizenWorkplaces"] | null = null;
+  private lastSchools: GameSnapshot["citizenSchools"] | null = null;
+  private lastWorkExperienceMode: GameSnapshot["workExperienceMode"] | null = null;
   private readonly officers = new Map<number, { person: Resident; retry: number }>();
   private inspectedCitizen: number | null = null;
   private readonly tagGeometry = new THREE.OctahedronGeometry(0.23);
@@ -50,6 +66,11 @@ export class Residents {
     new THREE.MeshBasicMaterial({ color: 0xffe399, side: THREE.DoubleSide, depthWrite: false }),
   );
   private bounds: WalkBounds[] = [];
+  private readonly obstacles = new SpatialIndex<WalkBounds>(32);
+  private readonly peopleIndex = new SpatialIndex<Resident>(8);
+  private readonly walkTiles = new Map<string, boolean>();
+  private readonly roadTiles = new Set<string>();
+  private readonly roadIndex = new SpatialIndex<WalkBounds>(16);
   private readonly terrain = new Map<string, boolean>();
   private readonly reportedUnreachable = new Set<number>();
   private readonly head = new THREE.SphereGeometry(0.22, 12, 10);
@@ -66,8 +87,9 @@ export class Residents {
   private readonly hatBrim = new THREE.CylinderGeometry(0.4, 0.4, 0.045, 16);
   private readonly hatCrown = new THREE.CylinderGeometry(0.15, 0.2, 0.2, 12);
   private readonly hatBand = new THREE.CylinderGeometry(0.19, 0.19, 0.045, 12);
-  private readonly skin = [0x6f4936, 0xa86d4d, 0xd49d70].map((color) => new THREE.MeshStandardMaterial({ color }));
-  private readonly clothes = [0xd6c285, 0x7197a0, 0xe4ddca, 0xa7644f, 0x818e71].map((color) => new THREE.MeshStandardMaterial({ color }));
+  private readonly skin = citizenSkins.map((color) => new THREE.MeshStandardMaterial({ color }));
+  private readonly clothes = new Map([...new Set([...citizenShirts, ...Object.values(citizenWorkShirts)])]
+    .map((color) => [color, new THREE.MeshStandardMaterial({ color })]));
   private readonly trousers = new THREE.MeshStandardMaterial({ color: 0x4d463a });
   private readonly hairMaterial = new THREE.MeshStandardMaterial({ color: 0x30251e });
   private readonly eyes = new THREE.MeshStandardMaterial({ color: 0x33231b });
@@ -89,20 +111,146 @@ export class Residents {
     this.scene.add(this.selection);
   }
 
+  private random() {
+    this.randomSeed = (1664525 * this.randomSeed + 1013904223) >>> 0;
+    return this.randomSeed / 0x100000000;
+  }
+
+  createSave(state: GameSnapshot): ResidentSave {
+    const idAt = (index: number | null) => index === null ? null : state.placed[index].id;
+    const pathOf = (person: Resident) => person.path?.map((tile) => ({ ...tile })) ?? null;
+    return {
+      rngSeed: this.randomSeed,
+      people: this.people.map((person) => ({
+        citizenId: person.model.userData.citizenId, x: person.model.position.x, z: person.model.position.z,
+        step: person.step, wait: Math.max(0, person.wait), stride: person.stride, speed: person.speed,
+        insideId: idAt(person.inside), insideRole: person.insideRole, serviceId: idAt(person.plan.service),
+        visit: person.visit ? person.visit.type === "school"
+          ? { buildingId: state.placed[person.visit.buildingIndex].id, course: schoolCourse(state.placed[person.visit.buildingIndex].type)! }
+          : person.visit.type === "work" ? { buildingId: state.placed[person.visit.buildingIndex].id, profession: state.placed[person.visit.buildingIndex].type }
+          : { buildingId: state.placed[person.visit.buildingIndex].id, need: person.visit.need } : null,
+        path: pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding, retreating: person.retreating,
+      })),
+      officers: Array.from(this.officers, ([orderId, { person, retry }]) => ({
+        orderId, x: person.model.position.x, z: person.model.position.z, stride: person.stride,
+        path: pathOf(person), retry: Math.max(0, retry),
+      })),
+    };
+  }
+
+  restoreSave(save: ResidentSave, state: GameSnapshot) {
+    for (const person of this.people) this.scene.remove(person.model);
+    for (const { person } of this.officers.values()) this.scene.remove(person.model);
+    this.people.length = 0;
+    this.officers.clear();
+    this.lastPlaced = null;
+    this.invalidateTerrain();
+    const plans = planCitizenAssignments(state);
+    const assignments = new Map(state.citizenIds.map((id, index) => [id, plans[index]]));
+    for (const saved of save.people) {
+      const plan = assignments.get(saved.citizenId);
+      if (!plan) throw new Error("Saved routine references a missing citizen.");
+      const person = this.createPerson(saved.citizenId - 1, plan);
+      person.model.userData.citizenId = saved.citizenId;
+      person.model.position.set(saved.x, this.ground(saved.x, saved.z), saved.z);
+      person.model.visible = true;
+      this.people.push(person);
+      this.scene.add(person.model);
+    }
+    this.sync(state);
+    const indices = new Map(state.placed.map((building, index) => [building.id, index]));
+    const indexOf = (id: number | null) => {
+      if (id === null) return null;
+      const index = indices.get(id);
+      if (index === undefined) throw new Error("Saved resident references a missing building.");
+      return index;
+    };
+    const people = new Map(this.people.map((person) => [person.model.userData.citizenId, person]));
+    for (const saved of save.people) {
+      const person = people.get(saved.citizenId);
+      if (!person) throw new Error("Saved routine references a missing citizen.");
+      person.model.position.set(saved.x, this.ground(saved.x, saved.z), saved.z);
+      person.step = saved.step;
+      person.wait = saved.wait;
+      person.stride = saved.stride;
+      person.speed = saved.speed;
+      person.inside = indexOf(saved.insideId);
+      person.insideRole = saved.insideRole;
+      person.plan.service = indexOf(saved.serviceId);
+      person.visit = saved.visit ? "course" in saved.visit ? {
+        type: "school", citizenId: saved.citizenId, buildingIndex: indexOf(saved.visit.buildingId)!,
+      } : "profession" in saved.visit ? { type: "work", citizenId: saved.citizenId, buildingIndex: indexOf(saved.visit.buildingId)! }
+        : { type: "service", citizenId: saved.citizenId, buildingIndex: indexOf(saved.visit.buildingId)!, need: saved.visit.need } : null;
+      person.path = saved.path?.map((tile) => ({ ...tile })) ?? null;
+      person.blockedTime = saved.blockedTime;
+      person.avoiding = saved.avoiding;
+      person.retreating = saved.retreating;
+      person.model.visible = !person.detained && person.plan.home !== null && person.inside === null;
+    }
+    for (const saved of save.officers) {
+      const order = state.citizenOrders.find((entry) => entry.id === saved.orderId);
+      const target = order && people.get(order.citizenId);
+      if (!order || !target) throw new Error("Saved officer references a missing order or citizen.");
+      const person = this.createPerson(order.id, target.plan, order.action === "eliminate" ? this.soldierUniform : this.policeUniform);
+      person.model.userData.citizenOrderId = order.id;
+      person.model.position.set(saved.x, this.ground(saved.x, saved.z), saved.z);
+      person.model.visible = true;
+      person.hat.visible = true;
+      person.speed = 4;
+      person.stride = saved.stride;
+      person.path = saved.path?.map((tile) => ({ ...tile })) ?? null;
+      this.officers.set(order.id, { person, retry: saved.retry });
+      this.scene.add(person.model);
+    }
+    this.randomSeed = save.rngSeed;
+    this.rebuildPeopleIndex();
+    this.syncSelection();
+  }
+
   sync(state: GameSnapshot) {
     this.inspectedCitizen = state.inspectedCitizen;
     this.syncSelection();
     if (this.lastPlaced === state.placed && this.lastPopulation === state.population
-      && this.lastCitizenIds === state.citizenIds && this.lastPrisoners === state.prisoners && this.lastEdicts === state.activeEdicts && this.lastOrders === state.citizenOrders) return;
+      && this.lastCitizenIds === state.citizenIds && this.lastPrisoners === state.prisoners && this.lastEdicts === state.activeEdicts && this.lastOrders === state.citizenOrders
+      && this.lastWorkplaces === state.citizenWorkplaces && this.lastSchools === state.citizenSchools
+      && this.lastWorkExperienceMode === state.workExperienceMode) return;
     const changedBuildings = this.lastPlaced !== state.placed;
     if (changedBuildings) {
+      if (this.lastPlaced) {
+        const remap = buildingIndexRemap(this.lastPlaced, state.placed);
+        for (const person of this.people) {
+          const inside = remap(person.inside);
+          if (person.inside !== null && inside === null) {
+            person.insideRole = null;
+            person.wait = 0;
+          }
+          person.inside = inside;
+          person.plan.service = remap(person.plan.service);
+          if (person.visit) {
+            const buildingIndex = remap(person.visit.buildingIndex);
+            person.visit = buildingIndex === null ? null : { ...person.visit, buildingIndex };
+          }
+        }
+      }
       this.reportedUnreachable.clear();
+      this.walkTiles.clear();
+      this.obstacles.clear();
       this.bounds = state.placed.map((_, index) => {
         const model = this.buildingModel(index);
         model.updateWorldMatrix(true, true);
         const box = new THREE.Box3().setFromObject(model);
         if (box.isEmpty()) throw new Error(`Building ${index} has no bounds for resident navigation.`);
         return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z };
+      });
+      this.roadTiles.clear();
+      this.roadIndex.clear();
+      this.bounds.forEach((bounds, index) => {
+        const site = state.placed[index];
+        if (site.type === "road") {
+          this.roadTiles.add(`${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`);
+          this.roadIndex.set(bounds, bounds);
+        }
+        else this.obstacles.set(bounds, bounds);
       });
     }
     this.lastPlaced = state.placed;
@@ -111,6 +259,9 @@ export class Residents {
     this.lastPrisoners = state.prisoners;
     this.lastEdicts = state.activeEdicts;
     this.lastOrders = state.citizenOrders;
+    this.lastWorkplaces = state.citizenWorkplaces;
+    this.lastSchools = state.citizenSchools;
+    this.lastWorkExperienceMode = state.workExperienceMode;
     for (const [id, officer] of this.officers) {
       if (!state.citizenOrders.some((order) => order.id === id)) {
         this.scene.remove(officer.person.model);
@@ -120,7 +271,7 @@ export class Residents {
         officer.retry = 0;
       }
     }
-    const plans = planCitizens(state);
+    const plans = planCitizenAssignments(state);
     const living = new Set(state.citizenIds);
     for (let index = this.people.length - 1; index >= 0; index--) {
       if (!living.has(this.people[index].model.userData.citizenId)) {
@@ -128,10 +279,12 @@ export class Residents {
         this.people.splice(index, 1);
       }
     }
+    this.rebuildPeopleIndex();
     const existing = new Map(this.people.map((person) => [person.model.userData.citizenId, person]));
     plans.forEach((plan, index) => {
       const citizenId = state.citizenIds[index];
       let person = existing.get(citizenId);
+      const newcomer = !person;
       if (!person) {
         person = this.createPerson(citizenId - 1, plan);
         this.scene.add(person.model);
@@ -139,13 +292,23 @@ export class Residents {
       this.people[index] = person;
       person.model.userData.citizenId = citizenId;
       const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
+      const routeChanged = changedBuildings || person.detained !== Boolean(prisoner)
+        || person.plan.home !== plan.home || person.plan.work !== plan.work || person.plan.school !== plan.school;
+      if (state.employmentMode === "individual" && person.insideRole === "staff" && person.inside !== plan.work) { person.wait = 0; person.visit = null; }
+      if (person.insideRole === "student" && person.inside !== plan.school) { person.wait = 0; person.visit = null; }
       person.detained = Boolean(prisoner);
-      if (plan.home === null || prisoner) person.inside = null;
+      if (prisoner) person.visit = null;
+      if (plan.home === null || prisoner) {
+        person.inside = null;
+        person.insideRole = null;
+      }
       if (prisoner) {
         const building = state.placed[prisoner.buildingIndex];
         person.model.position.set(building.x, this.ground(building.x, building.z), building.z);
       } else if (!person.model.visible && person.inside === null && plan.home !== null) {
-        const point = this.spawnPoint(state, plan.home);
+        const dockId = newcomer ? state.citizenProfiles[citizenId]?.arrivalDockId : undefined;
+        const dockIndex = dockId === undefined ? -1 : state.placed.findIndex((building) => building.id === dockId);
+        const point = this.spawnPoint(state, dockIndex < 0 ? plan.home : dockIndex);
         person.model.position.set(point.x, this.ground(point.x, point.z), point.z);
       }
       person.model.visible = !prisoner && plan.home !== null && person.inside === null;
@@ -154,13 +317,21 @@ export class Residents {
       const ordered = state.citizenOrders.some((order) => order.citizenId === citizenId);
       person.tag.visible = ordered || heretic || effects.some((entry) => entry.id === "bribe");
       person.tag.material = ordered ? this.orderTag : heretic ? this.hereticTag : this.bribeTag;
-      person.plan = plan;
-      person.hat.visible = plan.work !== null && state.placed[plan.work].type === "farm";
-      person.path = null;
-      person.avoiding = false;
-      person.retreating = false;
-      person.blockedTime = 0;
+      person.plan = { ...plan, service: person.plan.service };
+      const appearance = citizenAppearance(citizenId, plan.work === null ? undefined : state.placed[plan.work].type);
+      const clothing = this.clothes.get(appearance.shirt)!;
+      if (person.clothing[0].material !== clothing) {
+        for (const mesh of person.clothing) mesh.material = clothing;
+      }
+      person.hat.visible = appearance.hat;
+      if (routeChanged) {
+        person.path = null;
+        person.avoiding = false;
+        person.retreating = false;
+        person.blockedTime = 0;
+      }
       if (changedBuildings) person.unreachable.clear();
+      this.indexPerson(person);
     });
     this.syncSelection();
   }
@@ -213,28 +384,47 @@ export class Residents {
     return counts;
   }
 
-  update(delta: number, state: GameSnapshot) {
+  occupantsOf(buildingIndex: number): BuildingOccupant[] {
+    return this.people.flatMap((person) => {
+      if (person.inside !== buildingIndex) return [];
+      if (person.insideRole === null) throw new Error("An indoor citizen has no visit role.");
+      return [{ citizenId: person.model.userData.citizenId, role: person.insideRole }];
+    });
+  }
+
+  update(delta: number, state: GameSnapshot): (CitizenOrderEvent | CitizenVisitEvent)[] {
     if (delta <= 0 || state.paused || state.gameOver) {
       this.syncSelection();
       return [];
     }
+    const events: (CitizenOrderEvent | CitizenVisitEvent)[] = [];
+    this.rebuildPeopleIndex();
     this.people.forEach((person) => {
       if (person.detained) return;
-      const { home, work, service } = person.plan;
+      const { home, work } = person.plan;
+      const school = person.plan.school ?? null;
       if (home === null) return;
-      const route = [home, work ?? home, home, service ?? home];
       if (person.wait > 0) {
-        person.wait -= delta;
+        person.wait = Math.max(0, person.wait - delta);
         person.limbs.forEach((limb) => { limb.rotation.x = 0; });
         return;
+      }
+      if (person.visit) {
+        events.push(person.visit);
+        person.visit = null;
       }
       if (person.inside !== null && !this.exitBuilding(person, state)) {
         person.wait = 0.3;
         return;
       }
+      if (person.path === null && person.step === 3) {
+        person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, person.unreachable);
+      }
+      const { service } = person.plan;
+      const route = [home, school ?? work ?? home, home, service ?? home];
       if (person.path === null) {
         const buildingIndex = route[person.step];
-        const roaming = (person.step === 1 && work === null) || (person.step === 3 && service === null);
+        const roaming = (person.step === 1 && work === null && school === null) || (person.step === 3 && service === null);
         if (!roaming && person.unreachable.has(buildingIndex)) {
           person.step = (person.step + 1) % route.length;
           person.wait = 1;
@@ -253,7 +443,7 @@ export class Residents {
           goals.push({ x: min.x - 1, z }, { x: max.x + 1, z });
         }
         const current = this.tileAt(person.model.position.x, person.model.position.z);
-        const occupied = new Set(this.people.filter((other) => other !== person && other.model.visible)
+        const occupied = new Set((person.avoiding ? this.people : []).filter((other) => other !== person && other.model.visible)
           .map((other) => {
             const tile = this.tileAt(other.model.position.x, other.model.position.z);
             return `${tile.x},${tile.z}`;
@@ -288,10 +478,11 @@ export class Residents {
         if (available.length) {
           const nearest = Math.min(...available.map((tile) => Math.hypot(tile.x - current.x, tile.z - current.z)));
           const nearby = available.filter((tile) => Math.hypot(tile.x - current.x, tile.z - current.z) <= nearest + 1.5);
-          const chosen = nearby[Math.floor(Math.random() * nearby.length)];
+          const chosen = nearby[Math.floor(this.random() * nearby.length)];
           person.path = clear(person.model.position, this.center(chosen))
+            && !this.roadCouldHelp(person.model.position, this.center(chosen))
             ? [chosen]
-            : findWalkPathFromStarts(starts, available, walkable, canStep);
+            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b));
         }
         if (person.path === null) {
           if (person.avoiding) {
@@ -308,7 +499,7 @@ export class Residents {
               person.path = [neighbors[0]];
               person.retreating = true;
             } else {
-              person.wait = 0.4 + Math.random() * 0.4;
+              person.wait = 0.4 + this.random() * 0.4;
               return;
             }
           } else {
@@ -328,11 +519,13 @@ export class Residents {
       const dx = target.x - person.model.position.x;
       const dz = target.z - person.model.position.z;
       const distance = Math.hypot(dx, dz);
-      const desiredTravel = Math.min(distance, person.speed * delta);
+      const desiredTravel = this.travelDistance(person, target, delta);
       let travel = 0;
       if (distance > 0.001) {
-        const others = this.people.filter((other) => other !== person && other.model.visible).map((other) => other.model.position);
+        const others = this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3))
+          .filter((other) => other !== person).map((other) => other.model.position);
         travel = this.movePerson(person, target, delta, others);
+        this.indexPerson(person);
         if (travel < desiredTravel * 0.1) {
           person.blockedTime += delta;
           if (person.blockedTime >= 0.7) {
@@ -353,32 +546,51 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
-            const roaming = (person.step === 1 && work === null) || (person.step === 3 && service === null);
+            const roaming = (person.step === 1 && work === null && school === null) || (person.step === 3 && service === null);
             const housing = buildings.find((item) => item.id === state.placed[arrivedAt].type)!.housing > 0;
             const canEnter = !roaming && (arrivedAt === home ? housing : !housing);
+            const serviceVisit = person.step === 3 && !roaming;
+            const schoolVisit = person.step === 1 && school !== null;
+            const workVisit = person.step === 1 && school === null && work !== null;
             person.step = (person.step + 1) % route.length;
             person.avoiding = false;
             if (!canEnter) {
-              person.wait = 0.6 + Math.random() * 1.4;
+              person.wait = 0.6 + this.random() * 1.4;
             } else {
               person.inside = arrivedAt;
+              person.insideRole = schoolVisit ? "student" : serviceVisit ? "guest" : arrivedAt === work ? "staff" : "resident";
               person.model.visible = false;
-              const [min, max] = arrivedAt === work ? [5, 9] : arrivedAt === home ? [3, 6] : [2, 4];
-              person.wait = min + Math.random() * (max - min);
+              this.peopleIndex.delete(person);
+              const need = serviceVisit ? citizenServiceNeed(state, person.model.userData.citizenId, arrivedAt) : null;
+              if (need !== null) person.visit = { type: "service", citizenId: person.model.userData.citizenId, buildingIndex: arrivedAt, need };
+              if (schoolVisit && schoolAttendanceBlock(state, person.model.userData.citizenId, arrivedAt) === null) {
+                person.visit = { type: "school", citizenId: person.model.userData.citizenId, buildingIndex: arrivedAt };
+              }
+              if (workVisit && workAttendanceBlock(state, person.model.userData.citizenId, arrivedAt) === null) {
+                person.visit = { type: "work", citizenId: person.model.userData.citizenId, buildingIndex: arrivedAt };
+              }
+              const [min, max] = schoolVisit ? [4, 6] : serviceVisit ? [2, 4] : arrivedAt === work ? [5, 9] : [3, 6];
+              person.wait = min + this.random() * (max - min);
             }
           }
         }
       }
     });
-    const events = this.updateOrders(delta, state);
+    events.push(...this.updateOrders(delta, state));
     this.syncSelection();
     return events;
   }
 
   private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[]) {
     const position = person.model.position;
-    const desired = Math.min(Math.hypot(target.x - position.x, target.z - position.z), person.speed * delta);
+    const desired = this.travelDistance(person, target, delta);
     const next = residentStep(position, target, desired, others, (start, end) => this.clear(start, end));
+    const length = Math.hypot(next.x - position.x, next.z - position.z);
+    const allowed = this.travelDistance(person, next, delta);
+    if (length > allowed && length > 0) {
+      next.x = position.x + (next.x - position.x) * allowed / length;
+      next.z = position.z + (next.z - position.z) * allowed / length;
+    }
     const dx = next.x - position.x;
     const dz = next.z - position.z;
     const travel = Math.hypot(dx, dz);
@@ -389,6 +601,58 @@ export class Residents {
       limb.rotation.x = Math.sin(person.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1);
     });
     return travel;
+  }
+
+  private onRoad(point: GridTile): boolean {
+    return this.roadTiles.has(`${Math.floor(point.x / GRID_TILE_SIZE)},${Math.floor(point.z / GRID_TILE_SIZE)}`);
+  }
+
+  private roadCouldHelp(start: GridTile, end: GridTile): boolean {
+    if (!this.roadTiles.size) return false;
+    const budget = Math.hypot(end.x - start.x, end.z - start.z) * roadMovementMultiplier;
+    const margin = budget / 2;
+    const roads = this.roadIndex.query({
+      minX: Math.min(start.x, end.x) - margin, maxX: Math.max(start.x, end.x) + margin,
+      minZ: Math.min(start.z, end.z) - margin, maxZ: Math.max(start.z, end.z) + margin,
+    });
+    const distance = (point: GridTile, road: WalkBounds) => Math.hypot(
+      Math.max(road.minX - point.x, 0, point.x - road.maxX),
+      Math.max(road.minZ - point.z, 0, point.z - road.maxZ),
+    );
+    for (const road of roads) if (distance(start, road) + distance(end, road) < budget) return true;
+    return false;
+  }
+
+  private walkCost(from: GridTile, to: GridTile): number {
+    if (!this.roadTiles.size) return 1;
+    return ((this.onRoad(this.center(from)) ? 1 : roadMovementMultiplier)
+      + (this.onRoad(this.center(to)) ? 1 : roadMovementMultiplier)) / 2;
+  }
+
+  private travelDistance(person: Resident, target: GridTile, delta: number): number {
+    const start = person.model.position;
+    const length = Math.hypot(target.x - start.x, target.z - start.z);
+    if (!this.roadTiles.size || length === 0) return Math.min(length, person.speed * delta);
+    const ux = (target.x - start.x) / length;
+    const uz = (target.z - start.z) / length;
+    let traveled = 0;
+    let remaining = delta;
+    while (traveled < length && remaining > 0) {
+      const x = start.x + ux * traveled;
+      const z = start.z + uz * traveled;
+      // A direction-sized nudge also handles almost-parallel movement at exact tile edges.
+      const tileX = Math.floor((x + Math.sign(ux) * 1e-7) / GRID_TILE_SIZE);
+      const tileZ = Math.floor((z + Math.sign(uz) * 1e-7) / GRID_TILE_SIZE);
+      const edgeX = ux === 0 ? Infinity : ((tileX + (ux > 0 ? 1 : 0)) * GRID_TILE_SIZE - x) / ux;
+      const edgeZ = uz === 0 ? Infinity : ((tileZ + (uz > 0 ? 1 : 0)) * GRID_TILE_SIZE - z) / uz;
+      const segment = Math.min(length - traveled, edgeX, edgeZ);
+      const speed = person.speed * (this.roadTiles.has(`${tileX},${tileZ}`) ? roadMovementMultiplier : 1);
+      const duration = segment / speed;
+      if (duration >= remaining) return Math.min(length, traveled + remaining * speed);
+      traveled += segment;
+      remaining -= duration;
+    }
+    return traveled;
   }
 
   private updateOrders(delta: number, state: GameSnapshot): CitizenOrderEvent[] {
@@ -451,13 +715,14 @@ export class Residents {
           }
         }
         starts.sort((a, b) => Math.hypot(a.x - tile.x, a.z - tile.z) - Math.hypot(b.x - tile.x, b.z - tile.z));
-        person.path = this.clear(person.model.position, goal) ? []
-          : findWalkPathFromStarts(starts, goals, (point) => this.walkable(point), (a, b) => this.clear(this.center(a), this.center(b)));
+        person.path = this.clear(person.model.position, goal) && !this.roadCouldHelp(person.model.position, goal) ? []
+          : findWalkPathFromStarts(starts, goals, (point) => this.walkable(point), (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
         if (person.path) person.path = this.shortenPath(person.model.position, person.path, (a, b) => this.clear(a, b));
       }
       if (person.path === null) { status("blocked"); continue; }
       const waypoint = person.path.length ? this.center(person.path[0]) : goal;
-      const others = [...this.people.filter((entry) => entry !== target && entry.model.visible),
+      const desiredTravel = this.travelDistance(person, waypoint, delta);
+      const others = [...this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3)).filter((entry) => entry !== target),
         ...Array.from(this.officers.values(), (entry) => entry.person).filter((entry) => entry !== person)]
         .map((entry) => entry.model.position);
       const travel = this.movePerson(person, waypoint, delta, others);
@@ -470,7 +735,7 @@ export class Residents {
 
   private exitBuilding(person: Resident, state: GameSnapshot) {
     const position = person.model.position;
-    const crowded = (x: number, z: number) => this.people.some((other) => other !== person && other.model.visible
+    const crowded = (x: number, z: number) => this.nearbyPeople({ x, z }, 1.3).some((other) => other !== person
       && Math.hypot(other.model.position.x - x, other.model.position.z - z) < 1.3);
     if (!this.clear(position, position) || crowded(position.x, position.z)) {
       const point = this.spawnPoint(state, person.inside!);
@@ -478,17 +743,29 @@ export class Residents {
       position.set(point.x, this.ground(point.x, point.z), point.z);
     }
     person.inside = null;
+    person.insideRole = null;
     person.model.visible = true;
+    this.indexPerson(person);
     return true;
   }
 
   private shortenPath(position: GridTile, path: GridTile[], clear: (from: GridTile, to: GridTile) => boolean) {
+    const transitions = [0];
+    let paving = this.onRoad(position);
+    for (const tile of path) {
+      const next = this.onRoad(this.center(tile));
+      transitions.push(transitions[transitions.length - 1] + Number(next !== paving));
+      paving = next;
+    }
     const result: GridTile[] = [];
     let point = { x: position.x, z: position.z };
     let from = 0;
     while (from < path.length) {
       let next = path.length - 1;
-      while (next > from && !clear(point, this.center(path[next]))) next--;
+      while (next > from && (!clear(point, this.center(path[next]))
+        || (this.roadTiles.size > 0 && (transitions[next + 1] !== transitions[from]
+          || !walkSegmentClear(point, this.center(path[next]), 0,
+            (tile) => this.onRoad(this.center(tile)) === this.onRoad(point), WALK_TILE_SIZE))))) next--;
       if (!clear(point, this.center(path[next]))) {
         throw new Error("Unable to create a safe resident path.");
       }
@@ -514,18 +791,45 @@ export class Residents {
   }
 
   private walkable(tile: GridTile) {
-    const center = this.center(tile);
-    return this.clear(center, center);
+    const key = `${tile.x},${tile.z}`;
+    if (!this.walkTiles.has(key)) {
+      const center = this.center(tile);
+      this.walkTiles.set(key, this.clear(center, center));
+    }
+    return this.walkTiles.get(key)!;
   }
 
   private clear(start: GridTile, end: GridTile) {
-    return walkSegmentClearOfBounds(start, end, RESIDENT_CLEARANCE, this.bounds)
+    const candidates = this.obstacles.query({
+      minX: Math.min(start.x, end.x) - RESIDENT_CLEARANCE, maxX: Math.max(start.x, end.x) + RESIDENT_CLEARANCE,
+      minZ: Math.min(start.z, end.z) - RESIDENT_CLEARANCE, maxZ: Math.max(start.z, end.z) + RESIDENT_CLEARANCE,
+    });
+    return walkSegmentClearOfBounds(start, end, RESIDENT_CLEARANCE, candidates)
       && walkSegmentClear(start, end, RESIDENT_CLEARANCE, (tile) => this.terrainWalkable(tile));
   }
 
   /** Forget cached walkability after the ground under some tiles was graded. */
   invalidateTerrain() {
     this.terrain.clear();
+    this.walkTiles.clear();
+  }
+
+  private indexPerson(person: Resident) {
+    const { x, z } = person.model.position;
+    if (person.model.visible) this.peopleIndex.set(person, { minX: x, maxX: x, minZ: z, maxZ: z });
+    else this.peopleIndex.delete(person);
+  }
+
+  private rebuildPeopleIndex() {
+    this.peopleIndex.clear();
+    for (const person of this.people) this.indexPerson(person);
+  }
+
+  private nearbyPeople(point: GridTile, radius: number): Resident[] {
+    return [...this.peopleIndex.query({
+      minX: point.x - radius, maxX: point.x + radius,
+      minZ: point.z - radius, maxZ: point.z + radius,
+    })].filter((person) => person.model.visible);
   }
 
   private terrainWalkable(tile: GridTile) {
@@ -553,11 +857,6 @@ export class Residents {
   private findSpawnPoint(state: GameSnapshot, index: number, maxRing: number) {
     const building = state.placed[index];
     const origin = this.tileAt(building.x, building.z);
-    const occupied = new Set(this.people.filter((person) => person.model.visible)
-      .map((person) => {
-        const tile = this.tileAt(person.model.position.x, person.model.position.z);
-        return `${tile.x},${tile.z}`;
-      }));
     for (let ring = 1; ring <= maxRing; ring++) {
       const candidates: GridTile[] = [];
       for (let x = -ring; x <= ring; x++) {
@@ -565,8 +864,11 @@ export class Residents {
           if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
           const tile = { x: origin.x + x, z: origin.z + z };
           const center = this.center(tile);
-          if (!occupied.has(`${tile.x},${tile.z}`) && this.walkable(tile)
-            && this.people.every((person) => !person.model.visible || Math.hypot(person.model.position.x - center.x, person.model.position.z - center.z) >= 1.3)) candidates.push(tile);
+          if (this.walkable(tile) && !this.nearbyPeople(center, 2).some((person) => {
+            const position = person.model.position;
+            const occupied = this.tileAt(position.x, position.z);
+            return (occupied.x === tile.x && occupied.z === tile.z) || Math.hypot(position.x - center.x, position.z - center.z) < 1.3;
+          })) candidates.push(tile);
         }
       }
       if (candidates.length) {
@@ -585,11 +887,13 @@ export class Residents {
     model.add(tag);
     model.visible = false;
     model.scale.setScalar(1.3);
-    const clothing = uniform ?? this.clothes[index % this.clothes.length];
+    const clothing = uniform ?? this.clothes.get(citizenAppearance(index + 1).shirt)!;
+    const clothingMeshes: THREE.Mesh[] = [];
     const torso = new THREE.Mesh(this.torso, clothing);
     torso.position.y = 1.05;
     torso.scale.z = 0.7;
     model.add(torso);
+    clothingMeshes.push(torso);
     const neck = new THREE.Mesh(this.neck, this.skin[index % this.skin.length]);
     neck.position.y = 1.4;
     model.add(neck);
@@ -619,11 +923,12 @@ export class Residents {
     band.position.y = 0.055;
     hat.add(brim, crown, band);
     model.add(hat);
-    if (index % 3 === 1) {
+    if (citizenAppearance(index + 1).skirt) {
       const skirt = new THREE.Mesh(this.skirt, clothing);
       skirt.position.y = 0.62;
       skirt.scale.z = 0.8;
       model.add(skirt);
+      clothingMeshes.push(skirt);
     }
     const limbs: THREE.Group[] = [];
     for (let i = 0; i < 4; i++) {
@@ -637,6 +942,7 @@ export class Residents {
         const sleeve = new THREE.Mesh(this.sleeve, clothing);
         sleeve.position.y = -0.09;
         pivot.add(sleeve);
+        clothingMeshes.push(sleeve);
       }
       const end = new THREE.Mesh(arm ? this.hand : this.shoe, arm ? this.skin[index % this.skin.length] : this.trousers);
       end.position.set(0, arm ? -0.54 : -0.61, arm ? 0 : 0.05);
@@ -645,7 +951,7 @@ export class Residents {
       model.add(pivot);
       limbs.push(pivot);
     }
-    return { model, limbs, plan, step: index % 4, wait: Math.random(), stride: index, path: null, unreachable: new Set(), hat,
-      speed: 2.6 + Math.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, detained: false, tag };
+    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), hat, clothing: clothingMeshes,
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag };
   }
 }

@@ -147,6 +147,7 @@ export class TerrainMesh {
     }
     position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
+    this.mesh.geometry.computeBoundingSphere();
     this.writeTypes(bounds);
   }
 }

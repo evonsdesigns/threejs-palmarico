@@ -19,6 +19,32 @@ export interface GridTile {
   z: number;
 }
 
+export function continuousTiles(start: GridTile, end: GridTile): GridTile[] {
+  if (![start.x, start.z, end.x, end.z].every(Number.isSafeInteger)
+    || Math.abs(end.x - start.x) + Math.abs(end.z - start.z) > 4096) throw new Error("Invalid or excessively long tile stroke.");
+  const dx = Math.abs(end.x - start.x);
+  const dz = Math.abs(end.z - start.z);
+  const sx = Math.sign(end.x - start.x);
+  const sz = Math.sign(end.z - start.z);
+  let error = dx - dz;
+  let { x, z } = start;
+  const tiles = [{ x, z }];
+  while (x !== end.x || z !== end.z) {
+    const doubled = error * 2;
+    if (doubled > -dz && x !== end.x) {
+      error -= dz;
+      x += sx;
+      tiles.push({ x, z });
+    }
+    if (doubled < dx && z !== end.z) {
+      error += dx;
+      z += sz;
+      tiles.push({ x, z });
+    }
+  }
+  return tiles;
+}
+
 export interface WalkBounds {
   minX: number;
   maxX: number;
@@ -29,13 +55,15 @@ export interface WalkBounds {
 export function findWalkPath(
   start: GridTile, goals: GridTile[], walkable: (tile: GridTile) => boolean,
   canStep: (from: GridTile, to: GridTile) => boolean = () => true,
+  stepCost: (from: GridTile, to: GridTile) => number = () => 1,
 ): GridTile[] | null {
-  return findWalkPathFromStarts([start], goals, walkable, canStep);
+  return findWalkPathFromStarts([start], goals, walkable, canStep, stepCost);
 }
 
 export function findWalkPathFromStarts(
   starts: GridTile[], goals: GridTile[], walkable: (tile: GridTile) => boolean,
   canStep: (from: GridTile, to: GridTile) => boolean = () => true,
+  stepCost: (from: GridTile, to: GridTile) => number = () => 1,
 ): GridTile[] | null {
   if (goals.length === 0) return null;
   const key = (tile: GridTile) => `${tile.x},${tile.z}`;
@@ -92,7 +120,10 @@ export function findWalkPathFromStarts(
     for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]]) {
       const next = { x: current.tile.x + dx, z: current.tile.z + dz };
       const nextKey = key(next);
-      const cost = current.cost + (dx && dz ? Math.SQRT2 : 1);
+      const weight = stepCost(current.tile, next);
+      // The distance heuristic is admissible only when every edge costs at least its geometric distance.
+      if (!Number.isFinite(weight) || weight < 1) throw new Error("Walk step costs must be finite and at least one.");
+      const cost = current.cost + (dx && dz ? Math.SQRT2 : 1) * weight;
       if (!walkable(next) || (dx && dz && (!walkable({ x: current.tile.x + dx, z: current.tile.z }) || !walkable({ x: current.tile.x, z: current.tile.z + dz }))) || !canStep(current.tile, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
       costs.set(nextKey, cost);
       previous.set(nextKey, current.tile);
@@ -121,8 +152,9 @@ function segmentIntersectsBounds(start: GridTile, end: GridTile, bounds: WalkBou
   return enter <= exit;
 }
 
-export function walkSegmentClearOfBounds(start: GridTile, end: GridTile, radius: number, bounds: readonly WalkBounds[]): boolean {
-  return !bounds.some((box) => segmentIntersectsBounds(start, end, box, radius));
+export function walkSegmentClearOfBounds(start: GridTile, end: GridTile, radius: number, bounds: Iterable<WalkBounds>): boolean {
+  for (const box of bounds) if (segmentIntersectsBounds(start, end, box, radius)) return false;
+  return true;
 }
 
 export function walkSegmentClear(start: GridTile, end: GridTile, radius: number, walkable: (tile: GridTile) => boolean, tileSize = GRID_TILE_SIZE): boolean {

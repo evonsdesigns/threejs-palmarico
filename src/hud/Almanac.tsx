@@ -1,7 +1,9 @@
 import React, { useSyncExternalStore } from "react";
-import { game } from "../logic/game";
+import { buildings, game } from "../logic/game";
 import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
+import { currentMonthIndex } from "../logic/edicts";
+import { electionDate, electionVote } from "../logic/elections";
 
 const labels: Record<string, string> = {
   health: "Health", religion: "Religion", entertainment: "Entertainment", education: "Education",
@@ -48,7 +50,18 @@ const Almanac: React.FC = () => {
         <strong>Island</strong>
         <div>Tourists {state.tourists} · Tourism income ${Math.round(state.tourismIncome)}/mo</div>
         <div>Educated: High school {Math.floor(state.educated.highSchool)}, College {Math.floor(state.educated.college)} · Rebels {state.rebels}</div>
-        <div>Election: {state.nextElectionYear} · Jail capacity {state.jailCapacity}</div>
+        {state.employmentMode === "individual" && <div>Employed: {state.citizenIds.filter((id) => state.citizenWorkplaces[id] !== null).length}/{state.population} · Payroll ${state.buildingPayroll.reduce((sum, amount) => sum + amount, 0)}/mo</div>}
+        {state.recruitmentOrders.map((order) => <div key={order.id}>
+          Recruit #{order.id}: {order.education === "college" ? "college" : "high-school"} · ${order.cost} paid · {buildings.find((building) => building.id === order.buildingType)!.name}
+          {!state.placed.some((building) => building.id === order.buildingId) && " (demolished)"}
+          {" · "}{order.arrivesAt > currentMonthIndex(state) ? "due next month" : "waiting for an open-dock arrival"}
+        </div>)}
+        <div>Election: {state.modifiers.cancelElections ? "suspended by Martial Law"
+          : state.election?.phase === "petition" ? "petition awaiting your decision"
+          : state.election ? `${electionDate(state.election.votingAt)} · estimated vote ${electionVote(state, state.election.conduct ?? "fair")}%`
+          : state.nextElectionAt - currentMonthIndex(state) <= 12 ? "petition expected soon" : electionDate(state.nextElectionAt)}</div>
+        {state.lastElectionResult && <div>Last election: {electionDate(state.lastElectionResult.heldAt)} · {state.lastElectionResult.won ? "won" : "lost"} with {state.lastElectionResult.vote}% · {state.lastElectionResult.rigged ? "rigged" : "fair"} ballot</div>}
+        <div>Jail capacity {state.jailCapacity}</div>
         <div>Goods: {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good} ${values.produced.toFixed(1)}/${values.processed.toFixed(1)}`).join(" · ") || "None"}</div>
       </div>
     </section>
