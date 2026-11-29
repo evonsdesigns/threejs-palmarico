@@ -62,7 +62,27 @@ export function touristClassLabel(touristClass: TouristClass) {
   return touristClass === "budget" ? "budget traveler" : touristClass === "middle" ? "middle-class tourist" : "wealthy tourist";
 }
 
-type TourismState = Pick<GameSnapshot, "placed" | "buildingOperation" | "ratings" | "modifiers" | "visitors" | "tourismCredit" | "tourismReputation">;
+type TourismState = Pick<GameSnapshot, "placed" | "buildingOperation" | "ratings" | "modifiers" | "visitors" | "tourismCredit" | "tourismReputation"> & Partial<Pick<GameSnapshot, "activeEdicts">>;
+
+/**
+ * How active campaigns change who visits (estimates): the ad campaign brings more and
+ * wealthier guests with bigger budgets; Spring Break brings more budget travelers on
+ * short stays; Mardi Gras lets guests fit in a third attraction. Rating-based events
+ * (Headliner, Games, World Geographic) work through the tourism rating.
+ */
+export function campaignEffects(activeEdicts: readonly { id: string }[] = []) {
+  const active = (id: string) => activeEdicts.some((entry) => entry.id === id);
+  const ad = active("tourism-ad-campaign");
+  const spring = active("spring-break-package");
+  return {
+    arrivals: (ad ? 1.5 : 1) * (spring ? 1.3 : 1),
+    budget: ad ? 1.5 : 1,
+    /** Added to the class roll: positive shifts toward wealthy guests, negative toward budget ones. */
+    wealth: (ad ? 0.15 : 0) - (spring ? 0.25 : 0),
+    shortStays: spring,
+    visits: active("mardi-gras") ? 3 : 2,
+  };
+}
 
 export interface TourismMonth {
   visitors: Tourist[];
@@ -78,7 +98,9 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   const receipts: Record<number, number> = {};
   const earn = (buildingId: number, amount: number) => { receipts[buildingId] = (receipts[buildingId] ?? 0) + amount; };
   const flow: TourismFlow = { arrivals: [], departures: [], visits: [], turnedAway: 0, departed: 0, revenue: 0 };
-  const multiplier = state.modifiers.tourismIncomeMultiplier;
+  // With individual tourists, campaigns change demand and budgets rather than prices.
+  const multiplier = 1;
+  const campaign = campaignEffects(state.activeEdicts);
 
   // 1. Departures, and reputation from how their stay went.
   const leaving = state.visitors.filter((tourist) => tourist.leavesAt <= month || !indexById.has(tourist.lodgingId));
@@ -102,14 +124,14 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   // 2. Arrivals through staffed gateways, only when a room of their class is free.
   const gateways = state.placed.flatMap((building, index) => (building.type === "dock" || building.type === "airport") && operating(index) ? [index] : []);
   const capacity = gateways.reduce((sum, index) => sum + gatewayTourists[state.placed[index].type as "dock" | "airport"] * state.buildingOperation[index], 0);
-  let credit = state.tourismCredit + capacity * (state.ratings.tourism / 100) * Math.max(0.3, reputation / startingReputation);
+  let credit = state.tourismCredit + capacity * (state.ratings.tourism / 100) * Math.max(0.3, reputation / startingReputation) * campaign.arrivals;
   const occupancy = new Map<number, number>();
   for (const tourist of visitors) occupancy.set(tourist.lodgingId, (occupancy.get(tourist.lodgingId) ?? 0) + 1);
   const rooms = (index: number) => Math.floor((buildingEffects[state.placed[index].type].beds ?? 0) * state.buildingOperation[index]) - (occupancy.get(state.placed[index].id) ?? 0);
   while (credit >= 1 && gateways.length) {
     credit -= 1;
     const id = nextId();
-    const roll = lifeRoll(month, id, 31);
+    const roll = Math.max(0, Math.min(0.999, lifeRoll(month, id, 31) + campaign.wealth));
     const gateway = gateways[Math.floor(lifeRoll(month, id, 32) * gateways.length)];
     const viaAirport = state.placed[gateway].type === "airport";
     const touristClass: TouristClass = roll < (viaAirport ? 0.25 : 0.5) ? "budget" : roll < (viaAirport ? 0.75 : 0.9) ? "middle" : "luxury";
@@ -118,8 +140,8 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
     const [low, high] = budgets[touristClass];
     const tourist: Tourist = {
       id, origin: origins[Math.floor(lifeRoll(month, id, 33) * origins.length)], touristClass,
-      budget: Math.round(low + (high - low) * lifeRoll(month, id, 34)), arrivedAt: month,
-      leavesAt: month + 1 + Math.floor(lifeRoll(month, id, 35) * 3), lodgingId: state.placed[lodging].id,
+      budget: Math.round((low + (high - low) * lifeRoll(month, id, 34)) * campaign.budget), arrivedAt: month,
+      leavesAt: month + 1 + (campaign.shortStays ? 0 : Math.floor(lifeRoll(month, id, 35) * 3)), lodgingId: state.placed[lodging].id,
       gateway: viaAirport ? "airport" : "dock", spent: 0, satisfaction: buildingEffects[state.placed[lodging].type].quality ?? 50,
     };
     occupancy.set(tourist.lodgingId, (occupancy.get(tourist.lodgingId) ?? 0) + 1);
@@ -150,7 +172,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
         || Math.hypot(a.x - lodging.x, a.z - lodging.z) - Math.hypot(b.x - lodging.x, b.z - lodging.z));
     let visited = 0;
     for (const attraction of options) {
-      if (visited >= 2) break;
+      if (visited >= campaign.visits) break;
       const fee = Math.round(attractionFee(attraction.type, tourist.touristClass) * multiplier);
       if (fee > budget || (seats.get(attraction.id) ?? 0) <= 0) continue;
       budget -= fee;

@@ -151,7 +151,11 @@ lodging panel, to open their details: class, origin, how they arrived, money lef
 spent, satisfaction, departure date, lodging and the attractions they visited, with
 Previous/Next to browse every visitor. Lodging panels list each guest; attractions
 show visits and fees; the Almanac reports arrivals, departures, turned-away guests,
-spending and reputation. Tourism income is exactly what visitors pay.
+spending and reputation. Tourism income is exactly what visitors pay. Campaigns change
+who comes: the Tourism Ad Campaign brings 50% more, wealthier guests with bigger
+budgets; Spring Break brings 30% more budget travelers on one-month stays; Mardi Gras
+lets guests fit in a third attraction; Headliner, the Pan-Caribbean Games and the World
+Geographic package raise the tourism rating and so arrivals.
 
 **Foreign aid and alliances.** U.S. or Soviet Development Aid now also pays $250 a
 month for a year (paused in any month relations with the donor drop below 35) and sends

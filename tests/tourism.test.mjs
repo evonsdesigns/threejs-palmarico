@@ -95,3 +95,16 @@ test("the tourist inspector follows guests and closes when they leave", () => {
   if (!game.getSnapshot().visitors.some((tourist) => tourist.id === guest.id)) assert.equal(game.getSnapshot().inspectedTourist, null, "the panel closes when the guest leaves");
   assert.throws(() => game.inspectTourist(999999), /left/);
 });
+
+test("campaigns change who visits: the ad campaign brings more, richer guests; Spring Break brings budget travelers", async () => {
+  const { campaignEffects } = await import("../src/logic/tourism.ts");
+  const base = world([{ type: "airport" }, { type: "luxury-hotel" }, { type: "hotel" }, { type: "cheap-motel" }], { tourismCredit: 0 });
+  const plain = advanceTourism(base, 100, ids());
+  const ad = advanceTourism({ ...base, activeEdicts: [{ id: "tourism-ad-campaign" }] }, 100, ids());
+  assert.ok(ad.visitors.length + ad.flow.turnedAway >= plain.visitors.length + plain.flow.turnedAway, "more arrivals");
+  const wealth = (result) => result.visitors.filter((tourist) => tourist.touristClass !== "budget").length / Math.max(1, result.visitors.length);
+  assert.ok(wealth(ad) >= wealth(plain));
+  const spring = advanceTourism({ ...base, activeEdicts: [{ id: "spring-break-package" }] }, 100, ids());
+  assert.ok(spring.visitors.every((tourist) => tourist.leavesAt === 101), "spring breakers stay one month");
+  assert.equal(campaignEffects([{ id: "mardi-gras" }]).visits, 3);
+});
