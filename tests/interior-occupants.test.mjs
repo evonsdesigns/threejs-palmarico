@@ -35,19 +35,26 @@ test("window shadows sit on outward glass panes and follow the actual occupancy"
   assert.equal(anchors.length, 4);
   assert.ok(anchors.every((anchor) => anchor.normal.x * anchor.position.x + anchor.normal.z * anchor.position.z > 0));
 
-  const occupants = new InteriorOccupants(new THREE.Scene());
-  const placed = [{ type: "house" }];
-  const at = () => model;
-  occupants.update(0.5, new Map([[0, 2]]), placed, at, 0);
-  assert.equal(occupants.shown(0), 2);
-  assert.equal(occupants.shadows.count, 2);
-  occupants.update(0.5, new Map([[0, 9]]), placed, at, 0);
-  assert.equal(occupants.shown(0), 4);
-  occupants.update(0.5, new Map([[0, 1]]), placed, at, 1);
-  assert.equal(occupants.shown(0), 1);
-  occupants.update(0.5, new Map(), placed, at, 1);
-  assert.equal(occupants.shown(0), 0);
-  assert.equal(occupants.shadows.count, 0);
+  // Silhouettes randomly wander off when their pause ends; long pauses keep counts exact.
+  const random = Math.random;
+  Math.random = () => 0.99;
+  try {
+    const occupants = new InteriorOccupants(new THREE.Scene());
+    const placed = [{ type: "house" }];
+    const at = () => model;
+    occupants.update(0.5, new Map([[0, 2]]), placed, at, 0);
+    assert.equal(occupants.shown(0), 2);
+    assert.equal(occupants.shadows.count, 2);
+    occupants.update(0.5, new Map([[0, 9]]), placed, at, 0);
+    assert.equal(occupants.shown(0), 4);
+    occupants.update(0.5, new Map([[0, 1]]), placed, at, 1);
+    assert.equal(occupants.shown(0), 1);
+    occupants.update(0.5, new Map(), placed, at, 1);
+    assert.equal(occupants.shown(0), 0);
+    assert.equal(occupants.shadows.count, 0);
+  } finally {
+    Math.random = random;
+  }
 });
 
 test("tenement residents climb the stairs without exceeding those inside", () => {
