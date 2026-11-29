@@ -7,6 +7,7 @@ import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
 import { supportShift } from "../logic/history";
 import { personalTourism } from "../logic/tourism";
+import { overlayDetails, overlayIds } from "../logic/overlays";
 
 /** Support over the recorded months as a small line chart, with the 50% line. */
 const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
@@ -66,6 +67,14 @@ const Almanac: React.FC = () => {
     && !state.modifiers.closedBuildingTypes.includes(building.type) && state.power.coverage[index] && !state.powered[index]).length;
   return (
     <section aria-label="Island almanac" className="almanac">
+      <div className="almanac__section almanac__overlays" aria-label="Map overlay">
+        <strong>Map overlay</strong>
+        <div className="almanac__overlay-buttons">
+          <button type="button" aria-pressed={state.overlay === null} onClick={() => game.setOverlay(null)}>Off</button>
+          {overlayIds.map((id) => <button key={id} type="button" aria-pressed={state.overlay === id} onClick={() => game.setOverlay(state.overlay === id ? null : id)}>{overlayDetails[id].label}</button>)}
+        </div>
+        {state.overlay && <div className="almanac__note">{overlayDetails[state.overlay].legend}{state.overlay === "soil" ? ` (now: ${state.farmCrop})` : ""}</div>}
+      </div>
       <div className="almanac__ratings">
         {Object.entries(state.ratings).map(([key, value]) => (
           <div className="almanac__rating" key={key} title={`${labels[key]}: ${Math.round(value)}`}>

@@ -399,8 +399,10 @@ stock is conserved and revenue is credited exactly once.
 
 ### 12. Spatial information and Almanac depth
 
-- [ ] Add Info/View overlays for crop suitability, deposits, pollution, beauty,
+- [x] Add Info/View overlays for crop suitability, deposits, pollution, beauty,
   crime, liberty, service coverage, employment and building profitability.
+  Overlays now cover crime, pollution, beauty, liberty, police coverage, soil and ore;
+  service coverage, employment and profitability overlays remain.
 - [ ] Add citizen-rating indicators and selection/filter tools.
   Existing G/C grids are not the full information-overlay system.
 - [ ] Expand the Almanac with sortable citizen/worker/household/tourist/building

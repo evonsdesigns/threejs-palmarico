@@ -38,6 +38,13 @@ const falloff = (distance: number, radius: number) => Math.max(0, 1 - distance /
 
 export function neighborhoodAt(state: Area, index: number): Neighborhood {
   const home = state.placed[index];
+  return neighborhoodAtPoint(state, home.x, home.z, index);
+}
+
+/** The same measures at any spot on the island (used by the info overlays). `exclude` skips one building. */
+export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude = -1): Neighborhood {
+  const home = { x, z };
+  const index = exclude;
   let crime = 0;
   let police = 0;
   let pollution = 0;

@@ -13,6 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import type { OverlayId } from "./overlays";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
@@ -349,6 +350,8 @@ export interface GameSnapshot {
   selected: BuildingType | null;
   inspectedBuilding: number | null;
   inspectedCitizen: number | null;
+  /** Info overlay drawn over the island (UI only). */
+  overlay: OverlayId | null;
   /** Tourist shown in the bottom inspector (UI only). */
   inspectedTourist: number | null;
   targetingEdict: EdictId | null;
@@ -860,7 +863,7 @@ export class GameState {
     touristGuests: [],
     money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
     selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placementSurvey: null, placed: [],
-    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
+    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, overlay: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
     employmentMode: "pooled", workExperienceMode: "assigned", citizenWorkplaces: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])),
@@ -1789,6 +1792,10 @@ export class GameState {
   inspectCitizen(citizenId: number | null) {
     if (citizenId !== null && !this.state.citizenIds.includes(citizenId)) throw new Error("Cannot inspect a missing citizen.");
     this.update({ inspectedCitizen: citizenId, inspectedBuilding: null, inspectedTourist: null, selected: null, targetingEdict: null });
+  }
+
+  setOverlay(overlay: OverlayId | null) {
+    if (overlay !== this.state.overlay) this.update({ overlay });
   }
 
   inspectTourist(touristId: number | null) {

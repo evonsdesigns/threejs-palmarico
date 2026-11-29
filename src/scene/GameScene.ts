@@ -3,6 +3,7 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
 import { parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
+import { overlayColor, overlayScore } from "../logic/overlays";
 import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -95,6 +96,9 @@ class GameScene {
   private ghostRotation: Rotation = 0;
   private lastPointer: { clientX: number; clientY: number } | null = null;
   private lastSurveyKey = "";
+  /** Island-wide info overlay, one tile every two, rebuilt when the overlay or buildings change. */
+  private infoOverlay: THREE.InstancedMesh | null = null;
+  private infoOverlayKey: unknown[] = [];
   /** Red/yellow/green squares showing land quality around a farm or mine being placed. */
   private readonly qualityTiles = (() => {
     const geometry = new THREE.PlaneGeometry(GRID_TILE_SIZE * 0.9, GRID_TILE_SIZE * 0.9);
@@ -276,6 +280,7 @@ class GameScene {
     game.subscribe(this.syncConstruction);
     game.subscribe(this.syncForestry);
     game.subscribe(this.syncAllyBases);
+    game.subscribe(this.syncInfoOverlay);
   }
 
   public load = async () => {
@@ -802,6 +807,50 @@ class GameScene {
       this.trees.splice(index, 1);
     }
   }
+
+  private syncInfoOverlay = () => {
+    if (this.restoring || !this.ready) return;
+    const { overlay, placed, buildingOperation, farmCrop } = game.getSnapshot();
+    const key = [overlay, placed, buildingOperation, farmCrop];
+    if (key.every((value, index) => value === this.infoOverlayKey[index])) return;
+    this.infoOverlayKey = key;
+    if (!overlay) {
+      if (this.infoOverlay) this.infoOverlay.visible = false;
+      return;
+    }
+    const step = 2;
+    const half = this.terrain.half;
+    if (!this.infoOverlay) {
+      const geometry = new THREE.PlaneGeometry(GRID_TILE_SIZE * step * 0.94, GRID_TILE_SIZE * step * 0.94);
+      geometry.rotateX(-Math.PI / 2);
+      const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
+      this.infoOverlay = new THREE.InstancedMesh(geometry, material, Math.ceil((half * 2 / step) ** 2));
+      this.infoOverlay.frustumCulled = false;
+      this.infoOverlay.renderOrder = 1;
+      this.scene.add(this.infoOverlay);
+    }
+    const state = game.getSnapshot();
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    let count = 0;
+    for (let tx = -half; tx < half; tx += step) {
+      for (let tz = -half; tz < half; tz += step) {
+        const sample = this.tileSamples(tx, tz, 1, 1)[0];
+        if (!sample || sample.height < 0.6) continue;
+        const x = (tx + step / 2) * GRID_TILE_SIZE;
+        const z = (tz + step / 2) * GRID_TILE_SIZE;
+        color.setHex(overlayColor(overlayScore(overlay, state, x, z, sample, farmCrop)));
+        matrix.makeTranslation(x, (this.terrainHeight(x, z) ?? sample.height) + 0.3, z);
+        this.infoOverlay.setMatrixAt(count, matrix);
+        this.infoOverlay.setColorAt(count, color);
+        count++;
+      }
+    }
+    this.infoOverlay.count = count;
+    this.infoOverlay.instanceMatrix.needsUpdate = true;
+    if (this.infoOverlay.instanceColor) this.infoOverlay.instanceColor.needsUpdate = true;
+    this.infoOverlay.visible = true;
+  };
 
   /** Builds the base an alliance has just agreed to, on open land a little away from the palace. */
   private syncAllyBases = () => {

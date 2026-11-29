@@ -166,6 +166,15 @@ college-, the second high-school-educated) with needs, jobs and couples. Stabili
 base approval (±10) and rebel (∓0.02) modifier. The developer showcase now needs
 `?showcase`.
 
+## Info overlays
+
+`overlays.ts` scores any spot 0–1 (good = 1): crime `1 − crime/15`, pollution
+`1 − pollution/10`, beauty `0.35 + beauty/12`, liberty `1 − pressure/12` (all from
+`neighborhoodAtPoint`, the same model as home neighborhoods), police coverage
+`coverage/0.6`, and per-tile soil or ore scores. `overlay` in the snapshot (UI only) selects
+one; the scene draws one translucent square per two tiles of land, recoloured whenever
+the overlay, buildings, staffing or selected crop change.
+
 ## Individual tourists
 
 On market-housing islands `tourism.ts` replaces the aggregate tourism estimate. Each
