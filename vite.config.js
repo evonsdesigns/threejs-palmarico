@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
 
 const musicDirectory = fileURLToPath(new URL("./public/sounds/music/", import.meta.url));
 export function getMusicFiles(directory) {
@@ -13,5 +14,6 @@ export function getMusicFiles(directory) {
 }
 
 export default defineConfig({
+  plugins: [react()],
   define: { __MUSIC_FILES__: JSON.stringify(getMusicFiles(musicDirectory)) },
 });

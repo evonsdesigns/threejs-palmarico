@@ -5,6 +5,8 @@ Palmarico is an original island-management prototype inspired by classic city bu
 ## Run
 
 Development and production builds use Vite 8 (Node.js 20.19+ or 22.12+).
+`npm run dev` enables Vite hot module replacement and React Fast Refresh, so UI
+component and stylesheet edits appear without a full page reload.
 
 ```sh
 npm install
