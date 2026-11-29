@@ -13,7 +13,7 @@ import {
 
 function island(options) {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], options);
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { life: "adults", ...options });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   return game;
 }
@@ -156,7 +156,7 @@ test("partial-month labor is applied once, survives saving, and is not repeated 
 });
 
 test("instant islands, landmarks, shacks and roads skip construction sites", () => {
-  const instant = island({ construction: "instant" });
+  const instant = island({ construction: "instant", life: "adults" });
   instant.place("house", 0, 40);
   assert.equal(instant.getSnapshot().constructionSites.length, 0);
   assert.equal(site(instant, "house").building.underConstruction, undefined);
@@ -191,7 +191,7 @@ test("saves validate construction sites against unfinished buildings and employm
 });
 
 test("version-7 world files migrate to instant construction with no invented sites", () => {
-  const game = island({ construction: "instant" });
+  const game = island({ construction: "instant", life: "adults" });
   game.place("house", 0, 40);
   const terrain = new Terrain(128);
   terrain.heights.fill(3);
@@ -205,16 +205,17 @@ test("version-7 world files migrate to instant construction with no invented sit
   });
   residents.sync(game.getSnapshot());
   const current = {
-    version: 8, savedAt: "2026-11-28T10:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
+    version: 9, savedAt: "2026-11-28T10:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
     trees: [], residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 0, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 0 },
   };
   const legacy = structuredClone(current);
   legacy.version = 7;
+  delete legacy.game.state.lifeMode;
   delete legacy.game.state.constructionMode;
   delete legacy.game.state.constructionSites;
   const migrated = parseWorldSave(legacy);
-  assert.equal(migrated.version, 8);
+  assert.equal(migrated.version, 9);
   assert.equal(migrated.game.state.constructionMode, "instant");
   assert.deepEqual(migrated.game.state.constructionSites, []);
   const smuggled = structuredClone(legacy);

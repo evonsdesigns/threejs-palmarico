@@ -8,7 +8,8 @@ import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequire
 import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, citizenServiceQuality, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
-import { createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
+import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
+import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { advanceSite, constructionCrews, constructionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
@@ -216,7 +217,8 @@ export interface ResidentPlan {
   site?: number | null;
 }
 
-export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set()): ResidentPlan[] {
+/** Homes for residents; `groups` (resident indices per household) keeps families together where room allows. */
+export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[]): ResidentPlan[] {
   const defs = placed.map((building) => buildings.find((item) => item.id === building.type)!);
   const homes: number[] = [];
   const jobs: number[] = [];
@@ -236,16 +238,42 @@ export function planResidents(placed: PlacedBuilding[], population: number, unav
     && citizenServiceNeeds(building).length ? [index] : []);
   const unrestrictedServices = services.filter((index) => placed[index].type !== "pub" || placed[index].dressCode !== "upscale");
   const fallback = placed.findIndex((building) => building.type === "palace");
+  const homeOf: (number | undefined)[] = groups ? householdHomes(placed, defs, population, groups) : homes;
   let worker = 0;
   return Array.from({ length: population }, (_, resident) => {
     const availableServices = resident < Math.floor(population / 2) ? services : unrestrictedServices;
-    const home = homes[resident] ?? (fallback === -1 ? null : fallback);
+    const home = homeOf[resident] ?? (fallback === -1 ? null : fallback);
     return {
       home,
       work: unavailable.has(resident) ? null : jobs[worker++] ?? null,
       service: availableServices.length ? availableServices[resident % availableServices.length] : null,
     };
   });
+}
+
+/** Places each household in the first home with room for all members, splitting only when none fits. */
+function householdHomes(placed: PlacedBuilding[], defs: BuildingDefinition[], population: number, groups: readonly (readonly number[])[]) {
+  const order = [
+    ...placed.flatMap((building, index) => !building.underConstruction && building.type !== "shack" && defs[index].housing ? [index] : []),
+    ...placed.flatMap((building, index) => building.type === "shack" ? [index] : []),
+  ];
+  const free = new Map(order.map((index) => [index, defs[index].housing]));
+  const homes: (number | undefined)[] = Array.from({ length: population }, () => undefined);
+  for (const group of groups) {
+    const whole = order.find((index) => free.get(index)! >= group.length);
+    if (whole !== undefined) {
+      group.forEach((resident) => { homes[resident] = whole; });
+      free.set(whole, free.get(whole)! - group.length);
+      continue;
+    }
+    for (const resident of group) {
+      const index = order.find((candidate) => free.get(candidate)! > 0);
+      if (index === undefined) break;
+      homes[resident] = index;
+      free.set(index, free.get(index)! - 1);
+    }
+  }
+  return homes;
 }
 
 export interface ActiveEdict {
@@ -338,6 +366,8 @@ export interface GameSnapshot {
   /** "sites" raises new buildings with laborer crews; "instant" keeps the legacy behavior. */
   constructionMode: ConstructionMode;
   constructionSites: ConstructionSite[];
+  /** "families" adds spouses, children, aging and deaths; "adults" keeps the legacy all-adult population. */
+  lifeMode: LifeMode;
   notice: string;
 }
 
@@ -372,7 +402,7 @@ export function buildingHasProduction(building: PlacedBuilding): boolean {
 export function planCitizenAssignments(state: GameSnapshot): ResidentPlan[] {
   const detained = new Set(state.prisoners.map((prisoner) => prisoner.citizenId));
   const unavailable = new Set(state.citizenIds.flatMap((id, index) => detained.has(id) ? [index] : []));
-  const plans = planResidents(state.placed, state.population, unavailable);
+  const plans = planResidents(state.placed, state.population, unavailable, residentGroups(state));
   if (state.employmentMode === "pooled") return plans;
   const indices = new Map(state.placed.map((building, index) => [building.id, index]));
   const crews = state.constructionSites.length ? constructionCrews(state).assignments : null;
@@ -673,7 +703,7 @@ export class GameState {
   private baseModifiers: IslandModifiers = { ...defaultIslandModifiers, superpowerAdjustments: { ...defaultIslandModifiers.superpowerAdjustments }, factionAdjustments: {}, factionShareMultipliers: {} };
   private state: GameSnapshot = {
     touristGuests: [],
-    money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
+    money: 100000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
     selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placed: [],
     targetingEdict: null, inspectedCitizen: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
@@ -686,7 +716,7 @@ export class GameState {
     superpowers: { us: 50, ussr: 50 }, rebels: 0, rngSeed: 5381,
     nextElectionYear: 1954, nextElectionAt: 1954 * 12, election: null, lastElectionResult: null, electionRefusals: 0,
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
-    constructionMode: "instant", constructionSites: [],
+    constructionMode: "instant", constructionSites: [], lifeMode: "adults",
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
     notice: "Loading the island...",
   };
@@ -753,8 +783,15 @@ export class GameState {
     if (patch.population !== undefined && patch.population !== this.state.population && patch.citizenIds === undefined) {
       const citizenIds = [...this.state.citizenIds];
       const detained = new Set((patch.prisoners ?? this.state.prisoners).map((prisoner) => prisoner.citizenId));
-      for (let index = citizenIds.length - 1; index >= 0 && citizenIds.length > patch.population; index--) {
-        if (!detained.has(citizenIds[index])) citizenIds.splice(index, 1);
+      // On family islands, emigrants are independent adults; children and parents of children stay.
+      const month = currentMonthIndex(this.state);
+      const independent = (id: number) => this.state.lifeMode !== "families" || !this.state.citizenProfiles[id]
+        || (citizenAge(this.state.citizenProfiles[id], month) >= 18
+          && !childrenOf(this.state, id).some((child) => citizenAge(this.state.citizenProfiles[child], month) < 18));
+      for (const preferIndependent of [true, false]) {
+        for (let index = citizenIds.length - 1; index >= 0 && citizenIds.length > patch.population; index--) {
+          if (!detained.has(citizenIds[index]) && (!preferIndependent || independent(citizenIds[index]))) citizenIds.splice(index, 1);
+        }
       }
       if (citizenIds.length > patch.population) throw new Error("Detained citizens cannot emigrate.");
       while (citizenIds.length < patch.population) citizenIds.push(this.nextCitizenId++);
@@ -794,8 +831,9 @@ export class GameState {
       || next.citizenWorkplaces !== this.state.citizenWorkplaces || next.employmentDismissals !== this.state.employmentDismissals
       || next.modifiers !== this.state.modifiers || next.schoolingMode !== this.state.schoolingMode
       || next.citizenSchools !== this.state.citizenSchools || next.recruitmentOrders !== this.state.recruitmentOrders
+      || next.lifeMode !== this.state.lifeMode || (next.lifeMode === "families" && next.month !== this.state.month)
       || patch.buildingStaffing !== undefined)) {
-      const homes = planResidents(next.placed, next.population).map((plan) => plan.home);
+      const homes = planResidents(next.placed, next.population, undefined, residentGroups(next)).map((plan) => plan.home);
       next.citizenWorkplaces = reconcileEmployment(next, homes);
       next.educated = countEducation(next.citizenProfiles, next.citizenIds);
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
@@ -853,15 +891,22 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     if (placed.length !== starterBuildings.length || placed.some((item, index) => item.type !== starterBuildings[index])) {
       throw new Error("Invalid starting settlement.");
     }
     this.initialized = true;
     const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++ }));
+    const lifeMode = options.life ?? "families";
+    const citizenProfiles = { ...this.state.citizenProfiles };
+    if (lifeMode === "families") for (const [a, b] of foundingCouples(this.state.citizenIds)) {
+      citizenProfiles[a] = { ...citizenProfiles[a], spouseId: b };
+      citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };
+    }
     this.update({
       placed: worldPlaced,
+      lifeMode, citizenProfiles,
       employmentMode: "individual",
       workExperienceMode: "attendance",
       schoolingMode: "attendance",
@@ -872,7 +917,7 @@ export class GameState {
   }
 
   /** Developer start: one of every building, so models can be inspected side by side. */
-  initializeShowcase(placed: PlacedBuilding[]) {
+  initializeShowcase(placed: PlacedBuilding[], options: { money?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     const types = placed.map((item) => item.type);
     if (types.length !== buildings.length || buildings.some((item) => !types.includes(item.id))) {
@@ -889,7 +934,8 @@ export class GameState {
     }));
     this.update({
       placed: worldPlaced,
-      ...this.simulate(worldPlaced, this.state.population),
+      money: options.money ?? this.state.money,
+      ...this.simulate(worldPlaced, this.state.population, options.money ?? this.state.money),
       notice: "Developer showcase: one of every building. Add ?normal-start to the URL for a regular island.",
     });
   }
@@ -939,6 +985,41 @@ export class GameState {
       notice: "Construction sites enabled. New buildings are raised by Construction Office laborers; existing buildings are unchanged.",
     });
     return null;
+  }
+
+  enableFamilies(): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    if (this.state.employmentMode !== "individual") return "Enable individual employment first.";
+    if (this.state.lifeMode === "families") return "Families and life stages are already enabled.";
+    this.update({
+      lifeMode: "families",
+      notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
+    });
+    return null;
+  }
+
+  /** Monthly births, marriages and deaths on family islands. */
+  private advanceLifeMonth() {
+    if (this.state.lifeMode !== "families" || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const life = advanceLife(this.state, month, {
+      freeHousing: this.state.housing - this.state.population,
+      birthMultiplier: this.state.modifiers.populationGrowthMultiplier,
+      nextId: () => this.nextCitizenId++,
+      createChild: (id, [mother, father]) => createChildProfile(id, month, [mother, father], this.state.citizenProfiles[father].name),
+    });
+    if (!life.born.length && !life.died.length && !life.married.length) return;
+    const name = (id: number) => (life.citizenProfiles[id] ?? this.state.citizenProfiles[id]).name;
+    const events = [
+      ...life.died.map((id) => `${name(id)} died at ${citizenAge(this.state.citizenProfiles[id], month)}`),
+      ...life.married.map(([a, b]) => `${name(a)} and ${name(b)} married`),
+      ...life.born.map((id) => `${name(id)} was born`),
+    ];
+    this.update({
+      citizenIds: life.citizenIds, citizenProfiles: life.citizenProfiles, population: life.citizenIds.length,
+      ...this.simulate(this.state.placed, life.citizenIds.length),
+      notice: this.state.paused || this.state.gameOver ? this.state.notice : `${events.join(". ")}.`,
+    });
   }
 
   setConstructionPriority(buildingId: number, priority: boolean): string | null {
@@ -1754,14 +1835,17 @@ export class GameState {
       ? advanceCareers(this.state, staffed("high-school") * 2 * this.state.modifiers.educationMultiplier,
         staffed("college") * this.state.modifiers.educationMultiplier) : null;
     let nextPopulation = population;
-    const canGrow = current.approval >= 60 && current.housing > population && current.jobs > population;
+    const workingAge = this.state.citizenIds.filter((id) => canWork(this.state, id)).length;
+    const canGrow = current.approval >= 60 && current.housing > population
+      && current.jobs > (this.state.lifeMode === "families" ? workingAge : population);
     if (canGrow) {
       const immigrationOffices = placed.filter((building) => building.type === "immigration-office" && isBuilt(building));
       const officeClosed = immigrationOffices.some((building) => (building.immigrationOption ?? "open") === "closed");
       const hasImmigrationMechanic = placed.some((building) => isBuilt(building) && (building.type === "dock" || building.type === "airport" || building.type === "immigration-office"));
       const incoming = (!hasImmigrationMechanic ? 1 : officeClosed ? 0
         : 1 + (staffed("dock") > 0 ? 1 : 0) + (staffed("airport") > 0 ? 2 : 0) + (staffed("immigration-office") > 0 ? 1 : 0)) * this.state.modifiers.populationGrowthMultiplier;
-      nextPopulation += Math.min(Math.round(incoming), current.housing - population, current.jobs - population);
+      nextPopulation += Math.min(Math.round(incoming), current.housing - population,
+        current.jobs - (this.state.lifeMode === "families" ? workingAge : population));
     } else if (current.approval < 35 && population > this.state.prisoners.length) {
       nextPopulation--;
     }
@@ -1859,6 +1943,7 @@ export class GameState {
       notice: notice || this.state.notice,
       ...calculate(placed, nextPopulation, nextEducated, modifiers, this.state.money + current.balance - raided, superpowers, nextMonthIndex, nextPopulation - prisoners.length),
     });
+    this.advanceLifeMonth();
     this.advanceElectionMonth();
   }
 }

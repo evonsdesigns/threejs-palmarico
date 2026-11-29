@@ -10,6 +10,8 @@ import { buildingIndexRemap } from "../logic/building-identity";
 import type { ResidentSave } from "../logic/world-save";
 import { schoolAttendanceBlock, schoolCourse, type CitizenSchoolEvent } from "../logic/education";
 import { workAttendanceBlock, type CitizenWorkEvent } from "../logic/employment";
+import { lifeStage } from "../logic/households";
+import { currentMonthIndex } from "../logic/edicts";
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
@@ -55,6 +57,7 @@ export class Residents {
   private lastWorkExperienceMode: GameSnapshot["workExperienceMode"] | null = null;
   private lastConstructionSites: GameSnapshot["constructionSites"] | null = null;
   private lastCrewKey = "";
+  private lastLifeMonth = -1;
   private readonly officers = new Map<number, { person: Resident; retry: number }>();
   private inspectedCitizen: number | null = null;
   private readonly tagGeometry = new THREE.OctahedronGeometry(0.23);
@@ -94,6 +97,7 @@ export class Residents {
     .map((color) => [color, new THREE.MeshStandardMaterial({ color })]));
   private readonly trousers = new THREE.MeshStandardMaterial({ color: 0x4d463a });
   private readonly hairMaterial = new THREE.MeshStandardMaterial({ color: 0x30251e });
+  private readonly grayHairMaterial = new THREE.MeshStandardMaterial({ color: 0xbdb8ae });
   private readonly eyes = new THREE.MeshStandardMaterial({ color: 0x33231b });
   private readonly straw = new THREE.MeshStandardMaterial({ color: 0xcbb475 });
   private readonly hatBandMaterial = new THREE.MeshStandardMaterial({ color: 0x76513a });
@@ -217,7 +221,8 @@ export class Residents {
       && this.lastCitizenIds === state.citizenIds && this.lastPrisoners === state.prisoners && this.lastEdicts === state.activeEdicts && this.lastOrders === state.citizenOrders
       && this.lastWorkplaces === state.citizenWorkplaces && this.lastSchools === state.citizenSchools
       && this.lastWorkExperienceMode === state.workExperienceMode
-      && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)) return;
+      && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)
+      && (state.lifeMode !== "families" || this.lastLifeMonth === currentMonthIndex(state))) return;
     const changedBuildings = this.lastPlaced !== state.placed;
     if (changedBuildings) {
       if (this.lastPlaced) {
@@ -268,6 +273,7 @@ export class Residents {
     this.lastWorkExperienceMode = state.workExperienceMode;
     this.lastConstructionSites = state.constructionSites;
     this.lastCrewKey = this.crewKey(state);
+    this.lastLifeMonth = currentMonthIndex(state);
     for (const [id, officer] of this.officers) {
       if (!state.citizenOrders.some((order) => order.id === id)) {
         this.scene.remove(officer.person.model);
@@ -331,6 +337,11 @@ export class Residents {
         for (const mesh of person.clothing) mesh.material = clothing;
       }
       person.hat.visible = appearance.hat;
+      // Life stage: children are smaller and retirees gray-haired, without rebuilding the body.
+      const stage = state.lifeMode === "families" ? lifeStage(state.citizenProfiles[citizenId], currentMonthIndex(state)) : "adult";
+      person.model.scale.setScalar(stage === "child" ? 0.85 : 1.3);
+      const hair = person.model.userData.hair as THREE.Mesh | undefined;
+      if (hair) hair.material = stage === "elder" ? this.grayHairMaterial : this.hairMaterial;
       if (routeChanged) {
         person.path = null;
         person.avoiding = false;
@@ -934,6 +945,7 @@ export class Residents {
     hair.position.y = 1.64;
     hair.scale.set(0.94, 1.05, 0.94);
     model.add(hair);
+    model.userData.hair = hair;
     const hat = new THREE.Group();
     hat.position.y = 1.78;
     const brim = new THREE.Mesh(this.hatBrim, uniform ?? this.straw);

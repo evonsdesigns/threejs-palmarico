@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 8;
+  version: 9;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -71,6 +71,15 @@ export function parseWorldSave(value: unknown): WorldSave {
     if (Array.isArray(residents.people)) residents.people.forEach((value) => {
       const person = recordValue(value, "save.residents.people");
       if (person.visit && recordValue(person.visit, "save.residents.people.visit").profession !== undefined) invalidSave("save.residents.people", "pending work shifts are not part of this legacy format");
+    });
+  }
+  const legacyLife = [1, 2, 3, 4, 5, 6, 7, 8].some((version) => source.version === version);
+  if (legacyLife) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    if (state.lifeMode !== undefined) invalidSave("save.game.state.lifeMode", "families are not part of this legacy format");
+    if (state.citizenProfiles !== undefined) Object.entries(recordValue(state.citizenProfiles, "save.game.state.citizenProfiles")).forEach(([id, value]) => {
+      const profile = recordValue(value, `save.game.state.citizenProfiles.${id}`);
+      if (profile.spouseId !== undefined || profile.parentIds !== undefined) invalidSave(`save.game.state.citizenProfiles.${id}`, "family links are not part of this legacy format");
     });
   }
   const legacyConstruction = [1, 2, 3, 4, 5, 6, 7].some((version) => source.version === version);
@@ -176,6 +185,13 @@ export function parseWorldSave(value: unknown): WorldSave {
     const state = recordValue(game.state, "save.game.state");
     value = { ...migrated, version: 8, game: { ...game, state: { ...state, constructionMode: "instant", constructionSites: [] } } };
   }
+  if (legacyLife) {
+    // Existing islands keep an all-adult population until the player enables families.
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 9, game: { ...game, state: { ...state, lifeMode: "adults" } } };
+  }
   const coordinate = numberValue(-100000, 100000);
   const profession = enumValue(buildings.map((building) => building.id));
   const nonnegative = numberValue(0);
@@ -183,7 +199,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([8] as const), savedAt: stringValue,
+    version: enumValue([9] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),

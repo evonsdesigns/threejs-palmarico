@@ -1,5 +1,6 @@
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
+import { isAdult } from "./households";
 
 export type ElectionConduct = "fair" | "rigged";
 export type ElectionResponse = "hold" | "refuse" | "fair" | "rig";
@@ -28,7 +29,7 @@ export function electionDecisionRequired(election: Election | null): boolean {
 
 export function eligibleElectionOpponent(state: GameSnapshot, citizenId: number): boolean {
   const status = citizenStatus(state, citizenId);
-  return status !== null && !status.prisoner && !status.heretic;
+  return status !== null && !status.prisoner && !status.heretic && isAdult(state, citizenId);
 }
 
 export function chooseElectionOpponent(state: GameSnapshot): number | null {
@@ -42,10 +43,12 @@ export function createElectionCampaign(state: GameSnapshot, monthIndex: number):
 
 export function electionSupport(state: GameSnapshot): number {
   const respect = Object.values(state.factions).reduce((sum, faction) => sum + faction.respect * faction.share, 0);
-  const personal = state.citizenIds.reduce((sum, id) => {
+  // Only adults vote; children do not sway the personal component of support.
+  const voters = state.citizenIds.filter((id) => isAdult(state, id));
+  const personal = voters.reduce((sum, id) => {
     const status = citizenStatus(state, id)!;
     return sum + status.respectAdjustment + status.wellbeingAdjustment + status.jobAdjustment;
-  }, 0) / Math.max(1, state.population);
+  }, 0) / Math.max(1, voters.length);
   return Math.round(Math.max(0, Math.min(100, (respect + state.approval) / 2 + personal)));
 }
 

@@ -9,7 +9,7 @@ import { Residents } from "../src/scene/residents.ts";
 
 function island() {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   return game;
@@ -50,7 +50,7 @@ function world(game, residents) {
   terrain.types.fill(2);
   game.getSnapshot().placed.forEach((site) => terrain.grade(buildingFootprint(site), 3));
   return parseWorldSave({
-    version: 8, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(), trees: [],
+    version: 9, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(), trees: [],
     residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 70, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 1 },
   });

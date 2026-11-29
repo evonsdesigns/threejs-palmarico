@@ -14,6 +14,10 @@ export interface CitizenProfile {
   arrivalDockId?: number;
   learning?: LearningProgress;
   lastWorkedAt?: number;
+  /** Living spouse; cleared when widowed. */
+  spouseId?: number;
+  /** Historic parent identities, which may refer to citizens who have died or left. */
+  parentIds?: number[];
 }
 
 const maleNames = ["Mateo", "Rafael", "Javier", "Tomas", "Luis", "Diego", "Andres", "Carlos"];
@@ -27,6 +31,17 @@ export function createCitizenProfile(citizenId: number, arrivedAt: number, birth
     name, arrivedAt, birthplace,
     bornAt: arrivedAt - (18 + citizenId * 7 % 38) * 12 - citizenId % 12,
     wealth: 0, education, experience: {},
+  };
+}
+
+/** A newborn takes the father's surname and is born on the island this month. */
+export function createChildProfile(citizenId: number, month: number, parents: [number, number], fatherName: string): CitizenProfile {
+  const firstNames = citizenAppearance(citizenId).skirt ? femaleNames : maleNames;
+  const surname = fatherName.split(" ").slice(1).join(" ") || surnames[0];
+  return {
+    name: `${firstNames[(citizenId * 5 + 3) % firstNames.length]} ${surname}`,
+    bornAt: month, arrivedAt: month, birthplace: "Palmarico",
+    wealth: 0, education: "none", experience: {}, parentIds: [...parents],
   };
 }
 

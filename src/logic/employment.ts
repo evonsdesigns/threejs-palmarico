@@ -3,6 +3,7 @@ import { buildingEffects } from "./building-effects";
 import type { CitizenEducation, CitizenProfile } from "./citizen-profiles";
 import { currentMonthIndex } from "./edicts";
 import { schoolCourse } from "./education";
+import { canWork } from "./households";
 
 export type CitizenWorkplaces = Record<number, number | null>;
 export interface CitizenWorkEvent {
@@ -56,7 +57,7 @@ export function overseasRecruitmentCost(education: RecruitmentOrder["education"]
 
 export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
   if (state.employmentMode === "pooled" || state.citizenSchools[citizenId] !== null
-    || state.prisoners.some((entry) => entry.citizenId === citizenId)) return null;
+    || state.prisoners.some((entry) => entry.citizenId === citizenId) || !canWork(state, citizenId)) return null;
   const workplace = state.citizenWorkplaces[citizenId];
   if (workplace === null) return 20;
   const building = state.placed.find((building) => building.id === workplace);
@@ -130,7 +131,7 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
     const studying = state.schoolingMode === "attendance" && school && course
       && !state.modifiers.closedBuildingTypes.includes(school.type)
       && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
-    return !detained.has(id) && !building.underConstruction && !state.modifiers.closedBuildingTypes.includes(building.type)
+    return !detained.has(id) && canWork(state, id) && !building.underConstruction && !state.modifiers.closedBuildingTypes.includes(building.type)
       && !studying && !barred.get(id)?.has(building.id)
       && qualifiedForBuilding(state.citizenProfiles[id], building);
   };

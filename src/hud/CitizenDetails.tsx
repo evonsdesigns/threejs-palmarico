@@ -6,6 +6,7 @@ import { currentMonthIndex, edictDefinitions } from "../logic/edicts";
 import GameScene from "../scene/GameScene";
 import { citizenAge } from "../logic/citizen-profiles";
 import { buildingWage } from "../logic/employment";
+import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "../logic/households";
 import "./building-details.css";
 
 const CitizenDetails: React.FC = () => {
@@ -29,6 +30,16 @@ const CitizenDetails: React.FC = () => {
     game.inspectBuilding(buildingIndex);
     GameScene.instance.moveCameraTo(building.x, building.z);
   };
+  const stage = citizenLifeStage(state, id);
+  const families = state.lifeMode === "families";
+  const living = new Set(state.citizenIds);
+  const person = (citizenId: number) => living.has(citizenId)
+    ? <button key={citizenId} type="button" onClick={() => game.inspectCitizen(citizenId)}>{state.citizenProfiles[citizenId].name}</button>
+    : <span key={citizenId}>#{citizenId} (deceased or departed)</span>;
+  const list = (ids: number[]) => ids.flatMap((citizenId, position) => position ? [", ", person(citizenId)] : [person(citizenId)]);
+  const keys = families ? householdKeys(state) : null;
+  const household = keys ? state.citizenIds.filter((other) => other !== id && keys.get(other) === keys.get(id)) : [];
+  const children = families ? childrenOf(state, id) : [];
   const browse = (direction: number) => {
     game.inspectCitizen(state.citizenIds[(index + direction + state.population) % state.population]);
   };
@@ -41,7 +52,13 @@ const CitizenDetails: React.FC = () => {
       </header>
       <div className="inspection-body">
         <div className="inspection-column">
-          <p><strong>{profile.name}</strong> · Age {citizenAge(profile, currentMonthIndex(state))} · Born in {profile.birthplace}</p>
+          <p><strong>{profile.name}</strong> · Age {citizenAge(profile, currentMonthIndex(state))}{families ? ` (${lifeStageLabels[stage]})` : ""} · Born in {profile.birthplace}</p>
+          {families && <div className="citizen-details__family" aria-label="Family">
+            <p>Spouse: {profile.spouseId === undefined ? "Unmarried" : person(profile.spouseId)}</p>
+            {profile.parentIds?.length ? <p>Parents: {list(profile.parentIds)}</p> : null}
+            {children.length > 0 && <p>Children: {list(children)}</p>}
+            <p>Household: {household.length ? <>lives with {list(household)}</> : "lives alone"}</p>
+          </div>}
           <p>Personal cash: ${profile.wealth.toLocaleString()}</p>
           <p>Estimated respect: {status.respect}%</p>
           <div className="citizen-details__needs" aria-label="Personal needs">
@@ -72,7 +89,7 @@ const CitizenDetails: React.FC = () => {
             <button type="button" aria-label="Next citizen" disabled={state.population < 2} onClick={() => browse(1)}>Next</button>
           </nav>
           <p>Home: {home === null ? "Homeless" : <button type="button" onClick={() => viewBuilding(home)}>{buildingName(home)}</button>}</p>
-          <p>Work: {prisoner ? "Unavailable while detained" : school !== null ? "Unpaid student" : work === null ? "Unemployed" : <button type="button" onClick={() => viewBuilding(work)}>{buildingName(work)}</button>}</p>
+          <p>Work: {prisoner ? "Unavailable while detained" : stage === "child" ? "Too young to work" : stage === "elder" ? "Retired" : school !== null ? "Unpaid student" : work === null ? "Unemployed" : <button type="button" onClick={() => viewBuilding(work)}>{buildingName(work)}</button>}</p>
           {state.employmentMode === "individual" && <>
             <p>Education: {profile.education === "college" ? "College" : profile.education === "high-school" ? "High school" : "Uneducated"}</p>
             {work !== null && <>

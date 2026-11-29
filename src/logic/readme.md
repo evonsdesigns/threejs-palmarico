@@ -69,6 +69,29 @@ month. Finished sites drop the flag and recalculate in one update.
 `floor(cost × (1 − progress))`; the Swiss skim taken at placement is kept.
 Commute distance does not yet slow construction, and demolition is still immediate.
 
+## Families and life stages
+
+`households.ts` holds life stages, family links and monthly demographics for
+`lifeMode: "families"` (new normal islands; requires individual employment).
+Profiles gain an optional living `spouseId` and historic `parentIds`. A household is
+derived, not stored: a married couple shares the lower ID, and an unmarried citizen
+joins a living parent's household. `planResidents(…, groups)` houses each household in
+the first home with room for all members and splits it only when none fits.
+
+Stages: child under 18, adult, retired from 65. Only adults may hold jobs
+(`canWork`), enroll in school (18–64) or receive a job-satisfaction rating; adults of
+any age vote and may stand for election. Employment is reconciled monthly so
+birthdays and retirements take effect.
+
+`advanceLife` runs after each month: deaths first (risk `0.001 × (age − 60)` per month,
++0.003 with health below 20), then marriages (5% per eligible woman per month, to the
+first unrelated single man aged 18–50), then births (2% per couple with a woman aged
+18–42, scaled by `populationGrowthMultiplier`, limited by free housing). Rolls use a
+deterministic hash of month and citizen, leaving the island RNG untouched. Newborns
+take the father's surname. All ages and rates are Palmarico estimates. Immigration
+compares jobs with working-age adults. Children are 0.65× scale on the street; retirees
+have gray hair, matching inspector silhouettes.
+
 ## Roads and pedestrian travel
 
 `placeRoadTiles` and `removeRoadTiles` process whole stroke batches. Paving deduplicates
@@ -97,13 +120,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 8 of the complete JSON island format, including
+`world-save.ts` defines version 9 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 8: profiles receive
+Version-1 files explicitly migrate to version 9: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -127,7 +150,9 @@ cash, jobs, school enrollment and learning.
 Versions 1–7 migrate with `constructionMode: "instant"` and no sites; legacy files
 cannot smuggle in unfinished buildings. Version 8 persists the construction mode,
 each site's paid cost, phase points, progress, priority and placement month, and the
-`underConstruction` flag. Validation requires every flagged building to have exactly
+`underConstruction` flag. Versions 1–8 migrate with `lifeMode: "adults"` and reject
+family links. Version 9 persists the life mode and validates mutual, living, adult
+marriages, parent identities and that children exist only on family islands. Validation requires every flagged building to have exactly
 one unfinished site (and vice versa) and rejects workers, prisoners, security orders,
 recruits or indoor residents at an unfinished building.
 Roads use ordinary durable building records with 1×1, grid-centered footprints;

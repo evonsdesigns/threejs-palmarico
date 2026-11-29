@@ -64,6 +64,19 @@ saved before construction sites existed keep instant completion until you choose
 **Enable construction sites** in the Game menu; the developer showcase also builds
 instantly.
 
+On a normal island citizens also form **families**. Three founding couples
+start the island; single adults aged 18–50 may marry, and couples with a woman
+aged 18–42 may have children when there is free housing. Children live with their
+parents, cannot work or vote, and become adults at 18. Workers retire at 65 and
+keep voting; old age (and very poor health in old age) can end a life, widowing
+the spouse. Housing keeps each household together when a home has room. When
+approval is very low, independent adults emigrate before children or their parents.
+Citizen details show the life stage, spouse, parents, children and household with
+links; children appear smaller and retirees gray-haired on the street and in
+silhouettes. Marriage, birth and death rates are Palmarico estimates. Older saves
+keep an all-adult population until **Enable families and life stages** is chosen
+in the Game menu.
+
 With no construction
 selected, click a building to inspect it and change a farm's crop, a pub's
 dress code, a restaurant's table setting or a Teamster's Office's work hours.
@@ -193,7 +206,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 8 without replaying historical
+save/load. Version-1/2 saves migrate to version 9 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

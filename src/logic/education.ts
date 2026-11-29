@@ -41,7 +41,8 @@ export function reconcileSchools(state: GameSnapshot): Record<number, number | n
     const counts = new Map<number, number>();
     const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
     const students = state.citizenIds.filter((id) => !detained.has(id) && state.citizenWorkplaces[id] === null
-      && citizenAge(state.citizenProfiles[id], currentMonthIndex(state)) >= 18)
+      && citizenAge(state.citizenProfiles[id], currentMonthIndex(state)) >= 18
+      && (state.lifeMode !== "families" || citizenAge(state.citizenProfiles[id], currentMonthIndex(state)) < 65))
       .sort((a, b) => Number(state.citizenSchools[b] !== null) - Number(state.citizenSchools[a] !== null)
         || state.citizenProfiles[b].bornAt - state.citizenProfiles[a].bornAt || a - b);
     for (const id of students) {

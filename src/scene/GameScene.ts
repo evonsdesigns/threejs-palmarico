@@ -88,7 +88,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 8, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 9, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -615,7 +615,7 @@ class GameScene {
       add(type, this.findSite(definition, placed, Math.round(shoreX / GRID_TILE_SIZE), Math.round(shoreZ), 16, 1), 1);
       shoreZ += 8;
     }
-    game.initializeShowcase(placed);
+    game.initializeShowcase(placed, { money: 100000 });
   }
 
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {

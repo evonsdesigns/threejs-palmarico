@@ -9,6 +9,7 @@ import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
 import { constructionModes, constructionTotal, instantConstruction } from "./construction";
+import { adultAge, lifeModes } from "./households";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
 export type SavedGameState = Pick<GameSnapshot,
@@ -17,7 +18,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "employmentMode" | "workExperienceMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" |
   "rebels" | "rngSeed" | "nextElectionAt" | "election" | "lastElectionResult" | "electionRefusals" |
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
-  "constructionMode" | "constructionSites"
+  "constructionMode" | "constructionSites" | "lifeMode"
 >;
 
 export interface GameSave {
@@ -93,7 +94,10 @@ export function parseGameSave(value: unknown): GameSave {
         arrivalDockId: optional(idValue),
         lastWorkedAt: optional(monthIndex),
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
+        spouseId: optional(idValue),
+        parentIds: optional(arrayValue(idValue, 2)),
       }), numericKey),
+      lifeMode: enumValue(lifeModes),
       employmentMode: enumValue(["pooled", "individual"] as const),
       workExperienceMode: enumValue(["assigned", "attendance"] as const),
       citizenWorkplaces: dictionaryValue(nullable(idValue), numericKey),
@@ -251,6 +255,19 @@ export function parseGameSave(value: unknown): GameSave {
       || profile.learning.lastAttendedAt !== null && (profile.learning.lastAttendedAt > currentMonth || profile.learning.lastAttendedAt < profile.arrivedAt)
       || profile.learning.lastAttendedAt === null && (profile.learning.highSchool > 0 || profile.learning.college > 0))) invalidSave("game.state.citizenProfiles", "invalid learning progress or attendance date");
   }
+  if (state.lifeMode === "families" && state.employmentMode !== "individual") invalidSave("game.state.lifeMode", "families require individual employment");
+  for (const id of state.citizenIds) {
+    const profile = state.citizenProfiles[id];
+    if (profile.spouseId !== undefined) {
+      const spouse = state.citizenProfiles[profile.spouseId];
+      if (state.lifeMode !== "families" || profile.spouseId === id || !living.has(profile.spouseId) || spouse.spouseId !== id
+        || citizenAge(profile, currentMonth) < adultAge) invalidSave("game.state.citizenProfiles", "invalid or one-sided marriage");
+    }
+    if (profile.parentIds !== undefined && (state.lifeMode !== "families" || profile.parentIds.includes(id)
+      || new Set(profile.parentIds).size !== profile.parentIds.length || profile.parentIds.some((parent) => parent >= save.nextCitizenId
+        || (state.citizenProfiles[parent] && state.citizenProfiles[parent].bornAt >= profile.bornAt)))) invalidSave("game.state.citizenProfiles", "invalid parents");
+    if (state.lifeMode !== "families" && citizenAge(profile, currentMonth) < adultAge) invalidSave("game.state.citizenProfiles", "children require family life mode");
+  }
   for (const needs of Object.values(state.citizenNeeds)) {
     for (const visit of Object.values(needs.lastVisits)) {
       if (visit.month > currentMonth) invalidSave("game.state.citizenNeeds", "service visit is in the future");
@@ -293,5 +310,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "employmentMode", "workExperienceMode", "citizenWorkplaces", "educationProgress", "employmentDismissals", "recruitmentOrders", "overseasHires", "schoolingMode", "citizenSchools",
   "rebels", "rngSeed", "nextElectionAt", "election", "lastElectionResult", "electionRefusals",
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
-  "constructionMode", "constructionSites",
+  "constructionMode", "constructionSites", "lifeMode",
 ];

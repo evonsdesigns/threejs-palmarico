@@ -97,21 +97,27 @@ reload, and continue with the same identities and no duplicated effects.
 
 - [ ] Add citizen names, age, birthplace, household relationships, personal wealth,
   education, occupation, work experience and relevant personality/preferences.
+  Spouses, parents and derived households are now implemented on family islands.
   Names, birth/arrival dates, age, birthplace and stored cash are implemented;
   individual qualifications and retained profession experience are also implemented
   in individual-employment mode. Households and personality/preferences remain.
 - [ ] Implement children, adulthood, school enrollment, aging, retirement, births
   and deaths. Do not treat every population increase as another working adult.
-  Unemployed-adult school enrollment is implemented; the other life stages remain.
-- [ ] Keep spouses and dependent children together when assigning housing.
+  Family islands (version 9) now have marriages, births limited by free housing,
+  children who cannot work or vote until 18, retirement at 65 and old-age deaths
+  that widow spouses, all with estimated rates. Children's schooling, starvation-
+  and illness-driven deaths and family immigration remain.
+- [x] Keep spouses and dependent children together when assigning housing.
   Provide household links in citizen inspection.
+  Households are derived from spouse/parent links and housed together where a home
+  has room; citizen details link spouse, parents, children and household members.
 - [ ] Make immigration and emigration depend on jobs, wages, living conditions and
   policy; arrivals should enter through appropriate gateways.
 - [ ] Give professions and life stages their own appearances, reflected consistently
   in street models and inspector silhouettes. Individual appearance/ID matching
   already exists. Medical, clergy, police/prison, military, office, media and
   teaching staff now share occupational clothing colors between street models and
-  bottom silhouettes; farmers retain their straw hats. Job changes, unemployment
+  bottom silhouettes; children are smaller and retirees gray-haired in both; farmers retain their straw hats. Job changes, unemployment
   and loading preserve skin/body identity and recolor existing meshes without
   extra draw calls. Profession-specific geometry and life-stage models remain.
 

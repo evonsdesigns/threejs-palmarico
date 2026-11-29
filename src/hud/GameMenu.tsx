@@ -17,7 +17,7 @@ const GameMenu: React.FC<{
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
-  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | null>(null);
+  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | null>(null);
   useEffect(() => {
     let active = true;
     const refresh = () => listSaveHeaders().then((headers) => {
@@ -130,6 +130,21 @@ const GameMenu: React.FC<{
             else setMessage("Construction sites enabled.");
           }}>Confirm construction sites</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel construction conversion</button>
+        </div>}
+        <p>Population: {state.lifeMode === "families" ? "Families, children, aging and deaths" : "Legacy all-adult citizens"}.</p>
+        {state.employmentMode === "individual" && state.lifeMode === "adults" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("families");
+          }}>Enable families and life stages</button>}
+        {conversion === "families" && <div className="game-menu__confirmation" role="status">
+          <p>Let adults marry and have children, keep households together in housing, retire workers at 65 and allow deaths in old age? Existing citizens keep their ages, jobs and cash; nobody is paired retroactively. Rates are estimates. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableFamilies();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Families and life stages enabled.");
+          }}>Confirm families</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel families conversion</button>
         </div>}
         {newIsland && <div className="game-menu__confirmation" role="status">
           <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>

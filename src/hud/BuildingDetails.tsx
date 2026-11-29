@@ -7,6 +7,7 @@ import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
 import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
+import { citizenLifeStage } from "../logic/households";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
 
@@ -61,7 +62,7 @@ const BuildingDetails: React.FC = () => {
           if (event.shiftKey && staffMember && state.employmentMode === "individual") { setDemolitionId(null); setRecruitmentQuote(null); setDismissalId(id); }
           else game.inspectCitizen(id);
         }}>
-        <CitizenSilhouette citizenId={id} profession={work === null ? undefined : state.placed[work].type} />
+        <CitizenSilhouette citizenId={id} profession={work === null ? undefined : state.placed[work].type} stage={citizenLifeStage(state, id)} />
         <span>#{id}</span>
       </button>
     );
