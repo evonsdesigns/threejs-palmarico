@@ -10,6 +10,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
+import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
@@ -405,6 +406,11 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Parts of the estimated monthly operating balance; they sum to `balance`. */
+  balanceBreakdown: BalanceBreakdown;
+  /** The current month's treasury ledger and the last twelve closed months. */
+  ledger: LedgerMonth;
+  ledgerHistory: ClosedLedgerMonth[];
   /** Citizens pay per completed visit to entertainment and restaurants, replacing estimated receipts. */
   paidServices: boolean;
   /** Visit payments received this month, by building ID. */
@@ -697,12 +703,14 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff;
   const buildingPayroll = placed.map((building, index) => assignedStaffing ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
+  const upkeepOf = (index: number) => {
+    const building = placed[index];
+    const operation = modifiers.closedBuildingTypes.includes(building.type) ? 0 : legacyBuildings.has(building.type) || defs[index].jobs === 0 ? 1 : buildingStaffing[index];
+    return buildingUpkeep(building) * operation * (factoryTypes.includes(building.type) ? modifiers.factoryUpkeepMultiplier : 1);
+  };
   const balance = Math.round(100 + pubRevenue + restaurantRevenue + tourismIncome + bankInterest + modifiers.monthlyIncome - monthlyEdictCosts - buildingPayroll.reduce((sum, amount) => sum + amount, 0)
     + placed.reduce((sum, building, index) => {
-      const definition = defs[index];
-      const operation = modifiers.closedBuildingTypes.includes(building.type) ? 0 : legacyBuildings.has(building.type) || definition.jobs === 0 ? 1 : buildingStaffing[index];
-      const upkeep = buildingUpkeep(building) * operation
-        * (factoryTypes.includes(building.type) ? modifiers.factoryUpkeepMultiplier : 1);
+      const upkeep = upkeepOf(index);
       return sum + buildingIncome[index]
         - (building.type === "pub" ? pubVisitors[index] * pubCharge : 0)
         - (building.type === "restaurant" ? restaurantVisitors[index] * restaurantCharge : 0)
@@ -710,7 +718,17 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
         - (building.type === "bank" && staffedBanks > 0 ? bankInterest * buildingStaffing[index] / staffedBanks : 0)
         - upkeep;
     }, 0));
+  const exportTotal = buildingExportIncome.reduce((sum, amount) => sum + amount, 0);
+  const serviceTotal = buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0);
+  const breakdown = {
+    grant: 100, tourism: tourismIncome, interest: bankInterest, aid: modifiers.monthlyIncome, security: -monthlyEdictCosts,
+    payroll: -buildingPayroll.reduce((sum, amount) => sum + amount, 0),
+    upkeep: -placed.reduce((sum, _, index) => sum + upkeepOf(index), 0), exports: exportTotal, services: serviceTotal, buildings: 0,
+  };
+  // Markets, ranches, local fish sales and other building income, plus rounding, so the parts sum to the balance.
+  breakdown.buildings = balance - Object.values(breakdown).reduce((sum, amount) => sum + amount, 0);
   return {
+    balanceBreakdown: breakdown,
     housing, food: staffedFood, jobs, approval, balance, pubVisitors, pubStaffedCapacity,
     restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
     buildingExportIncome, exportIncome: buildingExportIncome.reduce((sum, amount) => sum + amount, 0),
@@ -759,6 +777,10 @@ export class GameState {
   private nextTouristId = 1;
   private nextCitizenOrderId = 1;
   private nextBuildingId = 1;
+  /** Treasury changes noted by the current action, folded into the ledger by `update`. */
+  private pendingLedger: LedgerEntries = {};
+  /** True while (re)initializing, when treasury changes are an opening balance, not transactions. */
+  private openingBooks = false;
   /** Fraction of the current month whose construction labor has already been applied. */
   private constructionApplied = 0;
   private baseModifiers: IslandModifiers = { ...defaultIslandModifiers, superpowerAdjustments: { ...defaultIslandModifiers.superpowerAdjustments }, factionAdjustments: {}, factionShareMultipliers: {} };
@@ -779,6 +801,7 @@ export class GameState {
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
     constructionMode: "instant", constructionSites: [], lifeMode: "adults", housingMode: "capacity", lastRent: 0,
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
+    ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
@@ -844,6 +867,11 @@ export class GameState {
       buildingWorkerSkill({ ...this.state, placed }));
   }
 
+  /** Records a treasury change for the ledger; call before the `update` that applies it. */
+  private note(category: LedgerCategory, amount: number) {
+    if (amount) this.pendingLedger = addEntries(this.pendingLedger, { [category]: amount });
+  }
+
   private update(patch: Partial<GameSnapshot>) {
     if (patch.population !== undefined && patch.population !== this.state.population && patch.citizenIds === undefined) {
       const citizenIds = [...this.state.citizenIds];
@@ -884,6 +912,7 @@ export class GameState {
     if (departedOrders.length) {
       next.citizenOrders = next.citizenOrders.filter((order) => living.has(order.citizenId));
       next.money += departedOrders.reduce((sum, order) => sum + order.cost, 0);
+      this.note("edicts", departedOrders.reduce((sum, order) => sum + order.cost, 0));
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers, currentMonthIndex(next), next.population - next.prisoners.length));
       next.notice = `${departedOrders.length} security order(s) cancelled because their targets left the island. Reserved funds refunded.`;
     }
@@ -950,7 +979,28 @@ export class GameState {
           : Array.from({ length: count }, (_, slot) => previous[slot] ?? this.nextTouristId++);
       });
     }
+    // Fold this action's noted treasury changes into the month's books; anything
+    // unexplained is kept visible as "other" rather than silently absorbed.
+    const pending = this.pendingLedger;
+    this.pendingLedger = {};
+    if (this.openingBooks) next.ledger = { month: currentMonthIndex(next), opening: next.money, entries: {} };
+    else if (next.money !== this.state.money || Object.keys(pending).length) {
+      const explained = Object.values(pending).reduce((sum, amount) => sum + (amount ?? 0), 0);
+      const unexplained = next.money - this.state.money - explained;
+      next.ledger = { ...next.ledger, entries: addEntries(next.ledger.entries, Math.abs(unexplained) > 1e-6 ? addEntries(pending, { other: unexplained }) : pending) };
+    }
     this.state = next;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  /** Closes the month's books and opens the next month at the current treasury. */
+  private closeLedgerMonth() {
+    const closed: ClosedLedgerMonth = { ...this.state.ledger, closing: this.state.money };
+    this.state = {
+      ...this.state,
+      ledger: { month: currentMonthIndex(this.state), opening: this.state.money, entries: {} },
+      ledgerHistory: [...this.state.ledgerHistory, closed].slice(-ledgerHistoryMonths),
+    };
     this.listeners.forEach((listener) => listener());
   }
 
@@ -973,6 +1023,7 @@ export class GameState {
       citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };
     }
     const money = options.money ?? this.state.money;
+    this.openingBooks = true;
     this.update({
       placed: worldPlaced, money,
       lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
@@ -983,6 +1034,7 @@ export class GameState {
       ...this.simulate(worldPlaced, this.state.population, money),
       notice: "Your palace and farm are ready. Residents will build shacks if they need shelter.",
     });
+    this.openingBooks = false;
   }
 
   /** Developer start: one of every building, so models can be inspected side by side. */
@@ -1001,12 +1053,14 @@ export class GameState {
         z: (Math.floor(item.z / GRID_TILE_SIZE) + 0.5) * GRID_TILE_SIZE,
       } : {}),
     }));
+    this.openingBooks = true;
     this.update({
       placed: worldPlaced,
       money: options.money ?? this.state.money,
       ...this.simulate(worldPlaced, this.state.population, options.money ?? this.state.money),
       notice: "Developer showcase: one of every building. Add ?normal-start to the URL for a regular island.",
     });
+    this.openingBooks = false;
   }
 
   enableIndividualEmployment(): string | null {
@@ -1145,6 +1199,7 @@ export class GameState {
     if (this.state.money < cost) return `The upgrade costs $${cost.toLocaleString()}.`;
     const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, amenities: true as const } : item);
     const money = this.state.money - cost;
+    this.note("construction", -cost);
     this.update({
       placed, money, ...this.simulate(placed, this.state.population, money),
       notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
@@ -1201,6 +1256,7 @@ export class GameState {
       }
     }
     const money = this.state.money + collected;
+    this.note("rent", collected);
     this.update({ citizenProfiles: profiles, money, lastRent: collected, ...this.simulate(this.state.placed, this.state.population, money) });
   }
 
@@ -1353,6 +1409,7 @@ export class GameState {
     if (quotedCost !== cost) return "The recruitment fee changed. Review the new quote before confirming.";
     const requestedAt = currentMonthIndex(this.state);
     const money = this.state.money - cost;
+    this.note("recruitment", -cost);
     this.update({
       money, overseasHires: this.state.overseasHires + 1,
       recruitmentOrders: [...this.state.recruitmentOrders, {
@@ -1475,6 +1532,8 @@ export class GameState {
       if (nextIndex !== null) citizenServiceUsage[nextIndex] = count;
     }
     const money = this.state.money + refund + constructionRefund;
+    this.note("edicts", refund);
+    this.note("construction", constructionRefund);
     this.update({
       placed, prisoners, citizenOrders, citizenNeeds, citizenServiceUsage, money, constructionSites, inventories, inbound,
       inspectedBuilding: remap(this.state.inspectedBuilding),
@@ -1703,6 +1762,7 @@ export class GameState {
         cost, skim: Math.floor(cost * this.state.modifiers.swissSkimRate), status: "queued",
       };
       const money = this.state.money - cost;
+      this.note("edicts", -cost);
       this.update({
         money, citizenOrders: [...this.state.citizenOrders, order], targetingEdict: null, inspectedCitizen: citizenId,
         lastCitizenEdict: { id: edictId, citizenId },
@@ -1720,6 +1780,7 @@ export class GameState {
     const issuedOnce = edict.once ? { ...this.state.issuedOnce, [edictId]: true as const } : this.state.issuedOnce;
     const edictCooldowns = edict.cooldownMonths ? { ...this.state.edictCooldowns, [edict.cooldownKey ?? edictId]: monthIndex + edict.cooldownMonths } : this.state.edictCooldowns;
     let money = this.state.money - cost;
+    this.note("edicts", -cost);
     let slushFund = this.state.slushFund;
     let rebels = this.state.rebels;
     let prisoners = this.state.prisoners;
@@ -1753,7 +1814,7 @@ export class GameState {
       case "trade-ussr": {
         rngSeed = (1664525 * rngSeed + 1013904223) >>> 0;
         switch (rngSeed % 4) {
-          case 0: money += 5000; break;
+          case 0: money += 5000; this.note("aid", 5000); break;
           case 1:
             if (this.state.employmentMode === "individual") {
               const arrivals = [this.nextCitizenId++, this.nextCitizenId++];
@@ -1766,7 +1827,7 @@ export class GameState {
               rewardNotice = " Education assistance received for the legacy workforce.";
             }
             break;
-          case 2: money += 2500; break;
+          case 2: money += 2500; this.note("aid", 2500); break;
           default: superpowers[edict.event === "trade-us" ? "us" : "ussr"] = Math.min(100, superpowers[edict.event === "trade-us" ? "us" : "ussr"] + 5);
         }
         break;
@@ -1822,6 +1883,7 @@ export class GameState {
     const order = this.state.citizenOrders.find((entry) => entry.id === id);
     if (!order) return "This security order no longer exists.";
     const money = this.state.money + order.cost;
+    this.note("edicts", order.cost);
     this.update({
       money, citizenOrders: this.state.citizenOrders.filter((entry) => entry.id !== id),
       ...this.simulate(this.state.placed, this.state.population, money),
@@ -1927,6 +1989,7 @@ export class GameState {
     const tileCost = buildingCost("road", this.state);
     const cost = fresh.length * tileCost;
     if (this.state.money < cost) return "Not enough treasury funds for this road stroke.";
+    this.note("construction", -cost);
     const roads: WorldBuilding[] = fresh.map((tile) => ({
       id: this.nextBuildingId++, type: "road", x: (tile.x + 0.5) * GRID_TILE_SIZE, z: (tile.z + 0.5) * GRID_TILE_SIZE, rotation: 0,
     }));
@@ -1990,6 +2053,7 @@ export class GameState {
     if (type === "teamsters-office") building.workMode = this.state.teamsterWorkMode;
     if (type === "immigration-office") building.immigrationOption = this.state.immigrationOption;
     const placed = [...this.state.placed, building];
+    this.note("construction", -cost);
     const constructionSites = site ? [...this.state.constructionSites, {
       buildingId: building.id, cost, ...constructionPoints(type, building.rotation, trees),
       progress: 0, priority: false, placedAt: currentMonthIndex(this.state),
@@ -2014,6 +2078,7 @@ export class GameState {
     const needs = this.state.citizenNeeds[citizenId];
     const provider = this.state.placed[buildingIndex];
     const price = servicePrice(this.state, provider);
+    if (price > 0) this.note("services", price);
     const payment = price > 0 ? {
       money: this.state.money + price,
       citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...this.state.citizenProfiles[citizenId], wealth: this.state.citizenProfiles[citizenId].wealth - price } },
@@ -2149,6 +2214,12 @@ export class GameState {
       immigration.recruitmentOrders = this.state.recruitmentOrders.filter((order) => order.arrivesAt > nextMonthIndex);
       if (!notice) notice = `${dueRecruits.length} recruited worker(s) arrived through the Dock. They apply for available qualified jobs; the original workplace is not guaranteed.`;
     } else if (dueRecruits.length && !notice) notice = `${dueRecruits.length} recruited worker(s) are waiting for an open Dock.`;
+    const breakdown = current.balanceBreakdown;
+    for (const category of ["grant", "tourism", "interest", "aid", "security", "payroll", "upkeep", "buildings"] as const) this.note(category, breakdown[category]);
+    this.note("exports", inventory ? inventory.revenue : breakdown.exports);
+    this.note("imports", inventory ? -inventory.importCost : 0);
+    this.note("services", this.state.paidServices ? 0 : breakdown.services);
+    this.note("raids", -raided);
     this.update({
       money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
@@ -2184,6 +2255,7 @@ export class GameState {
     this.collectRent();
     this.advanceLifeMonth();
     this.advanceElectionMonth();
+    this.closeLedgerMonth();
   }
 }
 

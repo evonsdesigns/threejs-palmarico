@@ -50,7 +50,7 @@ function world(game, residents) {
   terrain.types.fill(2);
   game.getSnapshot().placed.forEach((site) => terrain.grade(buildingFootprint(site), 3));
   return parseWorldSave({
-    version: 12, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(), trees: [],
+    version: 13, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(), trees: [],
     residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 70, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 1 },
   });

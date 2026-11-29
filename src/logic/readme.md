@@ -140,6 +140,21 @@ estimated visitor receipts (`serviceIncomeEstimate`) so the monthly balance drop
 Thoughts mention neighborhood crime, pollution, police presence or beauty, and services
 the citizen cannot afford. All values are Palmarico estimates.
 
+## Treasury ledger
+
+`ledger.ts` defines the categories. `GameState.note(category, amount)` records each
+treasury change just before the `update` that applies it; `update` folds the notes into
+`ledger.entries` and books any unexplained remainder as `other`, which tests require to
+stay empty. `calculate()` returns `balanceBreakdown` (grant, tourism, interest, aid,
+policy costs, wages, upkeep, export and visitor estimates, and other building income
+including rounding) whose parts sum to `balance`. At month end `advanceMonth` books those
+parts, replacing estimated exports with actual freighter and air-cargo sales plus
+imports on inventory islands, dropping estimated visitor receipts where visits are paid,
+and booking raids; rent follows. `closeLedgerMonth` then records the closing balance in
+`ledgerHistory` (twelve months) and opens the next month at the current treasury, so
+`opening + Σ entries = closing` for every month. Initialization opens the books without
+booking the starting grant.
+
 ## Inventories, hauling, imports and exports
 
 `inventory.ts` runs the monthly goods cycle when `economyMode` is `"inventory"` (new
@@ -207,13 +222,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 12 of the complete JSON island format, including
+`world-save.ts` defines version 13 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 12: profiles receive
+Version-1 files explicitly migrate to version 13: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -241,6 +256,8 @@ each site's paid cost, phase points, progress, priority and placement month, and
 family links. Version 9 persists the life mode and validates mutual, living, adult
 marriages, parent identities and that children exist only on family islands.
 Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Version 13 adds the treasury ledger and its twelve-month history; older files open
+fresh books at their saved treasury.
 Version 12 adds home maintenance and amenities, visit prices, the paid-services flag
 and visit receipts; older versions load with paid services off.
 Versions 1–10 migrate with `housingMode: "capacity"` and reject rents. Version 11

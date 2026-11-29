@@ -256,8 +256,10 @@ actual attendance and operating output agree; education is not allocated twice.
   jewelry and cigars monthly for a freight fee. Factories may import missing inputs
   (25% markup) by freighter or, for gold, air cargo. Freighters sail in, moor and leave
   at each staffed Dock; new islands start with a free Dock. Cargo planes are not drawn.
-- [ ] Track prices, exports, wages, rent, service receipts, recruitment fees and maintenance
+- [x] Track prices, exports, wages, rent, service receipts, recruitment fees and maintenance
   in a reconciled financial ledger.
+  Every treasury change is booked by category; months close with opening and closing
+  balances that reconcile, and the Almanac shows this month and last month.
 - [ ] Complete bank operating modes, including treasury/Swiss-account transfers
   and tourist offshore accounts, without duplicating existing permit skimming.
 - [ ] Rebalance the starting grant, prices, expenses and simulation calendar for

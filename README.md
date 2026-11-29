@@ -103,6 +103,12 @@ what is wrong: hunger and other unmet needs (and missing services), rent they
 cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
 **Enable rent and housing choice** is chosen in the Game menu.
 
+The Almanac's **Treasury** table is a reconciled ledger: opening balance, income and
+spending by category (exports, imports, rent, service visits, tourism, interest, the
+monthly grant, aid, construction and upgrades, upkeep, wages, edicts, policy costs,
+recruitment and raids) and closing balance, for this month so far and last month.
+Twelve months are kept. Anything the ledger cannot explain shows as "Unexplained".
+
 Normal islands also use an **inventory economy with imports and exports**. Farms,
 mines, logging camps and wharves harvest into their own stockpile (8 loads); food
 crops feed islanders first and only the surplus is stocked. Full storage pauses
@@ -253,7 +259,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 12 without replaying historical
+save/load. Version-1/2 saves migrate to version 13 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

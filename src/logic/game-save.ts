@@ -12,6 +12,7 @@ import { constructionModes, constructionTotal, instantConstruction } from "./con
 import { adultAge, lifeModes } from "./households";
 import { housingModes, isHome, maintenanceModes } from "./housing";
 import { chargesForVisits, maxServicePrice } from "./services";
+import { ledgerCategories, ledgerHistoryMonths } from "./ledger";
 import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
@@ -23,7 +24,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
-  "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue"
+  "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory"
 >;
 
 export interface GameSave {
@@ -114,6 +115,11 @@ export function parseGameSave(value: unknown): GameSave {
       paidServices: booleanValue,
       serviceReceipts: dictionaryValue(numberValue(0, Number.MAX_SAFE_INTEGER), numericKey),
       lastServiceRevenue: numberValue(0, Number.MAX_SAFE_INTEGER),
+      ledger: objectValue({ month: monthIndex, opening: number, entries: dictionaryValue(number, (key) => ledgerCategories.some((category) => category === key)) }),
+      ledgerHistory: arrayValue(objectValue({
+        month: monthIndex, opening: number, closing: number,
+        entries: dictionaryValue(number, (key) => ledgerCategories.some((category) => category === key)),
+      }), ledgerHistoryMonths),
       inventories: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
       inbound: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
       lastTrade: nullable(objectValue({
@@ -358,5 +364,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
-  "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue",
+  "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
 ];

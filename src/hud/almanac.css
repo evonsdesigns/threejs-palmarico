@@ -6,3 +6,11 @@
 .almanac__rating strong { text-align: right; }
 .almanac__section { margin-top: 6px; }
 .almanac__section strong { color: #e4ce8c; }
+
+.almanac__ledger table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.almanac__ledger th, .almanac__ledger td { padding: 1px 4px; text-align: right; font-weight: normal; }
+.almanac__ledger th[scope="row"], .almanac__ledger thead th:first-child { text-align: left; }
+.almanac__ledger thead th { font-weight: bold; }
+.almanac__ledger tbody tr:first-child th, .almanac__ledger tbody tr:nth-last-child(-n+2) th { font-weight: bold; }
+.almanac__ledger-warning { color: #f1bd86; }
+.almanac__note { font-size: 10px; opacity: .8; }

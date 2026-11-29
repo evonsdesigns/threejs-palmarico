@@ -4,6 +4,35 @@ import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
 import { electionDate, electionVote } from "../logic/elections";
+import { ledgerCategories, ledgerLabels, ledgerTotal, type LedgerEntries } from "../logic/ledger";
+
+const money = (amount: number) => `${amount < 0 ? "−" : ""}$${Math.abs(Math.round(amount)).toLocaleString()}`;
+
+/** Income and spending by category for this month so far and last month. */
+const Treasury: React.FC<{ current: LedgerEntries; last: { entries: LedgerEntries; opening: number; closing: number } | undefined; opening: number; balance: number }> = ({ current, last, opening, balance }) => {
+  const rows = ledgerCategories.filter((category) => current[category] || last?.entries[category]);
+  return (
+    <div className="almanac__section almanac__ledger" aria-label="Treasury ledger">
+      <strong>Treasury</strong>
+      <table>
+        <thead><tr><th scope="col">Category</th><th scope="col">This month</th><th scope="col">Last month</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Opening balance</th><td>{money(opening)}</td><td>{last ? money(last.opening) : "—"}</td></tr>
+          {rows.map((category) => (
+            <tr key={category} className={category === "other" ? "almanac__ledger-warning" : undefined}>
+              <th scope="row">{ledgerLabels[category]}</th>
+              <td>{current[category] ? money(current[category]!) : "—"}</td>
+              <td>{last?.entries[category] ? money(last.entries[category]!) : "—"}</td>
+            </tr>
+          ))}
+          <tr><th scope="row">Net</th><td>{money(ledgerTotal(current))}</td><td>{last ? money(ledgerTotal(last.entries)) : "—"}</td></tr>
+          <tr><th scope="row">Closing balance</th><td>{money(balance)} so far</td><td>{last ? money(last.closing) : "—"}</td></tr>
+        </tbody>
+      </table>
+      <div className="almanac__note">Monthly income and costs are booked at month end; purchases, refunds, rent and visits when they happen.</div>
+    </div>
+  );
+};
 
 const labels: Record<string, string> = {
   health: "Health", religion: "Religion", entertainment: "Entertainment", education: "Education",
@@ -27,6 +56,7 @@ const Almanac: React.FC = () => {
           </div>
         ))}
       </div>
+      <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
       <div className="almanac__section"><strong>Factions</strong>
         {factionIds.map((id) => {
           const faction = state.factions[id];
