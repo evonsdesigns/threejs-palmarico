@@ -363,6 +363,8 @@ export interface GameSnapshot {
   prisoners: Prisoner[];
   citizenOrders: CitizenOrder[];
   placementRotation: Rotation;
+  /** Remembered placement rotation for each building type in the build menu. */
+  placementRotations: Partial<Record<BuildingType, Rotation>>;
   /** "sites" raises new buildings with laborer crews; "instant" keeps the legacy behavior. */
   constructionMode: ConstructionMode;
   constructionSites: ConstructionSite[];
@@ -703,8 +705,8 @@ export class GameState {
   private baseModifiers: IslandModifiers = { ...defaultIslandModifiers, superpowerAdjustments: { ...defaultIslandModifiers.superpowerAdjustments }, factionAdjustments: {}, factionShareMultipliers: {} };
   private state: GameSnapshot = {
     touristGuests: [],
-    money: 100000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
-    selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placed: [],
+    money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
+    selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placed: [],
     targetingEdict: null, inspectedCitizen: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
@@ -891,7 +893,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; money?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     if (placed.length !== starterBuildings.length || placed.some((item, index) => item.type !== starterBuildings[index])) {
       throw new Error("Invalid starting settlement.");
@@ -904,14 +906,15 @@ export class GameState {
       citizenProfiles[a] = { ...citizenProfiles[a], spouseId: b };
       citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };
     }
+    const money = options.money ?? this.state.money;
     this.update({
-      placed: worldPlaced,
+      placed: worldPlaced, money,
       lifeMode, citizenProfiles,
       employmentMode: "individual",
       workExperienceMode: "attendance",
       schoolingMode: "attendance",
       constructionMode: options.construction ?? "sites",
-      ...this.simulate(worldPlaced, this.state.population),
+      ...this.simulate(worldPlaced, this.state.population, money),
       notice: "Your palace and farm are ready. Residents will build shacks if they need shelter.",
     });
   }
@@ -1211,7 +1214,7 @@ export class GameState {
   }
 
   select(type: BuildingType | null) {
-    this.update({ selected: type, inspectedBuilding: null, inspectedCitizen: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
+    this.update({ selected: type, placementRotation: type ? this.state.placementRotations[type] ?? 0 : this.state.placementRotation, inspectedBuilding: null, inspectedCitizen: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
   }
 
   inspectBuilding(index: number | null) {
@@ -1325,7 +1328,12 @@ export class GameState {
   }
 
   rotatePlacement(direction: 1 | -1) {
-    this.update({ placementRotation: ((this.state.placementRotation + direction + 4) % 4) as Rotation });
+    const placementRotation = ((this.state.placementRotation + direction + 4) % 4) as Rotation;
+    const type = this.state.selected;
+    this.update({
+      placementRotation,
+      ...(type ? { placementRotations: { ...this.state.placementRotations, [type]: placementRotation } } : {}),
+    });
   }
 
   selectRestaurantTableSetting(tableSetting: RestaurantTableSetting) {

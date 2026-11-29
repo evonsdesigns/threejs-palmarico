@@ -11,7 +11,7 @@ interface BuildTilesProps {
 
 const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
-  const { selected, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, placementRotation } = state;
+  const { selected, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, placementRotations } = state;
   const [images, setImages] = useState<Map<BuildingType, string>>(new Map());
   const [imageError, setImageError] = useState(false);
 
@@ -19,13 +19,13 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
     const types = buttons.map((button) => availableBuildings[button.id] ?? (button.id === "palace" ? "palace" : null))
       .filter((type): type is BuildingType => type !== null);
     try {
-      setImages(buildingThumbnails(types));
+      setImages(buildingThumbnails(types, placementRotations));
       setImageError(false);
     } catch (error) {
       console.error("Unable to render building menu images:", error);
       setImageError(true);
     }
-  }, [buttons, availableBuildings]);
+  }, [buttons, availableBuildings, placementRotations]);
 
   return (
     <div className="build-tiles" aria-label="Buildings">
@@ -100,6 +100,7 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
         const definition = buildings.find((item) => item.id === type);
         const requirement = type ? missingRequirement(type, state) : null;
         const cost = type ? buildingCost(type, state) : 0;
+        const placementRotation = type ? placementRotations[type] ?? 0 : 0;
         const description = definition
           ? `${button.name}: ${definition.description} ${requirement ? `${requirement}. ` : ""}Cost: $${cost}; upkeep: $${definition.upkeep}/month.`
           : `${button.name}: Not available yet.`;

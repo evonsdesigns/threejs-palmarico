@@ -24,6 +24,8 @@ import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 
 const FARM_FIELD_REACH = 2;
+/** Treasury for islands started by the dev server (showcase and ?normal-start). */
+const devStartingMoney = 100000;
 const FARM_FIELD_TILES = 24;
 
 class GameScene {
@@ -563,7 +565,8 @@ class GameScene {
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, site);
     }
-    game.initializeIsland(placed);
+    // Development builds start with a large treasury for testing; production uses the normal $3,000.
+    game.initializeIsland(placed, import.meta.env.DEV ? { money: devStartingMoney } : {});
   }
 
   // Lays out one of every building in packed rows; coastal buildings go on the eastern shore, facing the sea.
@@ -615,7 +618,7 @@ class GameScene {
       add(type, this.findSite(definition, placed, Math.round(shoreX / GRID_TILE_SIZE), Math.round(shoreZ), 16, 1), 1);
       shoreZ += 8;
     }
-    game.initializeShowcase(placed, { money: 100000 });
+    game.initializeShowcase(placed, { money: devStartingMoney });
   }
 
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {

@@ -1,12 +1,17 @@
 import * as THREE from "three";
 import { BuildingType } from "../../logic/game";
+import type { Rotation } from "../../logic/grid";
 import { createBuilding } from "../../scene/buildings";
 
-const cache = new Map<BuildingType, string>();
+const cache = new Map<string, string>();
+const key = (type: BuildingType, rotation: Rotation) => `${type}:${rotation}`;
 
-export function buildingThumbnails(types: readonly BuildingType[]): Map<BuildingType, string> {
-  const missing = Array.from(new Set(types)).filter((type) => !cache.has(type));
-  if (!missing.length) return new Map(types.map((type) => [type, cache.get(type)!]));
+/** Menu images, each drawn at the building's remembered placement rotation. */
+export function buildingThumbnails(types: readonly BuildingType[], rotations: Partial<Record<BuildingType, Rotation>> = {}): Map<BuildingType, string> {
+  const rotationOf = (type: BuildingType) => rotations[type] ?? 0;
+  const result = () => new Map(types.map((type) => [type, cache.get(key(type, rotationOf(type)))!]));
+  const missing = Array.from(new Set(types)).filter((type) => !cache.has(key(type, rotationOf(type))));
+  if (!missing.length) return result();
 
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(180, 120);
@@ -20,6 +25,7 @@ export function buildingThumbnails(types: readonly BuildingType[]): Map<Building
   try {
     for (const type of missing) {
       const model = createBuilding(type);
+      model.rotation.y = rotationOf(type) * Math.PI / 2;
       scene.add(model);
       try {
         model.updateMatrixWorld(true);
@@ -31,7 +37,7 @@ export function buildingThumbnails(types: readonly BuildingType[]): Map<Building
         camera.position.copy(center).add(new THREE.Vector3(40, 50, 40));
         camera.lookAt(center);
         renderer.render(scene, camera);
-        cache.set(type, renderer.domElement.toDataURL("image/png"));
+        cache.set(key(type, rotationOf(type)), renderer.domElement.toDataURL("image/png"));
       } finally {
         scene.remove(model);
         model.traverse((child) => {
@@ -46,5 +52,5 @@ export function buildingThumbnails(types: readonly BuildingType[]): Map<Building
   } finally {
     renderer.dispose();
   }
-  return new Map(types.map((type) => [type, cache.get(type)!]));
+  return result();
 }
