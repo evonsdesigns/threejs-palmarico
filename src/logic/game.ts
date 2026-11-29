@@ -13,6 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
@@ -460,6 +461,11 @@ export interface GameSnapshot {
   /** Running foreign aid programs and buildings a trade delegation has granted for free. */
   aidPrograms: AidProgram[];
   buildingGrants: BuildingType[];
+  /** Meals stored at farms, ranches, wharves and markets, by building ID. */
+  foodStocks: FoodStocks;
+  /** Meals eaten so far this month, and last month's food report. */
+  mealsEaten: number;
+  foodReport: FoodReport;
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
@@ -881,6 +887,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1239,6 +1246,44 @@ export class GameState {
       notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
     });
     return null;
+  }
+
+  /** Pantries restock and spoil; hunger wears people down, and the long-starving may die. */
+  private advanceFood() {
+    if (this.state.housingMode !== "market" || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const restocked = restockPantries(this.state);
+    const plans = planCitizenAssignments(this.state);
+    const homes = new Map(this.state.citizenIds.flatMap((id, index) => {
+      const home = plans[index].home;
+      return home === null ? [] : [[id, this.state.placed[home]] as const];
+    }));
+    const hunger = advanceHunger(this.state, month, restocked.stocks, homes);
+    const stocks = hunger.stocks;
+    const produced = restocked.produced;
+    const dead = new Set(hunger.starved);
+    const citizenIds = dead.size ? this.state.citizenIds.filter((id) => !dead.has(id)) : this.state.citizenIds;
+    const citizenProfiles = { ...hunger.citizenProfiles };
+    for (const id of citizenIds) {
+      const spouse = citizenProfiles[id].spouseId;
+      if (spouse !== undefined && dead.has(spouse)) {
+        const { spouseId: _, ...widowed } = citizenProfiles[id];
+        citizenProfiles[id] = widowed;
+      }
+    }
+    const names = hunger.starved.map((id) => this.state.citizenProfiles[id].name);
+    const report: FoodReport = {
+      produced, eaten: this.state.mealsEaten + hunger.shopped, hungry: hunger.hungry - hunger.starved.length, starved: hunger.starved.length,
+      stored: Math.round(Object.values(stocks).reduce((sum, meals) => sum + meals, 0)),
+    };
+    this.update({
+      foodStocks: stocks, mealsEaten: 0, foodReport: report, citizenProfiles, citizenNeeds: hunger.citizenNeeds,
+      ...(dead.size ? {
+        citizenIds, population: citizenIds.length, ...this.simulate(this.state.placed, citizenIds.length),
+        notice: `${names.join(", ")} died of hunger. Build farms, ranches or wharves and markets to feed the island.`,
+        policyLog: recordPolicy(this.state.policyLog, month, `${names.length} died of hunger`),
+      } : {}),
+    });
   }
 
   /** Robberies in high-crime neighborhoods; nearby police solve some and recover the money. */
@@ -2397,6 +2442,8 @@ export class GameState {
     const provider = this.state.placed[buildingIndex];
     const price = servicePrice(this.state, provider);
     if (price > 0) this.note("services", price);
+    const eats = need === "food" && this.state.housingMode === "market" && isPantry(provider);
+    const meals = eats ? { foodStocks: { ...this.state.foodStocks, [provider.id]: (this.state.foodStocks[provider.id] ?? 0) - 1 }, mealsEaten: this.state.mealsEaten + 1 } : {};
     const payment = price > 0 ? {
       money: this.state.money + price,
       citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...this.state.citizenProfiles[citizenId], wealth: this.state.citizenProfiles[citizenId].wealth - price } },
@@ -2404,6 +2451,7 @@ export class GameState {
     } : {};
     this.update({
       ...payment,
+      ...meals,
       citizenNeeds: {
         ...this.state.citizenNeeds,
         [citizenId]: {
@@ -2597,7 +2645,7 @@ export class GameState {
       prisoners,
       citizenNeeds: Object.fromEntries(this.state.citizenIds.map((id) => [id,
         this.state.prisoners.some((entry) => entry.citizenId === id) ? this.state.citizenNeeds[id]
-          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier)])),
+          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier * (this.state.housingMode === "market" ? 2.5 : 1))])),
       citizenServiceUsage: {},
       serviceReceipts: {}, lastServiceRevenue: Object.values(this.state.serviceReceipts).reduce((sum, amount) => sum + amount, 0),
       ...(careers ?? {}),
@@ -2613,6 +2661,7 @@ export class GameState {
       });
     }
     this.collectRent();
+    this.advanceFood();
     this.paySocialSecurity();
     this.advanceStreetCrime();
     // The most disaffected may take up arms before others give up and emigrate.

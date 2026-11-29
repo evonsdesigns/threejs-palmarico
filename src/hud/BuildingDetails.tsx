@@ -14,6 +14,7 @@ import { herdCapacity, siteYield, treesPerLoad } from "../logic/resources";
 import { attractionFee, attractionTypes, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
+import { isPantry, pantryLimit } from "../logic/food";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
 
@@ -154,6 +155,8 @@ const BuildingDetails: React.FC = () => {
               <div><dt>Service capacity</dt><dd>{Math.floor(effect.capacity * operation)}</dd></div>
             )}
             {!services.length && effect.quality !== undefined && <div title={state.employmentMode === "individual" ? "Includes an estimated quality bonus from assigned workers' experience in this profession." : undefined}><dt>Service quality</dt><dd>{buildingServiceQuality(state, index)}</dd></div>}
+            {state.housingMode === "market" && isPantry(building) && !building.underConstruction && <div title="Meals stored here. Producers keep up to 40 and markets up to 80; a fifth spoils each month, and every meal eaten takes one.">
+              <dt>Food stored</dt><dd>{Math.floor(state.foodStocks[building.id] ?? 0)} / {pantryLimit(building)} meals</dd></div>}
             {effect.beds !== undefined && <div><dt>Tourist guests / beds</dt><dd>{state.buildingTourists[index] ?? 0} / {Math.floor(effect.beds * operation)}</dd></div>}
           </dl>
           {!building.underConstruction && buildingHasProduction(building) && state.employmentMode === "individual"

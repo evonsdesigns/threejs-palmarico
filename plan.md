@@ -298,7 +298,7 @@ stock is conserved and revenue is credited exactly once.
   pollution and security pressure on liberty also change respect and home choice.
 - [ ] Weight happiness using each citizen's priorities; distinguish happiness,
   political respect and temporary policy effects.
-- [ ] Implement local food stocks and household food access; connect prolonged
+- [x] Implement local food stocks and household food access; connect prolonged
   deprivation and poor health to life-cycle consequences.
 - [x] Add paid service eligibility, actual visitor charges and capacity/queue
   reservations. Replace estimated pub/restaurant receipts with actual attendance

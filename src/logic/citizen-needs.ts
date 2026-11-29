@@ -2,6 +2,7 @@ import { buildingEffects } from "./building-effects";
 import { farmCropProduction, restaurantQuality, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { currentMonthIndex } from "./edicts";
 import { servicePrice } from "./services";
+import { isPantry } from "./food";
 
 export const citizenNeedIds = ["food", "health", "religion", "entertainment"] as const;
 export type CitizenNeed = typeof citizenNeedIds[number];
@@ -108,6 +109,7 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (!building || !citizenServiceNeeds(building).includes(need)) return "This building cannot meet that need.";
   if (!(state.buildingOperation[buildingIndex] > 0)) return "Service unavailable: the building is closed, unstaffed or without required electricity.";
   if (need === "food" && state.food <= 0) return "No food is being produced for this service.";
+  if (need === "food" && state.housingMode === "market" && isPantry(building) && (state.foodStocks[building.id] ?? 0) < 1) return "No food left here.";
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
   const price = servicePrice(state, building);

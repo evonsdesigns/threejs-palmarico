@@ -20,6 +20,8 @@ export interface CitizenProfile {
   parentIds?: number[];
   /** Robberies this citizen was caught committing. */
   crimes?: number;
+  /** Consecutive months with very low food satisfaction. */
+  hunger?: number;
 }
 
 const maleNames = ["Mateo", "Rafael", "Javier", "Tomas", "Luis", "Diego", "Andres", "Carlos"];

@@ -118,6 +118,12 @@ const Almanac: React.FC = () => {
         {state.electionHistory.length > 0 && <div>Elections: {state.electionHistory.slice(-5).map((result) => `${electionDate(result.heldAt)} ${result.won ? "won" : "lost"} ${result.vote}%${result.rigged ? " (rigged)" : ""}`).join(" · ")}</div>}
         {state.policyLog.length > 0 && <div>Recent decisions: {state.policyLog.slice(-5).reverse().map((entry) => `${electionDate(entry.month)} ${entry.text}`).join(" · ")}</div>}
       </div>
+      {state.housingMode === "market" && <div className="almanac__section" aria-label="Food">
+        <strong>Food</strong>
+        <div>Last month: {state.foodReport.produced.toFixed(0)} meals produced, {state.foodReport.eaten} eaten, {state.foodReport.stored} stored</div>
+        <div>{state.foodReport.hungry} citizen(s) going hungry{state.foodReport.starved ? ` · ${state.foodReport.starved} died of hunger` : ""}</div>
+        <div className="almanac__note">Farms, ranches and wharves stock meals; staffed markets buy from the nearest producers. Meals spoil, so stocks need steady production. Citizens hungry for more than two months may starve, children and elders first.</div>
+      </div>}
       {personalTourism(state) && <div className="almanac__section" aria-label="Tourism">
         <strong>Tourism</strong>
         <div>{state.visitors.length} tourist(s) on the island · reputation {Math.round(state.tourismReputation)}/100</div>

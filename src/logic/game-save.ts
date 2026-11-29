@@ -26,7 +26,8 @@ export type SavedGameState = Pick<GameSnapshot,
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
-  "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory"
+  "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
+  "foodStocks" | "mealsEaten" | "foodReport"
 >;
 
 export interface GameSave {
@@ -113,6 +114,7 @@ export function parseGameSave(value: unknown): GameSave {
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
         spouseId: optional(idValue),
         crimes: optional(count),
+        hunger: optional(count),
         parentIds: optional(arrayValue(idValue, 2)),
       });
   const parser: Parser<GameSave> = objectValue({
@@ -149,6 +151,9 @@ export function parseGameSave(value: unknown): GameSave {
         spent: numberValue(0, 1e9), satisfaction: score, visits: optional(arrayValue(idValue, 10)),
       }), 10000),
       tourismCredit: numberValue(0, 1000),
+      foodStocks: dictionaryValue(numberValue(-1, 1000), numericKey),
+      mealsEaten: count,
+      foodReport: objectValue({ produced: numberValue(0, 1e9), eaten: count, stored: numberValue(0, 1e9), hungry: count, starved: count }),
       islandHistory: arrayValue(objectValue({
         month: monthIndex, population: count, approval: score, treasury: number, net: number,
         harvested: numberValue(0, 1e9), tourists: count, educated: score, support: score,
@@ -413,4 +418,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
+  "foodStocks", "mealsEaten", "foodReport",
 ];

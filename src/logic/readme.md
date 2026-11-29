@@ -174,6 +174,20 @@ of citizens and election support. `HistoryChart` draws one statistic as a single
 with a hover crosshair and readout, min/max and date labels, a midline, a zero line for
 net income and a table view.
 
+## Food stocks and hunger
+
+`food.ts` runs on market-housing islands after rent each month. `restockPantries`
+spoils stored meals (×0.8), adds each farm, ranch or wharf's meals at its productivity
+(cap 40) and lets staffed markets buy from the nearest producers (cap 80). Completed food
+visits at a pantry eat one meal (`mealsEaten`), and `citizenServiceBlock` refuses a
+visit to an empty pantry. Food satisfaction decays 2.5× faster on these islands.
+`advanceHunger` lets anyone below 25 food without a visit last month take a meal from
+the nearest stocked pantry, then counts consecutive months below 15 (`profile.hunger`),
+removes 8 health per hungry month and, after two grace months, kills with a monthly risk
+of 15% per extra month (+10% for children and elders, cap 60%). The starved leave the
+island, spouses are widowed, and `foodReport` records produced, eaten, stored, hungry and
+starved. Saves are version 22 (`foodStocks`, `mealsEaten`, `foodReport`).
+
 ## Info overlays
 
 `overlays.ts` scores any spot 0–1 (good = 1): crime `1 − crime/15`, pollution
@@ -401,13 +415,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 21 of the complete JSON island format, including
+`world-save.ts` defines version 22 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 21: profiles receive
+Version-1 files explicitly migrate to version 22: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

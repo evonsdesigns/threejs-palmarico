@@ -157,6 +157,16 @@ budgets; Spring Break brings 30% more budget travelers on one-month stays; Mardi
 lets guests fit in a third attraction; Headliner, the Pan-Caribbean Games and the World
 Geographic package raise the tourism rating and so arrivals.
 
+**Food and hunger.** Farms, ranches and wharves stock meals in their own pantries (up
+to 40) and staffed markets buy from the nearest producers (up to 80). A fifth of stored
+meals spoils each month and every meal eaten takes one, so an island needs steady food
+production. Citizens eat at markets and producers; very hungry households also take a
+meal home from the nearest stocked pantry. An empty pantry turns food visitors away.
+Citizens whose food satisfaction stays below 15 go hungry, lose health each month and
+say so in their thoughts; after two hungry months they may starve, children and elders
+first. Pantry panels show stored meals, citizen panels show hunger, and the Almanac
+reports meals produced, eaten and stored, the hungry and the dead.
+
 **Foreign aid and alliances.** U.S. or Soviet Development Aid now also pays $250 a
 month for a year (paused in any month relations with the donor drop below 35) and sends
 experts who settle: two American-trained engineers or four Soviet laborers. A trade
@@ -369,7 +379,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 21 without replaying historical
+save/load. Version-1/2 saves migrate to version 22 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

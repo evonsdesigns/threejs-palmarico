@@ -62,6 +62,9 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
     }
   }
 
+  const hunger = state.citizenProfiles[citizenId].hunger ?? 0;
+  if (hunger > 0) thoughts.unshift({ text: hunger > 2 ? "I'm starving. My family may not survive." : "There's nothing to eat. We're going hungry.", tone: "bad" });
+
   if (status.robbery) {
     thoughts.push(status.robbery.solved
       ? { text: "The police caught the thief who tried to rob me.", tone: "good" }
