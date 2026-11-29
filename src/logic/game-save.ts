@@ -24,7 +24,8 @@ export type SavedGameState = Pick<GameSnapshot,
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
-  "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory"
+  "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
+  "immigrationCredit" | "lastMigration"
 >;
 
 export interface GameSave {
@@ -123,6 +124,11 @@ export function parseGameSave(value: unknown): GameSave {
       serviceReceipts: dictionaryValue(numberValue(0, Number.MAX_SAFE_INTEGER), numericKey),
       lastServiceRevenue: numberValue(0, Number.MAX_SAFE_INTEGER),
       ledger: objectValue({ month: monthIndex, opening: number, entries: dictionaryValue(number, (key) => ledgerCategories.some((category) => category === key)) }),
+      immigrationCredit: numberValue(0, 1000),
+      lastMigration: nullable(objectValue({
+        month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
+        attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
+      })),
       ledgerHistory: arrayValue(objectValue({
         month: monthIndex, opening: number, closing: number,
         entries: dictionaryValue(number, (key) => ledgerCategories.some((category) => category === key)),
@@ -372,4 +378,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
+  "immigrationCredit", "lastMigration",
 ];

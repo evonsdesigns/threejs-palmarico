@@ -10,6 +10,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
+import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
@@ -422,6 +423,10 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Fractional immigrants carried between months on islands with migration decisions. */
+  immigrationCredit: number;
+  /** Last month's migration: attractiveness, arrivals and departures. */
+  lastMigration: { month: number; attractiveness: Attractiveness; capacity: number; arrivals: number; departures: number } | null;
   /** Parts of the estimated monthly operating balance; they sum to `balance`. */
   balanceBreakdown: BalanceBreakdown;
   /** The current month's treasury ledger and the last twelve closed months. */
@@ -818,6 +823,7 @@ export class GameState {
     constructionMode: "instant", constructionSites: [], lifeMode: "adults", housingMode: "capacity", lastRent: 0,
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
+    immigrationCredit: 0, lastMigration: null,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
@@ -1135,6 +1141,22 @@ export class GameState {
       notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
     });
     return null;
+  }
+
+  /** Unhappy households without a job or home of their own may leave (at most two a month). */
+  private advanceEmigration() {
+    if (this.state.housingMode !== "market" || this.state.gameOver || !this.state.lastMigration) return;
+    const leaving = emigratingHouseholds(this.state, currentMonthIndex(this.state)).slice(0, 2);
+    if (!leaving.length) return;
+    const gone = new Set(leaving.flat());
+    const citizenIds = this.state.citizenIds.filter((id) => !gone.has(id));
+    const names = leaving.map((group) => this.state.citizenProfiles[group[0]].name.split(" ").slice(1).join(" "));
+    this.update({
+      citizenIds, population: citizenIds.length,
+      lastMigration: { ...this.state.lastMigration, departures: gone.size },
+      ...this.simulate(this.state.placed, citizenIds.length),
+      notice: `${gone.size} unhappy resident(s) left the island (${names.map((name) => `the ${name}s`).join(", ")}), citing no work or no proper home.`,
+    });
   }
 
   /** Monthly births, marriages and deaths on family islands. */
@@ -2147,9 +2169,19 @@ export class GameState {
         staffed("college") * this.state.modifiers.educationMultiplier) : null;
     let nextPopulation = population;
     const workingAge = this.state.citizenIds.filter((id) => canWork(this.state, id)).length;
-    const canGrow = current.approval >= 60 && current.housing > population
+    // New islands: prospective immigrants weigh jobs, pay, housing, wellbeing and approval.
+    const migration = this.state.housingMode === "market" ? (() => {
+      const attractiveness = islandAttractiveness({ ...this.state, ...current });
+      const capacity = gatewayCapacity({ placed, buildingOperation: current.buildingOperation });
+      const credit = this.state.immigrationCredit + expectedArrivals(attractiveness.score, capacity, this.state.modifiers.populationGrowthMultiplier);
+      const arrivals = Math.floor(credit);
+      return { attractiveness, capacity, arrivals, credit: credit - arrivals };
+    })() : null;
+    const canGrow = !migration && current.approval >= 60 && current.housing > population
       && current.jobs > (this.state.lifeMode === "families" ? workingAge : population);
-    if (canGrow) {
+    if (migration) {
+      nextPopulation += migration.arrivals;
+    } else if (canGrow) {
       const immigrationOffices = placed.filter((building) => building.type === "immigration-office" && isBuilt(building));
       const officeClosed = immigrationOffices.some((building) => (building.immigrationOption ?? "open") === "closed");
       const hasImmigrationMechanic = placed.some((building) => isBuilt(building) && (building.type === "dock" || building.type === "airport" || building.type === "immigration-office"));
@@ -2157,7 +2189,7 @@ export class GameState {
         : 1 + (staffed("dock") > 0 ? 1 : 0) + (staffed("airport") > 0 ? 2 : 0) + (staffed("immigration-office") > 0 ? 1 : 0)) * this.state.modifiers.populationGrowthMultiplier;
       nextPopulation += Math.min(Math.round(incoming), current.housing - population,
         current.jobs - (this.state.lifeMode === "families" ? workingAge : population));
-    } else if (current.approval < 35 && population > this.state.prisoners.length) {
+    } else if (!migration && current.approval < 35 && population > this.state.prisoners.length) {
       nextPopulation--;
     }
     nextEducated.highSchool = Math.min(nextEducated.highSchool, nextPopulation);
@@ -2251,6 +2283,10 @@ export class GameState {
     this.update({
       money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
+      ...(migration ? {
+        immigrationCredit: migration.credit,
+        lastMigration: { month: currentMonthIndex(this.state), attractiveness: migration.attractiveness, capacity: migration.capacity, arrivals: migration.arrivals, departures: 0 },
+      } : {}),
       ...(inventory ? {
         inventories: inventory.inventories, inbound: inventory.inbound, nextFreighterAt: inventory.nextFreighterAt,
         lastTrade: { month: currentMonthIndex(this.state), exports: inventory.revenue, imports: inventory.importCost, airCargo: inventory.airCargoFlew, freighter: inventory.freighterArrived },
@@ -2288,6 +2324,7 @@ export class GameState {
       });
     }
     this.collectRent();
+    this.advanceEmigration();
     this.advanceLifeMonth();
     this.advanceElectionMonth();
     this.closeLedgerMonth();

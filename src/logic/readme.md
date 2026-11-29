@@ -140,6 +140,21 @@ estimated visitor receipts (`serviceIncomeEstimate`) so the monthly balance drop
 Thoughts mention neighborhood crime, pollution, police presence or beauty, and services
 the citizen cannot afford. All values are Palmarico estimates.
 
+## Immigration and emigration
+
+On market-housing islands `migration.ts` replaces the old approval threshold.
+`islandAttractiveness` scores 0–100 from open vacancies (20 points each), average wage
+against $9, free rooms in rented homes (12.5 points each), average citizen wellbeing and
+approval, weighted 30/20/15/15/20. `gatewayCapacity` is 2 for a staffed Dock (1 unstaffed,
+so labor shortages cannot block immigration), +3 for a staffed Airport, +1 for an open
+Immigration Office, 0 if the office is closed, and 1 if the island has no gateway.
+`expectedArrivals = capacity × clamp((score − 40) / 40)` × growth policy accumulates in
+`immigrationCredit`; whole immigrants arrive through the existing dock arrival path.
+After rent, `emigratingHouseholds` lets a household leave (25% monthly chance, at most two
+households) when every adult's personal respect is below 25 and someone lacks a job or a
+proper home; detained members or pending security orders keep it on the island.
+`lastMigration` records the score, capacity, arrivals and departures for the Almanac.
+
 ## Land and resources
 
 `resources.ts` turns a placement survey into stored site data. The scene samples tiles
@@ -244,13 +259,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 14 of the complete JSON island format, including
+`world-save.ts` defines version 15 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 14: profiles receive
+Version-1 files explicitly migrate to version 15: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -278,6 +293,7 @@ each site's paid cost, phase points, progress, priority and placement month, and
 family links. Version 9 persists the life mode and validates mutual, living, adult
 marriages, parent identities and that children exist only on family islands.
 Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Version 15 adds the immigration credit and last month's migration report.
 Version 14 adds farm soil and replanting dates, mine reserves, logging timber,
 fishing grounds and ranch herds to buildings.
 Version 13 adds the treasury ledger and its twelve-month history; older files open

@@ -111,8 +111,11 @@ reload, and continue with the same identities and no duplicated effects.
   Provide household links in citizen inspection.
   Households are derived from spouse/parent links and housed together where a home
   has room; citizen details link spouse, parents, children and household members.
-- [ ] Make immigration and emigration depend on jobs, wages, living conditions and
+- [x] Make immigration and emigration depend on jobs, wages, living conditions and
   policy; arrivals should enter through appropriate gateways.
+  Attractiveness from vacancies, pay, free rooms, wellbeing and approval sets arrivals
+  through Dock, Airport and Immigration Office capacity; unhappy households without work
+  or a proper home emigrate. Emigrants do not yet walk to a gateway before leaving.
 - [ ] Give professions and life stages their own appearances, reflected consistently
   in street models and inspector silhouettes. Individual appearance/ID matching
   already exists. Medical, clergy, police/prison, military, office, media and

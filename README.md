@@ -103,6 +103,15 @@ what is wrong: hunger and other unmet needs (and missing services), rent they
 cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
 **Enable rent and housing choice** is chosen in the Game menu.
 
+**Immigration and emigration** follow how the island looks to outsiders. Each month
+prospective immigrants rate its attractiveness from open jobs, average pay, homes with
+room, residents' wellbeing and approval (shown in the Almanac's Migration section).
+Below 40 nobody comes; at 80 the open gateways fill: a staffed Dock brings up to 2 a
+month (1 if unstaffed), a staffed Airport 3 more and an open Immigration Office 1 more,
+scaled by population-growth policy; closing the office stops arrivals. Households
+whose adults all have very low respect and who lack a job or a proper home may
+emigrate, up to two households a month. Weights and rates are Palmarico estimates.
+
 **Land and resources** matter. When you place a farm, mine, logging camp or wharf,
 the status bar shows a survey of the site. Farms record how well the land suits each
 crop (bananas and sugar like jungle, corn and tobacco open grass, coffee hills) and
@@ -271,7 +280,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 14 without replaying historical
+save/load. Version-1/2 saves migrate to version 15 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

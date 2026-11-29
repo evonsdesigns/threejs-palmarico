@@ -12,9 +12,9 @@ import {
   advanceLife, canWork, childrenOf, foundingCouples, householdKeys, households, isFemale, lifeRoll, lifeStage,
 } from "../src/logic/households.ts";
 
-function island(life = "families") {
+function island(life = "families", options = {}) {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life, ...options });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   return game;
 }
@@ -149,7 +149,8 @@ test("old age can end a life, widowing the spouse without breaking saves", () =>
 });
 
 test("emigration prefers independent adults over children and their parents", () => {
-  const original = island();
+  // Capacity-housing islands keep the approval-driven departure this test covers.
+  const original = island("families", { housing: "capacity" });
   const [father, mother] = foundingCouples(original.getSnapshot().citizenIds)[0];
   const game = withProfiles(original, (profiles, now, save) => {
     const id = save.nextCitizenId++;
@@ -213,7 +214,7 @@ test("version-8 world files migrate to an all-adult population with no invented 
   delete legacy.game.state.lifeMode;
   for (const key of ["economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade", "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue"]) delete legacy.game.state[key];
   const migrated = parseWorldSave(structuredClone(legacy));
-  assert.equal(migrated.version, 14);
+  assert.equal(migrated.version, 15);
   assert.equal(migrated.game.state.lifeMode, "adults");
   const smuggled = structuredClone(legacy);
   smuggled.game.state.citizenProfiles[1].spouseId = 2;

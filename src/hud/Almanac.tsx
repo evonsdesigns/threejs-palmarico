@@ -57,6 +57,13 @@ const Almanac: React.FC = () => {
         ))}
       </div>
       <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
+      {state.lastMigration && <div className="almanac__section" aria-label="Migration">
+        <strong>Migration</strong>
+        <div title="How prospective immigrants rate the island (0-100). Below 40 nobody comes; at 80 the open gateways fill.">
+          Attractiveness {state.lastMigration.attractiveness.score} · jobs {state.lastMigration.attractiveness.jobs} · wages {state.lastMigration.attractiveness.wages} · housing {state.lastMigration.attractiveness.housing} · wellbeing {state.lastMigration.attractiveness.wellbeing} · approval {state.lastMigration.attractiveness.approval}
+        </div>
+        <div>Last month: {state.lastMigration.arrivals} arrived, {state.lastMigration.departures} left · gateways can bring up to {state.lastMigration.capacity} a month{state.lastMigration.capacity === 0 ? " (staff a Dock or Airport, or open immigration)" : ""}</div>
+      </div>}
       <div className="almanac__section"><strong>Factions</strong>
         {factionIds.map((id) => {
           const faction = state.factions[id];
