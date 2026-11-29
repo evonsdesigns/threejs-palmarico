@@ -442,6 +442,12 @@ const BuildingDetails: React.FC = () => {
           {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.</p>}
+          {building.type === "police-station" && !building.underConstruction && (() => {
+            const nearby = state.crimeLog.filter((incident) => incident.month >= currentMonthIndex(state) - 12);
+            return <p title="Solving chance falls off over about fifteen tiles and scales with staffing.">
+              Patrols solve up to {Math.round(0.6 * operation * 100)}% of robberies next door, fading to none about 15 tiles away. Island robberies in the last year: {nearby.length}, {nearby.filter((incident) => incident.solved).length} solved.
+            </p>;
+          })()}
           {building.type === "immigration-office" && (
             <label>
               Immigration policy

@@ -18,6 +18,8 @@ export interface CitizenProfile {
   spouseId?: number;
   /** Historic parent identities, which may refer to citizens who have died or left. */
   parentIds?: number[];
+  /** Robberies this citizen was caught committing. */
+  crimes?: number;
 }
 
 const maleNames = ["Mateo", "Rafael", "Javier", "Tomas", "Luis", "Diego", "Andres", "Carlos"];

@@ -63,6 +63,7 @@ const CitizenDetails: React.FC = () => {
             <p>Household: {household.length ? <>lives with {list(household)}</> : "lives alone"}</p>
           </div>}
           <p>Personal cash: ${profile.wealth.toLocaleString()}</p>
+          {profile.crimes ? <p>Criminal record: caught {profile.crimes} time(s) for robbery.</p> : null}
           <p>Estimated respect: {status.respect}%</p>
           <div className="citizen-details__needs" aria-label="Personal needs">
             {citizenNeedIds.map((need) => {

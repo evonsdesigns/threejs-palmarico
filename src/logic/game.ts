@@ -12,6 +12,7 @@ import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEduca
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
+import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
@@ -426,6 +427,8 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Recent street crimes, newest last. */
+  crimeLog: CrimeIncident[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -837,7 +840,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
-    rebelBand: [], unrest: calmUnrest,
+    rebelBand: [], unrest: calmUnrest, crimeLog: [],
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -1175,6 +1178,18 @@ export class GameState {
       notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
     });
     return null;
+  }
+
+  /** Robberies in high-crime neighborhoods; nearby police solve some and recover the money. */
+  private advanceStreetCrime() {
+    if (this.state.housingMode !== "market" || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const crime = advanceCrime(this.state, month);
+    if (!crime.incidents.length) return;
+    this.update({
+      citizenProfiles: crime.citizenProfiles,
+      crimeLog: [...this.state.crimeLog, ...crime.incidents].slice(-crimeLogEntries),
+    });
   }
 
   /** Social Security pays retirees and the unemployed from the treasury into their own cash. */
@@ -2442,6 +2457,7 @@ export class GameState {
     }
     this.collectRent();
     this.paySocialSecurity();
+    this.advanceStreetCrime();
     // The most disaffected may take up arms before others give up and emigrate.
     this.advanceRebellion();
     this.advanceEmigration();

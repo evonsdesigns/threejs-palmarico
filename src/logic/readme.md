@@ -155,6 +155,18 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## Street crime
+
+`crime.ts` runs after rent on market-housing islands. Each housed resident with cash is
+robbed with chance `min(0.25, neighborhood crime / 150)` (at most eight incidents a month).
+The thief is the nearest unemployed, free, working-age citizen with respect below 30, or
+an outsider if none. `policeCoverage` at the victim's home is `0.6 × staffing` per police
+station and `0.15 × staffing` per guard station with linear falloff over 60 units, capped
+at 0.9; a solved case recovers the $2–$10 and adds to the thief's `crimes` record, an
+unsolved one moves the cash to the thief. Unsolved victims lose 6 respect for that month
+(`crimeAdjustment`, also in election support) and think about it. `crimeLog` keeps the last
+40 incidents; version 18 saves it. Values are estimates.
+
 ## Edicts on people
 
 On personal-politics islands, Social Security (`socialSecurityPayments`) pays $5 per
@@ -315,13 +327,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 17 of the complete JSON island format, including
+`world-save.ts` defines version 18 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 17: profiles receive
+Version-1 files explicitly migrate to version 18: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

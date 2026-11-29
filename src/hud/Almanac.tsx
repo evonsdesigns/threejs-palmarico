@@ -77,6 +77,14 @@ const Almanac: React.FC = () => {
         <strong>Security</strong>
         <div>Rebels in the jungle: {state.rebelBand.length}{state.rebelBand.length ? ` (longest-serving: ${state.rebelBand[0].profile.name})` : ""} · soldiers {Math.round(state.military)} · police {Math.round(state.police)}
           {state.rebelBand.length > state.military ? " · outnumbered: expect raids" : ""}</div>
+        {(() => {
+          const recent = state.crimeLog.filter((incident) => incident.month >= currentMonthIndex(state) - 1);
+          const solved = recent.filter((incident) => incident.solved).length;
+          const stolen = recent.filter((incident) => !incident.solved).reduce((sum, incident) => sum + incident.amount, 0);
+          return <div title="Robberies happen where neighborhood crime is high; staffed police stations nearby solve cases and recover the money.">
+            Street crime last month: {recent.length} robbery(ies), {solved} solved{stolen ? `, $${stolen} stolen` : ""}
+          </div>;
+        })()}
         <div title="Builds while more than 30% of adults have respect below 30; at 100 a two-month general strike cuts output.">
           Strike pressure {state.unrest.protest}%{state.unrest.strikeUntil !== null && state.unrest.strikeUntil > currentMonthIndex(state) ? ` · general strike for ${state.unrest.strikeUntil - currentMonthIndex(state)} more month(s)` : ""}
         </div>

@@ -25,7 +25,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest"
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog"
 >;
 
 export interface GameSave {
@@ -109,6 +109,7 @@ export function parseGameSave(value: unknown): GameSave {
         lastWorkedAt: optional(monthIndex),
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
         spouseId: optional(idValue),
+        crimes: optional(count),
         parentIds: optional(arrayValue(idValue, 2)),
       });
   const parser: Parser<GameSave> = objectValue({
@@ -137,6 +138,7 @@ export function parseGameSave(value: unknown): GameSave {
       policyLog: arrayValue(objectValue({ month: monthIndex, text: stringValue }), 30),
       rebelBand: arrayValue(objectValue({ citizenId: idValue, joinedAt: monthIndex, profile }), 10000),
       unrest: objectValue({ protest: score, coup: score, strikeUntil: nullable(monthIndex) }),
+      crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
         attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
@@ -391,5 +393,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
-  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest",
+  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
 ];

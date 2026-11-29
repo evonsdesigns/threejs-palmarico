@@ -332,7 +332,9 @@ stock is conserved and revenue is credited exactly once.
 
 ### 9. Crime, unrest and security
 
-- [ ] Add spatial crime/liberty effects and actual police patrols/incidents.
+- [x] Add spatial crime/liberty effects and actual police patrols/incidents.
+  Neighborhood crime and liberty affect residents; robberies are individual incidents
+  solved by nearby staffed police. Officers are not yet drawn walking patrol routes.
 - [x] Replace anonymous rebel counts with persistent rebel identities, recruitment,
   hideouts and on-map raids/conflicts.
   Disaffected citizens leave for a visible jungle hideout as named rebels; soldiers and

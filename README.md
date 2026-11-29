@@ -126,6 +126,13 @@ the Inquisition strengthens religious and weakens intellectual beliefs; Prohibit
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
 
+**Street crime happens to people.** Residents of high-crime neighborhoods may be
+robbed (up to a 25% monthly chance), usually by a desperate jobless neighbor, losing
+$2–$10 of their cash. A staffed police station solves up to 60% of cases next door,
+fading over about 15 tiles; solved cases return the money and give the thief a
+criminal record. Unsolved robberies cost the victim respect and show in their thoughts;
+the Almanac reports last month's robberies and police stations their area's record.
+
 **Rebels, strikes and coups build up.** The most disaffected adults (respect below
 20, belonging to a faction that dislikes you, and without young children) may leave
 town to join the rebels at a jungle hideout you can see grow, tent by tent. Each month
@@ -316,7 +323,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 17 without replaying historical
+save/load. Version-1/2 saves migrate to version 18 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,
