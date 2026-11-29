@@ -25,7 +25,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration"
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog"
 >;
 
 export interface GameSave {
@@ -125,6 +125,15 @@ export function parseGameSave(value: unknown): GameSave {
       lastServiceRevenue: numberValue(0, Number.MAX_SAFE_INTEGER),
       ledger: objectValue({ month: monthIndex, opening: number, entries: dictionaryValue(number, (key) => ledgerCategories.some((category) => category === key)) }),
       immigrationCredit: numberValue(0, 1000),
+      politicalHistory: arrayValue(objectValue({
+        month: monthIndex, support: score,
+        factions: objectValue(Object.fromEntries(factionIds.map((id) => [id, score])) as Record<(typeof factionIds)[number], typeof score>),
+      }), 24),
+      electionHistory: arrayValue(objectValue({
+        heldAt: monthIndex, support: score, vote: score, rigged: booleanValue, won: booleanValue,
+        opponentId: nullable(idValue), intimidated: booleanValue,
+      }), 20),
+      policyLog: arrayValue(objectValue({ month: monthIndex, text: stringValue }), 30),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
         attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
@@ -378,5 +387,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
-  "immigrationCredit", "lastMigration",
+  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog",
 ];

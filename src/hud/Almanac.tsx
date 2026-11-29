@@ -4,7 +4,22 @@ import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
 import { electionDate, electionVote } from "../logic/elections";
-import { electionTally, personalPolitics } from "../logic/politics";
+import { electionTally, factionName, personalPolitics } from "../logic/politics";
+import { supportShift } from "../logic/history";
+
+/** Support over the recorded months as a small line chart, with the 50% line. */
+const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
+  if (values.length < 2) return null;
+  const width = 160;
+  const height = 32;
+  const points = values.map((value, index) => `${(index / (values.length - 1)) * width},${height - value / 100 * height}`).join(" ");
+  return (
+    <svg className="almanac__sparkline" viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={`Support over ${values.length} months, from ${values[0]}% to ${values.at(-1)}%`}>
+      <line x1="0" x2={width} y1={height / 2} y2={height / 2} className="almanac__sparkline-mid" />
+      <polyline points={points} />
+    </svg>
+  );
+};
 import { ledgerCategories, ledgerLabels, ledgerTotal, type LedgerEntries } from "../logic/ledger";
 
 const money = (amount: number) => `${amount < 0 ? "−" : ""}$${Math.abs(Math.round(amount)).toLocaleString()}`;
@@ -58,6 +73,20 @@ const Almanac: React.FC = () => {
         ))}
       </div>
       <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
+      <div className="almanac__section" aria-label="Political history">
+        <strong>Political history</strong>
+        {state.politicalHistory.length >= 2 ? (() => {
+          const shift = supportShift(state.politicalHistory, state.policyLog);
+          return <>
+            <div>Support <Sparkline values={state.politicalHistory.map((month) => month.support)} /> {state.politicalHistory.at(-1)!.support}%</div>
+            {shift && <div>Last 3 months: support {shift.change >= 0 ? "up" : "down"} {Math.abs(shift.change)} point(s)
+              {shift.movers.length ? ` · ${shift.movers.map((mover) => `${factionName(mover.faction)} ${mover.change > 0 ? "+" : ""}${mover.change}`).join(", ")}` : ""}
+              {shift.decisions.length ? ` · after: ${shift.decisions.map((entry) => entry.text).join("; ")}` : ""}</div>}
+          </>;
+        })() : <div>Trends appear after two months.</div>}
+        {state.electionHistory.length > 0 && <div>Elections: {state.electionHistory.slice(-5).map((result) => `${electionDate(result.heldAt)} ${result.won ? "won" : "lost"} ${result.vote}%${result.rigged ? " (rigged)" : ""}`).join(" · ")}</div>}
+        {state.policyLog.length > 0 && <div>Recent decisions: {state.policyLog.slice(-5).reverse().map((entry) => `${electionDate(entry.month)} ${entry.text}`).join(" · ")}</div>}
+      </div>
       {state.lastMigration && <div className="almanac__section" aria-label="Migration">
         <strong>Migration</strong>
         <div title="How prospective immigrants rate the island (0-100). Below 40 nobody comes; at 80 the open gateways fill.">

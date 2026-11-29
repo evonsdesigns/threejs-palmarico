@@ -91,3 +91,23 @@ test("elections count individual adult votes; children do not vote", () => {
   });
   assert.equal(electionTally(withChild.getSnapshot()).voters, tally.voters, "the child is not a voter");
 });
+
+test("political history records monthly support, policy decisions and why support moved", async () => {
+  const { supportShift, politicalHistoryMonths } = await import("../src/logic/history.ts");
+  const { parseGameSave } = await import("../src/logic/game-save.ts");
+  const game = island();
+  game.advanceMonth();
+  assert.equal(game.issueEdict("tax-cut"), null);
+  game.advanceMonth();
+  const state = game.getSnapshot();
+  assert.equal(state.politicalHistory.length, 2);
+  assert.ok(state.politicalHistory.every((month) => month.support >= 0 && month.support <= 100));
+  assert.ok(state.policyLog.some((entry) => entry.text === "Issued Tax Cut"));
+  const shift = supportShift(state.politicalHistory, state.policyLog);
+  assert.equal(shift.change, state.politicalHistory[1].support - state.politicalHistory[0].support);
+  assert.ok(shift.decisions.some((entry) => entry.text === "Issued Tax Cut"), "the decision is linked to the shift");
+  for (let month = 0; month < politicalHistoryMonths + 2; month++) game.advanceMonth();
+  assert.equal(game.getSnapshot().politicalHistory.length, politicalHistoryMonths);
+  const save = game.createSave();
+  assert.deepEqual(parseGameSave(structuredClone(save)).state.policyLog, save.state.policyLog);
+});

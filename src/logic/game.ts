@@ -11,6 +11,7 @@ import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { deriveFactions, personalPolitics } from "./politics";
+import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
@@ -424,6 +425,10 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Monthly support and faction respect (24 months), every election held, and recent policy decisions. */
+  politicalHistory: PoliticalMonth[];
+  electionHistory: ElectionResult[];
+  policyLog: PolicyEntry[];
   /** Faction standings from island policy alone, before blending in members' own views. */
   baseFactions: FactionStateMap;
   /** Fractional immigrants carried between months on islands with migration decisions. */
@@ -826,7 +831,7 @@ export class GameState {
     constructionMode: "instant", constructionSites: [], lifeMode: "adults", housingMode: "capacity", lastRent: 0,
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
-    immigrationCredit: 0, lastMigration: null,
+    immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -1036,6 +1041,7 @@ export class GameState {
     const closed: ClosedLedgerMonth = { ...this.state.ledger, closing: this.state.money };
     this.state = {
       ...this.state,
+      politicalHistory: recordPoliticalMonth(this.state.politicalHistory, this.state.ledger.month, electionSupport(this.state), this.state.factions),
       ledger: { month: currentMonthIndex(this.state), opening: this.state.money, entries: {} },
       ledgerHistory: [...this.state.ledgerHistory, closed].slice(-ledgerHistoryMonths),
     };
@@ -1722,6 +1728,7 @@ export class GameState {
         rebels: this.state.rebels + Math.min(3, electionRefusals - 1),
         ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
         notice: `Election refused. Liberty and intellectual respect fell.${electionRefusals > 1 ? " Repeated refusals are provoking unrest." : ""}`,
+        policyLog: recordPolicy(this.state.policyLog, monthIndex, "Refused the election petition"),
       });
       return null;
     }
@@ -1729,6 +1736,7 @@ export class GameState {
     this.update({
       election: { ...election, conduct: response === "fair" ? "fair" : "rigged" }, paused: false,
       notice: response === "fair" ? "A fair ballot will be held next month." : "The ballot will be rigged. Fraud cannot guarantee victory and will cause resentment.",
+      policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), response === "fair" ? "Promised a fair ballot" : "Ordered the ballot rigged"),
     });
     return null;
   }
@@ -1765,6 +1773,7 @@ export class GameState {
     this.update({
       election: null, nextElectionAt: monthIndex + 48, electionRefusals: 0,
       lastElectionResult: { heldAt: monthIndex, support, vote, rigged, won, opponentId: election.opponentId, intimidated: election.intimidated },
+      electionHistory: [...this.state.electionHistory, { heldAt: monthIndex, support, vote, rigged, won, opponentId: election.opponentId, intimidated: election.intimidated }].slice(-20),
       superpowers, gameOver, paused: !won,
       ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
       notice: gameOver ?? `Election won with ${vote}% of the vote.${rigged ? " Fraud damaged liberty, intellectual respect and U.S. relations." : " A fair election strengthened democracy."}`,
@@ -1828,6 +1837,7 @@ export class GameState {
         lastCitizenEdict: { id: edictId, citizenId },
         ...this.simulate(this.state.placed, this.state.population, money),
         notice: `${edict.name} ordered for Citizen #${citizenId}. $${cost} reserved; awaiting ${edictId === "eliminate" ? "a guard-tower soldier" : "police"}.`,
+        policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), `Ordered ${edict.name} against ${this.state.citizenProfiles[citizenId]?.name ?? `Citizen #${citizenId}`}`),
       });
       return null;
     }
@@ -1922,6 +1932,7 @@ export class GameState {
       lastCitizenEdict: citizenId === undefined ? this.state.lastCitizenEdict : { id: edictId, citizenId },
       ...calculate(this.state.placed, population, educated, modifiers, money, superpowers, monthIndex, population - prisoners.length),
       notice: `${edict.name}${citizenId === undefined ? "" : ` on Citizen #${citizenId}`} issued for $${cost.toLocaleString()}.${rewardNotice}`,
+      policyLog: recordPolicy(this.state.policyLog, monthIndex, `Issued ${edict.name}${citizenId === undefined ? "" : ` on ${this.state.citizenProfiles[citizenId]?.name ?? `Citizen #${citizenId}`}`}`),
     });
     return null;
   }
@@ -1990,7 +2001,10 @@ export class GameState {
     if (!this.state.activeEdicts.some((entry) => entry.id === edict.id)) return `${edict.name} is not active.`;
     const activeEdicts = this.state.activeEdicts.filter((entry) => entry.id !== edict.id);
     const modifiers = this.effectiveModifiers(activeEdicts);
-    this.update({ activeEdicts, ...this.simulate(this.state.placed, this.state.population, this.state.money, this.state.educated, modifiers), notice: `${edict.name} cancelled.` });
+    this.update({
+      activeEdicts, ...this.simulate(this.state.placed, this.state.population, this.state.money, this.state.educated, modifiers), notice: `${edict.name} cancelled.`,
+      policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), `Cancelled ${edict.name}`),
+    });
     return null;
   }
 

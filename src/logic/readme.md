@@ -155,6 +155,14 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## Political history
+
+`history.ts` keeps `politicalHistory` (support and rounded faction respect at each month
+close, 24 months), `electionHistory` (every result, last 20) and `policyLog` (edicts issued,
+security orders, cancellations, refused petitions, fair or rigged ballots; last 30).
+`supportShift` compares the last three months: the support change, the three factions
+whose respect moved most and the decisions logged in that window. Version 16 saves these.
+
 ## Immigration and emigration
 
 On market-housing islands `migration.ts` replaces the old approval threshold.
@@ -274,13 +282,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 15 of the complete JSON island format, including
+`world-save.ts` defines version 16 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 15: profiles receive
+Version-1 files explicitly migrate to version 16: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

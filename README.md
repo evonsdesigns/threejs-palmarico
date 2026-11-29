@@ -113,7 +113,11 @@ strongest believer is its leader (click their name in the Almanac), and faction
 respect blends the island's record with how its members feel about you. At election
 time each adult votes for El Presidente when their own respect, blended with their
 factions' respect, reaches 50; the Almanac shows how a vote held today would go and
-citizen details show each person's factions and voting intention.
+citizen details show each person's factions and voting intention. The Almanac's
+**Political history** draws support over the last 24 months, explains the last three
+months' change (which factions moved and which decisions came before it), lists past
+elections and recent decisions such as edicts issued or cancelled, refused petitions
+and rigged ballots.
 
 **Immigration and emigration** follow how the island looks to outsiders. Each month
 prospective immigrants rate its attractiveness from open jobs, average pay, homes with
@@ -292,7 +296,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 15 without replaying historical
+save/load. Version-1/2 saves migrate to version 16 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

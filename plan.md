@@ -322,8 +322,10 @@ stock is conserved and revenue is credited exactly once.
   is the share of adult voters who back El Presidente.
 - [ ] Refine the existing election system with eligible voters, personal decisions,
   candidate leadership and meaningful fraud/democratic expectations.
-- [ ] Preserve a longer political history: election results, faction sentiment,
+- [x] Preserve a longer political history: election results, faction sentiment,
   important policy changes and reasons support shifted.
+  24 months of support and faction respect, all recent elections, a policy log and a
+  three-month explanation of support changes appear in the Almanac.
 - [ ] Deepen foreign aid and delegation rewards, including actual recruited workers
   and building benefits. Give alliances an on-map base presence and appropriate
   ongoing diplomatic consequences.
