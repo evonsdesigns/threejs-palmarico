@@ -23,17 +23,21 @@ export interface Tourist {
   gateway: "dock" | "airport";
   spent: number;
   satisfaction: number;
+  /** Attractions visited, most recent last (building IDs, at most 10). */
+  visits?: number[];
 }
 
 export interface TourismFlow {
   arrivals: { touristId: number; from: number; to: number }[];
+  /** Guests checking out and walking back to the Dock or Airport they came through. */
+  departures: { touristId: number; from: number; to: number }[];
   visits: { touristId: number; from: number; to: number }[];
   turnedAway: number;
   departed: number;
   revenue: number;
 }
 
-export const emptyTourismFlow: TourismFlow = { arrivals: [], visits: [], turnedAway: 0, departed: 0, revenue: 0 };
+export const emptyTourismFlow: TourismFlow = { arrivals: [], departures: [], visits: [], turnedAway: 0, departed: 0, revenue: 0 };
 export const startingReputation = 60;
 
 const origins = ["New York", "Miami", "Toronto", "London", "Madrid", "Paris", "Berlin", "Caracas", "Mexico City", "Rome", "Montreal", "Chicago"];
@@ -73,7 +77,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   const indexById = new Map(state.placed.map((building, index) => [building.id, index]));
   const receipts: Record<number, number> = {};
   const earn = (buildingId: number, amount: number) => { receipts[buildingId] = (receipts[buildingId] ?? 0) + amount; };
-  const flow: TourismFlow = { arrivals: [], visits: [], turnedAway: 0, departed: 0, revenue: 0 };
+  const flow: TourismFlow = { arrivals: [], departures: [], visits: [], turnedAway: 0, departed: 0, revenue: 0 };
   const multiplier = state.modifiers.tourismIncomeMultiplier;
 
   // 1. Departures, and reputation from how their stay went.
@@ -84,6 +88,15 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
     reputation = Math.round((reputation * 0.75 + average * 0.25) * 10) / 10;
   }
   flow.departed = leaving.length;
+  // Departing guests walk from their lodging back to the nearest gateway of the kind they came through.
+  for (const tourist of leaving) {
+    const lodging = state.placed[indexById.get(tourist.lodgingId) ?? -1];
+    if (!lodging) continue;
+    const exits = state.placed.filter((building) => building.type === tourist.gateway && !building.underConstruction);
+    const exit = (exits.length ? exits : state.placed.filter((building) => building.type === "dock" || building.type === "airport"))
+      .sort((a, b) => Math.hypot(a.x - lodging.x, a.z - lodging.z) - Math.hypot(b.x - lodging.x, b.z - lodging.z))[0];
+    if (exit) flow.departures.push({ touristId: tourist.id, from: lodging.id, to: exit.id });
+  }
   let visitors = state.visitors.filter((tourist) => !leaving.includes(tourist));
 
   // 2. Arrivals through staffed gateways, only when a room of their class is free.
@@ -121,6 +134,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   });
   visitors = visitors.map((tourist) => {
     const lodgingIndex = indexById.get(tourist.lodgingId)!;
+    const visits = [...(tourist.visits ?? [])];
     const lodging = state.placed[lodgingIndex];
     let budget = tourist.budget;
     let spent = tourist.spent;
@@ -145,12 +159,13 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
       seats.set(attraction.id, seats.get(attraction.id)! - 1);
       scores.push(buildingEffects[attraction.type].quality ?? 50);
       flow.visits.push({ touristId: tourist.id, from: lodging.id, to: attraction.id });
+      visits.push(attraction.id);
       visited++;
     }
     if (!visited) scores.push(25);
     const month_ = scores.reduce((sum, score) => sum + score, 0) / scores.length;
     const satisfaction = Math.round((tourist.arrivedAt === month ? month_ : tourist.satisfaction * 0.5 + month_ * 0.5));
-    return { ...tourist, budget, spent, satisfaction };
+    return { ...tourist, budget, spent, satisfaction, visits: visits.slice(-10) };
   });
   flow.revenue = Object.values(receipts).reduce((sum, amount) => sum + amount, 0);
   return { visitors, credit, reputation, flow, receipts };

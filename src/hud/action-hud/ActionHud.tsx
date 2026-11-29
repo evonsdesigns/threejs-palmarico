@@ -6,6 +6,7 @@ import MenuEdicts from "./MenuEdicts";
 import Almanac from "../Almanac";
 import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
+import TouristDetails from "../TouristDetails";
 import { game } from "../../logic/game";
 import GameMenu from "../GameMenu";
 import "../almanac.css";
@@ -17,8 +18,8 @@ const ActionHud: React.FC<{
   onAutosaveChange: (enabled: boolean) => void;
 }> = ({ gameMenuOpen, onCloseGameMenu, autosaveEnabled, onAutosaveChange }) => {
   const [selectedMenu, setSelectedMenu] = React.useState<string | null>('build');
-  const { inspectedBuilding, inspectedCitizen } = useSyncExternalStore(game.subscribe, game.getSnapshot);
-  const inspecting = inspectedBuilding !== null || inspectedCitizen !== null;
+  const { inspectedBuilding, inspectedCitizen, inspectedTourist } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const inspecting = inspectedBuilding !== null || inspectedCitizen !== null || inspectedTourist !== null;
   function renderMenu() {
     switch (selectedMenu) {
       case 'build':
@@ -81,6 +82,7 @@ const ActionHud: React.FC<{
       </div>
       <BuildingDetails />
       <CitizenDetails />
+      <TouristDetails />
     </Paper>
   );
 };

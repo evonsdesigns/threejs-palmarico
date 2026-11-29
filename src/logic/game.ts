@@ -349,6 +349,8 @@ export interface GameSnapshot {
   selected: BuildingType | null;
   inspectedBuilding: number | null;
   inspectedCitizen: number | null;
+  /** Tourist shown in the bottom inspector (UI only). */
+  inspectedTourist: number | null;
   targetingEdict: EdictId | null;
   citizenIds: number[];
   citizenProfiles: Record<number, CitizenProfile>;
@@ -858,7 +860,7 @@ export class GameState {
     touristGuests: [],
     money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
     selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placementSurvey: null, placed: [],
-    targetingEdict: null, inspectedCitizen: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
+    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
     employmentMode: "pooled", workExperienceMode: "assigned", citizenWorkplaces: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])),
@@ -921,7 +923,7 @@ export class GameState {
     this.state = {
       ...this.state, ...state, ...calculated,
       nextElectionYear: Math.floor(state.nextElectionAt / 12),
-      inspectedBuilding: null, inspectedCitizen: null, selected: null, targetingEdict: null,
+      inspectedBuilding: null, inspectedCitizen: null, inspectedTourist: null, selected: null, targetingEdict: null,
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
@@ -991,6 +993,7 @@ export class GameState {
     const activeEdicts = next.activeEdicts.filter((entry) => entry.citizenId === undefined || living.has(entry.citizenId));
     if (activeEdicts.length !== next.activeEdicts.length) next.activeEdicts = activeEdicts;
     if (next.inspectedCitizen !== null && !living.has(next.inspectedCitizen)) next.inspectedCitizen = null;
+    if (next.inspectedTourist !== null && !next.visitors.some((tourist) => tourist.id === next.inspectedTourist)) next.inspectedTourist = null;
     const departedOrders = next.citizenOrders.filter((order) => !living.has(order.citizenId));
     if (departedOrders.length) {
       next.citizenOrders = next.citizenOrders.filter((order) => living.has(order.citizenId));
@@ -1691,12 +1694,12 @@ export class GameState {
   }
 
   select(type: BuildingType | null) {
-    this.update({ selected: type, placementSurvey: null, placementRotation: type ? this.state.placementRotations[type] ?? 0 : this.state.placementRotation, inspectedBuilding: null, inspectedCitizen: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
+    this.update({ selected: type, placementSurvey: null, placementRotation: type ? this.state.placementRotations[type] ?? 0 : this.state.placementRotation, inspectedBuilding: null, inspectedCitizen: null, inspectedTourist: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
   }
 
   inspectBuilding(index: number | null) {
     if (index !== null && !this.state.placed[index]) throw new Error("Cannot inspect a missing building.");
-    this.update({ inspectedBuilding: index, inspectedCitizen: null, selected: null, targetingEdict: null });
+    this.update({ inspectedBuilding: index, inspectedCitizen: null, inspectedTourist: null, selected: null, targetingEdict: null });
   }
 
   /** Allied powers whose base has not been built yet (the scene finds a site). */
@@ -1785,7 +1788,12 @@ export class GameState {
 
   inspectCitizen(citizenId: number | null) {
     if (citizenId !== null && !this.state.citizenIds.includes(citizenId)) throw new Error("Cannot inspect a missing citizen.");
-    this.update({ inspectedCitizen: citizenId, inspectedBuilding: null, selected: null, targetingEdict: null });
+    this.update({ inspectedCitizen: citizenId, inspectedBuilding: null, inspectedTourist: null, selected: null, targetingEdict: null });
+  }
+
+  inspectTourist(touristId: number | null) {
+    if (touristId !== null && !this.state.visitors.some((tourist) => tourist.id === touristId)) throw new Error("Cannot inspect a tourist who has left.");
+    this.update({ inspectedTourist: touristId, inspectedCitizen: null, inspectedBuilding: null, selected: null, targetingEdict: null });
   }
 
   setBuildingCrop(index: number, crop: FarmCrop) {

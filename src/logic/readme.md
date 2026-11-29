@@ -180,7 +180,10 @@ with seats left (`capacity × staffing × 2` a month); fees are quality / 5 scal
 2× by class. Satisfaction averages lodging and attraction quality (25 when nothing was
 affordable). `calculate()`'s `tourismIncome` is replaced by actual receipts, booked as
 tourism. `tourismFlow` drives the scene's tourist walkers (gateway to hotel, hotel to
-attraction). Version 20 saves visitors, credit and reputation. Estimates throughout.
+attraction, and on checkout hotel back to the nearest gateway of the kind they arrived
+through). Each guest keeps their last ten attraction `visits`. `inspectedTourist` (UI only,
+closed when the guest leaves) drives the bottom-panel `TouristDetails`, opened from lodging
+guest lists or by clicking a walking tourist. Version 20 saves visitors, credit and reputation. Estimates throughout.
 
 ## Foreign aid and allied bases
 

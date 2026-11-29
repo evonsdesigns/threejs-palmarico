@@ -64,3 +64,5 @@
 }
 
 .inspection-tourists { margin: 0 0 5px; padding-left: 14px; font-size: 10px; }
+
+.building-details .inspection-link { padding: 0; border: 0; background: none; color: #f0dfb6; text-decoration: underline; cursor: pointer; }

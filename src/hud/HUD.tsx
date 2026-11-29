@@ -47,7 +47,7 @@ const HUD: React.FC = () => {
     });
     return () => { active = false; unsubscribe(); };
   }, [autosaveEnabled]);
-  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, inspectedTourist, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
   useEffect(() => {
     if (gameOver) {
       game.inspectBuilding(null);
@@ -70,6 +70,7 @@ const HUD: React.FC = () => {
           : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to pave, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
           : inspectedName ? `${inspectedName} · Building details · Esc to close`
           : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
+          : inspectedTourist !== null ? `Tourist #${inspectedTourist} · Tourist details · Esc to close`
           : "Select a building to build"}
       </Box>
       <Minimap />

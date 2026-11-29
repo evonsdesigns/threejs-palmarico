@@ -67,3 +67,31 @@ test("on the island, tourism income comes only from what visitors pay, and visit
   const save = game.createSave();
   assert.deepEqual(parseGameSave(structuredClone(save)).state.visitors, save.state.visitors);
 });
+
+test("checking out walks guests back to the gateway they came through; visits are remembered", () => {
+  const guest = { id: 5, origin: "Rome", touristClass: "middle", budget: 500, arrivedAt: 98, leavesAt: 100, lodgingId: 3, gateway: "airport", spent: 0, satisfaction: 70 };
+  const result = advanceTourism(world([{ type: "dock" }, { type: "airport" }, { type: "hotel" }], { visitors: [guest] }), 100, () => 99);
+  assert.deepEqual(result.flow.departures, [{ touristId: 5, from: 3, to: 2 }], "back to the airport, not the dock");
+  const staying = advanceTourism(world([{ type: "hotel" }, { type: "pool" }], { visitors: [{ ...guest, lodgingId: 1, leavesAt: 105 }] }), 100, () => 99);
+  assert.deepEqual(staying.visitors[0].visits, [2]);
+});
+
+test("the tourist inspector follows guests and closes when they leave", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", life: "adults", money: 100000, population: 16 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, tourismModifier: 60 });
+  game.place("hotel", 0, 60);
+  for (let month = 0; month < 8 && !game.getSnapshot().visitors.length; month++) game.advanceMonth();
+  const guest = game.getSnapshot().visitors[0];
+  assert.ok(guest, "a tourist arrived");
+  game.inspectTourist(guest.id);
+  assert.equal(game.getSnapshot().inspectedTourist, guest.id);
+  assert.equal(game.getSnapshot().inspectedCitizen, null);
+  game.inspectCitizen(game.getSnapshot().citizenIds[0]);
+  assert.equal(game.getSnapshot().inspectedTourist, null, "inspecting a citizen replaces the tourist");
+  game.inspectTourist(guest.id);
+  for (let month = 0; month < 6; month++) game.advanceMonth();
+  if (!game.getSnapshot().visitors.some((tourist) => tourist.id === guest.id)) assert.equal(game.getSnapshot().inspectedTourist, null, "the panel closes when the guest leaves");
+  assert.throws(() => game.inspectTourist(999999), /left/);
+});

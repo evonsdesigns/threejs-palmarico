@@ -474,6 +474,7 @@ class GameScene {
     else if (event.key === "Escape" && game.getSnapshot().targetingEdict) game.selectEdictTarget(null);
     else if (event.key === "Escape" && game.getSnapshot().selected) game.select(null);
     else if (event.key === "Escape" && game.getSnapshot().inspectedCitizen !== null) game.inspectCitizen(null);
+    else if (event.key === "Escape" && game.getSnapshot().inspectedTourist !== null) game.inspectTourist(null);
     else if (event.key === "Escape" && game.getSnapshot().inspectedBuilding !== null) game.inspectBuilding(null);
   };
 
@@ -1248,6 +1249,13 @@ class GameScene {
       }
       if (visiblePerson) {
         game.inspectCitizen(person.citizenId);
+        return;
+      }
+      // Tourists walking about can be clicked too, while they are still on the island.
+      const tourist = this.touristWalkers.pick(this.raycaster);
+      if (tourist && (!building || building.distance > tourist.distance) && (!ground || ground.distance > tourist.distance)
+        && game.getSnapshot().visitors.some((entry) => entry.id === tourist.touristId)) {
+        game.inspectTourist(tourist.touristId);
         return;
       }
       let object: THREE.Object3D | null = building && (!ground || building.distance < ground.distance) ? building.object : null;

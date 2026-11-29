@@ -136,7 +136,11 @@ prefer motels and bungalows, wealthy ones luxury hotels and villas); otherwise t
 turned away. Each month they pay for their room from their own budget and visit up to
 two attractions they can afford until those are full, and you can watch them walk from
 the dock to their hotel and out to the sights. Departing guests' satisfaction moves the
-reputation, which drives future arrivals. Lodging panels list each guest; attractions
+reputation, which drives future arrivals. When their stay ends they walk back to the
+Dock or Airport they came through. Click a tourist on the map, or a guest's name in a
+lodging panel, to open their details: class, origin, how they arrived, money left and
+spent, satisfaction, departure date, lodging and the attractions they visited, with
+Previous/Next to browse every visitor. Lodging panels list each guest; attractions
 show visits and fees; the Almanac reports arrivals, departures, turned-away guests,
 spending and reputation. Tourism income is exactly what visitors pay.
 

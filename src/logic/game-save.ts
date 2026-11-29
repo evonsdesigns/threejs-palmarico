@@ -146,7 +146,7 @@ export function parseGameSave(value: unknown): GameSave {
       visitors: arrayValue(objectValue({
         id: idValue, origin: stringValue, touristClass: enumValue(["budget", "middle", "luxury"] as const), budget: numberValue(0, 1e9),
         arrivedAt: monthIndex, leavesAt: monthIndex, lodgingId: idValue, gateway: enumValue(["dock", "airport"] as const),
-        spent: numberValue(0, 1e9), satisfaction: score,
+        spent: numberValue(0, 1e9), satisfaction: score, visits: optional(arrayValue(idValue, 10)),
       }), 10000),
       tourismCredit: numberValue(0, 1000),
       tourismReputation: score,

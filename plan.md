@@ -382,17 +382,18 @@ stock is conserved and revenue is credited exactly once.
   spending limits, preferences, accommodation choice and a defined visit duration.
 - [x] Add visible tourist arrivals, walking, attraction visits, hotel stays,
   checkout and departure through docks/airports.
-  Tourists walk from the gateway to their lodging and to attractions; departure walks
-  back to the gateway are not drawn.
+  Tourists walk from the gateway to their lodging, to attractions, and back to the
+  gateway when they check out.
 - [x] Track room occupancy separately from citizens physically inside a building;
   make staff, nightly fees and accommodation quality control availability.
   Rooms in use come from guests, limited by staffing; guests pay monthly rates and judge quality.
 - [x] Implement attraction reservations, affordability, service ratings and real
   spending. Guests must not increase the citizen workforce.
   Attractions have monthly seats; guests pay class-scaled fees only when affordable.
-- [ ] Add tourist inspection and navigation from the existing guest silhouettes.
+- [x] Add tourist inspection and navigation from the existing guest silhouettes.
   Registered tourists currently have IDs but no full personal inspector.
-  Lodging panels now list each guest's origin, class, budget, happiness and departure.
+  A tourist inspector opens from lodging guest lists or by clicking a walking tourist,
+  with lodging and visited attractions linked and Previous/Next browsing.
 - [x] Feed completed tourist experiences back into future tourism demand and
   reputation; support different tourist wealth/preferences.
 

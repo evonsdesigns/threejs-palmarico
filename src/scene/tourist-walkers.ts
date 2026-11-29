@@ -47,7 +47,7 @@ export class TouristWalkers {
     if (state.tourismFlow === this.lastFlow) return;
     this.lastFlow = state.tourismFlow;
     const indices = new Map(state.placed.map((building, index) => [building.id, index]));
-    const trips = [...state.tourismFlow.arrivals, ...state.tourismFlow.visits];
+    const trips = [...state.tourismFlow.arrivals, ...state.tourismFlow.visits, ...state.tourismFlow.departures];
     trips.forEach((trip, order) => {
       if (this.walkers.length >= MAX_WALKERS) return;
       const from = indices.get(trip.from);
@@ -105,6 +105,16 @@ export class TouristWalkers {
     return this.walkers.length;
   }
 
+  /** The nearest visible tourist under the pointer. */
+  pick(raycaster: THREE.Raycaster): { touristId: number; distance: number } | null {
+    const models = this.walkers.filter((walker) => walker.model.visible).map((walker) => walker.model);
+    const hit = raycaster.intersectObjects(models, true)[0];
+    if (!hit) return null;
+    let object: THREE.Object3D | null = hit.object;
+    while (object && object.userData.touristId === undefined) object = object.parent;
+    return object ? { touristId: object.userData.touristId, distance: hit.distance } : null;
+  }
+
   private spawn(path: Point[], touristId: number, delay: number) {
     const model = new THREE.Group();
     const shirt = this.shirtMaterials[touristId % this.shirtMaterials.length];
@@ -124,6 +134,7 @@ export class TouristWalkers {
       return pivot;
     });
     model.traverse((child) => { if (child instanceof THREE.Mesh) child.castShadow = true; });
+    model.userData.touristId = touristId;
     model.scale.setScalar(1.3);
     model.visible = delay <= 0;
     model.position.set(path[0].x, this.ground(path[0].x, path[0].z) ?? 0, path[0].z);

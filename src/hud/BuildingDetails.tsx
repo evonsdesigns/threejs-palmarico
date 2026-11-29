@@ -386,7 +386,7 @@ const BuildingDetails: React.FC = () => {
             return <section className="inspection-guests" aria-label="Tourists staying">
               <h3 className="inspection-people-heading">Tourists <span>{staying.length} / {Math.floor((effect.beds ?? 0) * operation)} rooms in use</span></h3>
               {staying.length ? <ul className="inspection-tourists">
-                {staying.map((tourist) => <li key={tourist.id}>{tourist.origin} · {touristClassLabel(tourist.touristClass)} · ${tourist.budget} left · {tourist.satisfaction}% happy · leaves in {Math.max(0, tourist.leavesAt - currentMonthIndex(state))} month(s)</li>)}
+                {staying.map((tourist) => <li key={tourist.id}><button type="button" className="inspection-link" title="Inspect this tourist" onClick={() => game.inspectTourist(tourist.id)}>{tourist.origin}</button> · {touristClassLabel(tourist.touristClass)} · ${tourist.budget} left · {tourist.satisfaction}% happy · leaves in {Math.max(0, tourist.leavesAt - currentMonthIndex(state))} month(s)</li>)}
               </ul> : <p className="inspection-note">No tourists staying. Guests arrive through a staffed Dock or Airport when a room of their class is free.</p>}
               <p className="inspection-note">Room receipts last month: ${(state.tourismReceipts[building.id] ?? 0).toLocaleString()}. Rooms are charged monthly from each guest's own budget.</p>
             </section>;
