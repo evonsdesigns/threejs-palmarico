@@ -10,7 +10,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
-import { deriveFactions, personalPolitics } from "./politics";
+import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
@@ -899,6 +899,10 @@ export class GameState {
     combined.superpowerAdjustments = { ...this.baseModifiers.superpowerAdjustments };
     // A general strike cuts output while it lasts.
     if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
+    // Conscription drafts real unemployed adults instead of adding a flat bonus.
+    if (personalPolitics(this.state) && activeEdicts.some((entry) => entry.id === "conscription")) {
+      combined.militaryBonus += conscripts({ ...this.state, activeEdicts }) - 5;
+    }
     return combined;
   }
 
@@ -1171,6 +1175,22 @@ export class GameState {
       notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
     });
     return null;
+  }
+
+  /** Social Security pays retirees and the unemployed from the treasury into their own cash. */
+  private paySocialSecurity() {
+    if (!personalPolitics(this.state) || this.state.gameOver) return;
+    const payments = socialSecurityPayments(this.state);
+    const total = Object.values(payments).reduce((sum, amount) => sum + amount, 0);
+    if (!total) return;
+    const money = this.state.money - total;
+    this.note("edicts", -total);
+    this.update({
+      money,
+      citizenProfiles: { ...this.state.citizenProfiles, ...Object.fromEntries(Object.entries(payments).map(([id, amount]) =>
+        [id, { ...this.state.citizenProfiles[Number(id)], wealth: this.state.citizenProfiles[Number(id)].wealth + amount }])) },
+      ...this.simulate(this.state.placed, this.state.population, money),
+    });
   }
 
   /**
@@ -2421,6 +2441,7 @@ export class GameState {
       });
     }
     this.collectRent();
+    this.paySocialSecurity();
     // The most disaffected may take up arms before others give up and emigrate.
     this.advanceRebellion();
     this.advanceEmigration();

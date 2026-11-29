@@ -353,11 +353,16 @@ stock is conserved and revenue is credited exactly once.
 
 - [ ] Audit costs, durations, cooldowns and eligibility against both references;
   replace estimates where supported and keep uncertainty labeled where not.
-- [ ] Apply Bribe, Tax Cut and Social Security to actual personal/household wealth.
-- [ ] Connect Literacy, Contraception Ban, Conscription and related policies to
+- [x] Apply Bribe, Tax Cut and Social Security to actual personal/household wealth.
+  Social Security now pays retirees and the unemployed real monthly cash.
+- [x] Connect Literacy, Contraception Ban, Conscription and related policies to
   education, births, eligibility and real employment.
+  Literacy speeds school learning, the ban raises births, and Conscription drafts actual
+  unemployed adults.
 - [ ] Connect propaganda, religious restrictions and sensitivity policies to
   personal beliefs, local liberty, service access and security behavior.
+  Book BBQ, Inquisition, Prohibition and Conscription now shift personal beliefs;
+  propaganda media and sensitivity effects on security behavior remain.
 - [ ] Make tourism campaigns/events affect real tourist demand, budgets and visits,
   not only aggregate rating/income multipliers.
 - [ ] Test interactions and expiry against the underlying systems, including

@@ -119,6 +119,13 @@ months' change (which factions moved and which decisions came before it), lists 
 elections and recent decisions such as edicts issued or cancelled, refused petitions
 and rigged ballots.
 
+**Edicts reach people.** Social Security pays each retiree $5 and each unemployed
+adult $2 a month into their own cash; Conscription drafts up to 10 unemployed adults
+as soldiers, who start to lean militarist; Book BBQ halves intellectual beliefs;
+the Inquisition strengthens religious and weakens intellectual beliefs; Prohibition
+nudges people toward the religious. Literacy programs speed schooling and the
+Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
+
 **Rebels, strikes and coups build up.** The most disaffected adults (respect below
 20, belonging to a faction that dislikes you, and without young children) may leave
 town to join the rebels at a jungle hideout you can see grow, tent by tent. Each month

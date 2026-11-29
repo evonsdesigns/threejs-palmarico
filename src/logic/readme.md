@@ -155,6 +155,19 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## Edicts on people
+
+On personal-politics islands, Social Security (`socialSecurityPayments`) pays $5 per
+retiree and $2 per unemployed, unschooled working-age adult each month after rent,
+moving the cash from the treasury (booked as edicts) to their profiles. Conscription
+replaces its flat +5 military bonus with `conscripts`: unemployed, unschooled, free
+working-age adults, at most 10, recalculated monthly through `effectiveModifiers`; draftees
+gain +0.25 militarist belief. Book BBQ halves intellectual belief, the Inquisition adds
++0.15 religious and −0.15 intellectual belief, and Prohibition adds +0.1 religious belief.
+Literacy Program and Book BBQ already act on school learning through
+`educationMultiplier`; the Contraception Ban raises births through
+`populationGrowthMultiplier`; Bribe and Tax Cut move real cash. Amounts are estimates.
+
 ## Rebels, strikes and coups
 
 On personal-politics islands `unrest.ts` replaces the anonymous rebel count and the

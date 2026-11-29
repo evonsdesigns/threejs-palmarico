@@ -2,7 +2,7 @@ import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { factionIds, type FactionId, type FactionStateMap } from "./island";
 import { citizenAge } from "./citizen-profiles";
-import { isAdult, lifeRoll } from "./households";
+import { canWork, isAdult, lifeRoll } from "./households";
 import { buildingWage } from "./employment";
 import { citizenHome, isHome } from "./housing";
 import { neighborhoodOf } from "./neighborhood";
@@ -37,7 +37,10 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
   const shack = housed && state.placed[home!].type === "shack";
   const pollution = housed ? neighborhoodOf(state, home!).pollution : 0;
   const respect = citizenStatus(state, citizenId)?.respect ?? 50;
-  return {
+  // Policies reach people's beliefs: book burnings and inquisitions, prohibition, the draft.
+  const active = (id: string) => state.activeEdicts.some((entry) => entry.id === id);
+  const drafted = active("conscription") && !job;
+  const beliefs = {
     communists: clamp01(0.15 + (job ? 0 : 0.3) + (job && wage <= 6 ? 0.15 : 0) + (shack || !housed ? 0.2 : 0) - Math.min(0.3, profile.wealth / 400) + disposition(1) * 0.3),
     capitalists: clamp01(0.1 + (wage >= 12 ? 0.3 : wage >= 9 ? 0.15 : 0) + Math.min(0.35, profile.wealth / 300) + disposition(2) * 0.3),
     religious: clamp01(disposition(3) * 0.8 + (citizenAge(profile, month) >= 50 ? 0.15 : 0)),
@@ -47,6 +50,35 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
     nationalists: clamp01((profile.birthplace === "Palmarico" ? 0.3 : 0) + disposition(7) * 0.4),
     loyalists: clamp01((respect >= 70 ? 0.35 : respect < 35 ? -0.2 : 0.1) + disposition(8) * 0.35),
   };
+  if (active("book-bbq")) beliefs.intellectuals *= 0.5;
+  if (active("inquisition")) {
+    beliefs.religious = clamp01(beliefs.religious + 0.15);
+    beliefs.intellectuals = clamp01(beliefs.intellectuals - 0.15);
+  }
+  if (active("prohibition")) beliefs.religious = clamp01(beliefs.religious + 0.1);
+  if (drafted) beliefs.militarists = clamp01(beliefs.militarists + 0.25);
+  return beliefs;
+}
+
+/** Unemployed working-age adults drafted while Conscription is active (at most 10). */
+export function conscripts(state: GameSnapshot): number {
+  if (!state.activeEdicts.some((entry) => entry.id === "conscription")) return 0;
+  return Math.min(10, state.citizenIds.filter((id) => canWork(state, id) && state.citizenWorkplaces[id] === null
+    && state.citizenSchools[id] === null && !state.prisoners.some((entry) => entry.citizenId === id)).length);
+}
+
+/** Monthly Social Security benefits: $5 per retiree and $2 per unemployed working-age adult. */
+export const pension = 5;
+export const unemploymentBenefit = 2;
+export function socialSecurityPayments(state: GameSnapshot): Record<number, number> {
+  if (!state.activeEdicts.some((entry) => entry.id === "social-security")) return {};
+  const payments: Record<number, number> = {};
+  for (const id of state.citizenIds) {
+    if (state.prisoners.some((entry) => entry.citizenId === id) || !isAdult(state, id)) continue;
+    if (!canWork(state, id)) payments[id] = pension;
+    else if (state.citizenWorkplaces[id] === null && state.citizenSchools[id] === null) payments[id] = unemploymentBenefit;
+  }
+  return payments;
 }
 
 export interface FactionMember { citizenId: number; strength: number }

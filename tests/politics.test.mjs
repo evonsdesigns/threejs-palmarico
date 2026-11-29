@@ -111,3 +111,35 @@ test("political history records monthly support, policy decisions and why suppor
   const save = game.createSave();
   assert.deepEqual(parseGameSave(structuredClone(save)).state.policyLog, save.state.policyLog);
 });
+
+test("edicts reach people: Social Security pays real benefits, Conscription drafts the jobless, Book BBQ chills intellectuals", async () => {
+  const { conscripts, socialSecurityPayments, unemploymentBenefit } = await import("../src/logic/politics.ts");
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", money: 50000 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, factionAdjustments: { militarists: 100, religious: 100 } });
+  let state = game.getSnapshot();
+  const jobless = state.citizenIds.filter((id) => state.citizenWorkplaces[id] === null && state.citizenSchools[id] === null);
+  assert.ok(jobless.length > 0, "the farm cannot employ all eight founders");
+  assert.equal(game.issueEdict("social-security"), null);
+  state = game.getSnapshot();
+  const payments = socialSecurityPayments(state);
+  assert.equal(payments[jobless[0]], unemploymentBenefit);
+  const cash = state.citizenProfiles[jobless[0]].wealth;
+  game.advanceMonth();
+  const after = game.getSnapshot();
+  if (after.citizenWorkplaces[jobless[0]] === null && after.citizenSchools[jobless[0]] === null) {
+    assert.ok(after.citizenProfiles[jobless[0]].wealth >= cash + unemploymentBenefit - 1e-9, "benefits land in the citizen's own cash");
+  }
+  assert.ok(after.ledgerHistory.at(-1).entries.edicts < 0, "benefits are booked as edict spending");
+  const before = citizenBeliefs(after, jobless[0]).militarists;
+  assert.equal(game.issueEdict("conscription"), null);
+  const drafted = game.getSnapshot();
+  assert.equal(conscripts(drafted), drafted.citizenIds.filter((id) => drafted.citizenWorkplaces[id] === null && drafted.citizenSchools[id] === null).length);
+  if (drafted.citizenWorkplaces[jobless[0]] === null) assert.ok(citizenBeliefs(drafted, jobless[0]).militarists > before - 1e-9);
+  assert.equal(drafted.modifiers.militaryBonus, conscripts(drafted), "the flat bonus is replaced by actual draftees");
+  const scholar = drafted.citizenIds.find((id) => drafted.citizenProfiles[id].education === "college");
+  const intellect = citizenBeliefs(drafted, scholar).intellectuals;
+  assert.equal(game.place("church", 0, 60), true);
+  assert.equal(game.issueEdict("book-bbq"), null);
+  assert.ok(Math.abs(citizenBeliefs(game.getSnapshot(), scholar).intellectuals - intellect * 0.5) < 1e-9);
+});
