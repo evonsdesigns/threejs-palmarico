@@ -333,15 +333,20 @@ stock is conserved and revenue is credited exactly once.
 ### 9. Crime, unrest and security
 
 - [ ] Add spatial crime/liberty effects and actual police patrols/incidents.
-- [ ] Replace anonymous rebel counts with persistent rebel identities, recruitment,
+- [x] Replace anonymous rebel counts with persistent rebel identities, recruitment,
   hideouts and on-map raids/conflicts.
-- [ ] Implement protests, street uprisings and coups as developing events, not just
+  Disaffected citizens leave for a visible jungle hideout as named rebels; soldiers and
+  police capture them; outnumbered garrisons are raided. Raids are not yet on-map battles.
+- [x] Implement protests, street uprisings and coups as developing events, not just
   threshold-triggered game-over messages.
+  Strike pressure and coup risk build over months with warnings; strikes cut output for
+  two months. Street marches are not yet drawn.
 - [ ] Use actual employed officers/soldiers for dispatched orders and military duty.
   Current dispatch units stand in for pooled security staffing.
 - [ ] Extend existing targeted orders with resistance/escape, escorted detention and
   appropriate reactions from witnesses and relatives.
 - [ ] Tie amnesty and reintegration to individual rebels and improved conditions.
+  Amnesty now returns each rebel as the same citizen.
   Keep Arrest/Capture tied to police and Eliminate tied to a staffed Guard Station.
 
 ### 10. Complete the effects behind existing edicts

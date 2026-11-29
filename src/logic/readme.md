@@ -155,6 +155,26 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## Rebels, strikes and coups
+
+On personal-politics islands `unrest.ts` replaces the anonymous rebel count and the
+instant coup check. `rebelRecruits` (5% monthly chance, plus rebel and protest policy
+modifiers, at most two) picks adults with personal respect below 20 who belong to a
+faction whose respect is below 40, are not detained or targeted, are not heretics and
+have no children under 18; they leave `citizenIds` for `rebelBand`, keeping their profile.
+`rebels` mirrors the band's size. Each month `(military + police) / 6` rebels are captured
+(oldest first); a band larger than the army raids `(rebels − military) × $15` (booked as
+raids); ten or more rebels outnumbering soldiers and police two to one overthrow the
+regime. `advanceUnrest` raises strike pressure by `(unhappy share − 0.3) × 200` (at most
+40 a month, so a warning at 60 always comes first) and starts a two-month general strike
+at 100 (`productivityMultiplier` × 0.6 through `effectiveModifiers`); calm months lower it
+by 15. Coup risk grows by `(25 − militarist respect) × 2 + 5` while militarists are below
+25 with an army of at least 3, with warnings at 50 and 80; it falls by 10 otherwise and
+ends the game at 100. Rebellion runs before emigration each month. Amnesty returns the
+band as citizens; refusing an election adds strike pressure. The scene draws a hideout
+of up to six tents at the jungle tile farthest from the palace. Version 17 saves the band
+and unrest meters.
+
 ## Political history
 
 `history.ts` keeps `politicalHistory` (support and rounded faction respect at each month
@@ -282,13 +302,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 16 of the complete JSON island format, including
+`world-save.ts` defines version 17 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 16: profiles receive
+Version-1 files explicitly migrate to version 17: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

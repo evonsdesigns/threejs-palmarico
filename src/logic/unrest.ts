@@ -1,0 +1,89 @@
+import type { GameSnapshot } from "./game";
+import type { CitizenProfile } from "./citizen-profiles";
+import { citizenStatus } from "./citizens";
+import { factionIds } from "./island";
+import { childrenOf, isAdult, lifeRoll } from "./households";
+import { citizenBeliefs, membershipThreshold } from "./politics";
+import { citizenAge } from "./citizen-profiles";
+
+/**
+ * Rebels, protests and coups as developing threats. Rebels are former citizens who
+ * left for a jungle hideout; protests and coups build up over months, with warnings,
+ * before they strike. Thresholds and rates are Palmarico estimates.
+ */
+export interface Rebel {
+  citizenId: number;
+  joinedAt: number;
+  profile: CitizenProfile;
+}
+
+export interface Unrest {
+  /** 0–100: general strike pressure from widespread unhappiness. */
+  protest: number;
+  /** 0–100: army officers plotting when militarists are unhappy. */
+  coup: number;
+  /** Month the current general strike ends, if one is under way. */
+  strikeUntil: number | null;
+}
+
+export const recruitmentChance = 0.05;
+export const maxRecruitsPerMonth = 2;
+export const strikeMonths = 2;
+export const strikeProductivity = 0.6;
+export const protestWarning = 60;
+export const coupWarnings = [50, 80] as const;
+
+/** Citizens ready to take up arms: very low respect and a faction that dislikes El Presidente (respect below 40). */
+export function rebelRecruits(state: GameSnapshot, month: number, rate = recruitmentChance): number[] {
+  const busy = new Set([...state.prisoners.map((entry) => entry.citizenId), ...state.citizenOrders.map((order) => order.citizenId)]);
+  return state.citizenIds.filter((id) => {
+    if (busy.has(id) || !isAdult(state, id)) return false;
+    if (childrenOf(state, id).some((child) => citizenAge(state.citizenProfiles[child], month) < 18)) return false;
+    const status = citizenStatus(state, id);
+    if (!status || status.heretic || status.respect >= 20) return false;
+    const beliefs = citizenBeliefs(state, id);
+    if (!factionIds.some((faction) => beliefs[faction] >= membershipThreshold && state.factions[faction].respect < 40)) return false;
+    return lifeRoll(month, id, 11) < rate;
+  }).slice(0, maxRecruitsPerMonth);
+}
+
+/** Rebels the military and police capture this month. */
+export function rebelsCaptured(rebels: number, military: number, police: number): number {
+  return Math.min(rebels, Math.floor((military + police) / 6));
+}
+
+/** Money a raid takes when rebels outnumber soldiers. */
+export function raidLoot(rebels: number, military: number, money: number): number {
+  return rebels > military ? Math.min(Math.max(0, money), Math.ceil((rebels - military) * 15)) : 0;
+}
+
+/** Share of adults with respect below 30. */
+export function unhappyShare(state: GameSnapshot): number {
+  const adults = state.citizenIds.filter((id) => isAdult(state, id));
+  if (!adults.length) return 0;
+  return adults.filter((id) => (citizenStatus(state, id)?.respect ?? 50) < 30).length / adults.length;
+}
+
+/** Next month's protest and coup pressure, and whether a strike or coup breaks out. */
+export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number }) {
+  // Growth is capped so a strike is always preceded by a warning month.
+  let protest = input.unhappy > 0.3 ? unrest.protest + Math.min(40, (input.unhappy - 0.3) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
+  protest = Math.max(0, Math.min(100, protest));
+  let strikeUntil = unrest.strikeUntil !== null && unrest.strikeUntil > input.month ? unrest.strikeUntil : null;
+  let strikeStarted = false;
+  if (protest >= 100 && strikeUntil === null) {
+    strikeUntil = input.month + strikeMonths;
+    protest = 0;
+    strikeStarted = true;
+  }
+  const plotting = input.militaristRespect < 25 && input.military >= 3;
+  const coup = Math.max(0, Math.min(100, plotting ? unrest.coup + (25 - input.militaristRespect) * 2 + 5 : unrest.coup - 10));
+  const warnings: string[] = [];
+  if (unrest.protest < protestWarning && protest >= protestWarning) warnings.push("Workers are talking about a general strike.");
+  for (const level of coupWarnings) {
+    if (unrest.coup < level && coup >= level) warnings.push(level === 50 ? "There are rumors of discontent among army officers." : "Army officers are openly plotting a coup. Win back the militarists now.");
+  }
+  return { unrest: { protest: Math.round(protest), coup: Math.round(coup), strikeUntil }, strikeStarted, coupStruck: coup >= 100, warnings };
+}
+
+export const calmUnrest: Unrest = { protest: 0, coup: 0, strikeUntil: null };

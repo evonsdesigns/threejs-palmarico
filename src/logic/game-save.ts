@@ -25,7 +25,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog"
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest"
 >;
 
 export interface GameSave {
@@ -100,12 +100,7 @@ export function parseGameSave(value: unknown): GameSave {
     phase: enumValue(["petition", "campaign", "ballot"] as const), votingAt: monthIndex,
     opponentId: nullable(idValue), conduct: nullable(enumValue(["fair", "rigged"] as const)), intimidated: booleanValue,
   });
-  const parser: Parser<GameSave> = objectValue({
-    state: objectValue({
-      money: number, slushFund: numberValue(0), population: count, month: numberValue(1, 12, true),
-      year: numberValue(1950, 50000, true), paused: booleanValue, speed: enumValue(gameSpeeds),
-      placed: arrayValue(building, 10000), citizenIds: arrayValue(idValue), citizenNeeds: dictionaryValue(needs, numericKey),
-      citizenProfiles: dictionaryValue(objectValue({
+  const profile = objectValue({
         name: stringValue, bornAt: numberValue(0, Number.MAX_SAFE_INTEGER, true),
         arrivedAt: monthIndex, birthplace: enumValue(["Palmarico", "Overseas"] as const), wealth: numberValue(0),
         education: enumValue(["none", "high-school", "college"] as const),
@@ -115,7 +110,13 @@ export function parseGameSave(value: unknown): GameSave {
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
         spouseId: optional(idValue),
         parentIds: optional(arrayValue(idValue, 2)),
-      }), numericKey),
+      });
+  const parser: Parser<GameSave> = objectValue({
+    state: objectValue({
+      money: number, slushFund: numberValue(0), population: count, month: numberValue(1, 12, true),
+      year: numberValue(1950, 50000, true), paused: booleanValue, speed: enumValue(gameSpeeds),
+      placed: arrayValue(building, 10000), citizenIds: arrayValue(idValue), citizenNeeds: dictionaryValue(needs, numericKey),
+      citizenProfiles: dictionaryValue(profile, numericKey),
       lifeMode: enumValue(lifeModes),
       economyMode: enumValue(economyModes),
       housingMode: enumValue(housingModes),
@@ -134,6 +135,8 @@ export function parseGameSave(value: unknown): GameSave {
         opponentId: nullable(idValue), intimidated: booleanValue,
       }), 20),
       policyLog: arrayValue(objectValue({ month: monthIndex, text: stringValue }), 30),
+      rebelBand: arrayValue(objectValue({ citizenId: idValue, joinedAt: monthIndex, profile }), 10000),
+      unrest: objectValue({ protest: score, coup: score, strikeUntil: nullable(monthIndex) }),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
         attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
@@ -201,6 +204,7 @@ export function parseGameSave(value: unknown): GameSave {
   const living = new Set(state.citizenIds);
   const buildingAt = (index: number) => state.placed[index] ?? invalidSave("game.state", "missing building reference");
   uniqueIds(state.citizenIds, "game.state.citizenIds");
+  uniqueIds([...state.citizenIds, ...state.rebelBand.map((rebel) => rebel.citizenId)], "game.state.rebelBand");
   uniqueIds(state.placed.map((entry) => entry.id), "game.state.placed");
   uniqueIds(state.touristGuests.flat(), "game.state.touristGuests");
   uniqueIds(state.citizenOrders.map((entry) => entry.id), "game.state.citizenOrders");
@@ -387,5 +391,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
-  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog",
+  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest",
 ];

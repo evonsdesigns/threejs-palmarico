@@ -119,6 +119,17 @@ months' change (which factions moved and which decisions came before it), lists 
 elections and recent decisions such as edicts issued or cancelled, refused petitions
 and rigged ballots.
 
+**Rebels, strikes and coups build up.** The most disaffected adults (respect below
+20, belonging to a faction that dislikes you, and without young children) may leave
+town to join the rebels at a jungle hideout you can see grow, tent by tent. Each month
+soldiers and police capture some; when rebels outnumber your soldiers they raid the
+treasury; ten or more rebels outnumbering your forces two to one overthrow you. When
+over 30% of adults are unhappy, strike pressure builds (with a warning at 60%) until a
+two-month general strike cuts output. Unhappy militarists with an army behind them
+plot a coup over several months, with rumors at 50% and open plotting at 80% before
+they strike. The Almanac's Security section shows rebels, forces and both meters.
+Amnesty brings rebels home as the same people. Rates are Palmarico estimates.
+
 **Immigration and emigration** follow how the island looks to outsiders. Each month
 prospective immigrants rate its attractiveness from open jobs, average pay, homes with
 room, residents' wellbeing and approval (shown in the Almanac's Migration section).
@@ -296,7 +307,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 16 without replaying historical
+save/load. Version-1/2 saves migrate to version 17 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

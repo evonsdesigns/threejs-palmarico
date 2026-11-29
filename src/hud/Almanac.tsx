@@ -73,6 +73,17 @@ const Almanac: React.FC = () => {
         ))}
       </div>
       <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
+      {personalPolitics(state) && <div className="almanac__section" aria-label="Security">
+        <strong>Security</strong>
+        <div>Rebels in the jungle: {state.rebelBand.length}{state.rebelBand.length ? ` (longest-serving: ${state.rebelBand[0].profile.name})` : ""} · soldiers {Math.round(state.military)} · police {Math.round(state.police)}
+          {state.rebelBand.length > state.military ? " · outnumbered: expect raids" : ""}</div>
+        <div title="Builds while more than 30% of adults have respect below 30; at 100 a two-month general strike cuts output.">
+          Strike pressure {state.unrest.protest}%{state.unrest.strikeUntil !== null && state.unrest.strikeUntil > currentMonthIndex(state) ? ` · general strike for ${state.unrest.strikeUntil - currentMonthIndex(state)} more month(s)` : ""}
+        </div>
+        <div title="Builds while militarist respect is below 25 with an army of 3 or more; at 100 the army seizes power.">
+          Coup risk {state.unrest.coup}%{state.unrest.coup >= 80 ? " · officers are plotting" : state.unrest.coup >= 50 ? " · rumors among officers" : ""}
+        </div>
+      </div>}
       <div className="almanac__section" aria-label="Political history">
         <strong>Political history</strong>
         {state.politicalHistory.length >= 2 ? (() => {
@@ -124,7 +135,7 @@ const Almanac: React.FC = () => {
       <div className="almanac__section">
         <strong>Island</strong>
         <div>Tourists {state.tourists} · Tourism income ${Math.round(state.tourismIncome)}/mo</div>
-        <div>Educated: High school {Math.floor(state.educated.highSchool)}, College {Math.floor(state.educated.college)} · Rebels {state.rebels}</div>
+        <div>Educated: High school {Math.floor(state.educated.highSchool)}, College {Math.floor(state.educated.college)}{personalPolitics(state) ? "" : ` · Rebels ${state.rebels}`}</div>
         {state.employmentMode === "individual" && <div>Employed: {state.citizenIds.filter((id) => state.citizenWorkplaces[id] !== null).length}/{state.population} · Payroll ${state.buildingPayroll.reduce((sum, amount) => sum + amount, 0)}/mo</div>}
         {state.recruitmentOrders.map((order) => <div key={order.id}>
           Recruit #{order.id}: {order.education === "college" ? "college" : "high-school"} · ${order.cost} paid · {buildings.find((building) => building.id === order.buildingType)!.name}

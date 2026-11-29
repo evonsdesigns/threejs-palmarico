@@ -26,6 +26,7 @@ import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
+import { RebelCamp } from "./rebel-camp";
 
 const FARM_FIELD_REACH = 2;
 /** Treasury for islands started by the dev server (showcase and ?normal-start). */
@@ -76,6 +77,7 @@ class GameScene {
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly freighters = new Freighters(this.scene);
+  private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
   private pointerDown: { x: number; y: number } | null = null;
   private roadStroke = false;
   private removingRoads = false;
@@ -97,7 +99,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 16, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 17, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -169,6 +171,7 @@ class GameScene {
       game.restoreSave(save.game);
       this.clearedSites.clear();
       this.carts.clear(game.getSnapshot());
+      this.rebelCamp.reset();
       this.freighters.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
@@ -266,6 +269,7 @@ class GameScene {
       this.carts.sync(snapshot);
       this.freighters.sync(snapshot);
     }
+    if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
@@ -740,6 +744,26 @@ class GameScene {
       this.terrain.unlockTile(slot.tileX, slot.tileZ);
       this.trees.splice(index, 1);
     }
+  }
+
+  /** The jungle tile farthest from the palace, clear of buildings: where rebels hide. */
+  private findHideout(): THREE.Vector3 | null {
+    const palace = game.getSnapshot().placed.find((building) => building.type === "palace");
+    if (!palace) return null;
+    const footprints = game.getSnapshot().placed.map(buildingFootprint);
+    let best: { x: number; z: number; distance: number } | null = null;
+    for (let tz = -this.terrain.half; tz < this.terrain.half; tz += 2) {
+      for (let tx = -this.terrain.half; tx < this.terrain.half; tx += 2) {
+        if (this.terrain.tileType(tx, tz) !== "jungle") continue;
+        const x = (tx + 0.5) * GRID_TILE_SIZE;
+        const z = (tz + 0.5) * GRID_TILE_SIZE;
+        const height = this.terrainHeight(x, z);
+        if (height === null || height < 1.2 || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 12))) continue;
+        const distance = Math.hypot(x - palace.x, z - palace.z);
+        if (!best || distance > best.distance) best = { x, z, distance };
+      }
+    }
+    return best ? new THREE.Vector3(best.x, this.terrainHeight(best.x, best.z) ?? 0, best.z) : null;
   }
 
   /** Terrain under and around a footprint, one sample per tile. */

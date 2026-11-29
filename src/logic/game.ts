@@ -12,6 +12,7 @@ import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEduca
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { deriveFactions, personalPolitics } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
+import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
@@ -425,6 +426,10 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
+  rebelBand: Rebel[];
+  /** Protest and coup pressure, and any general strike under way. */
+  unrest: Unrest;
   /** Monthly support and faction respect (24 months), every election held, and recent policy decisions. */
   politicalHistory: PoliticalMonth[];
   electionHistory: ElectionResult[];
@@ -832,6 +837,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
+    rebelBand: [], unrest: calmUnrest,
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -888,9 +894,11 @@ export class GameState {
     this.listeners.forEach((listener) => listener());
   }
 
-  private effectiveModifiers(activeEdicts = this.state.activeEdicts) {
+  private effectiveModifiers(activeEdicts = this.state.activeEdicts, unrest = this.state.unrest, month = currentMonthIndex(this.state)) {
     const combined = combineEdictModifiers(this.baseModifiers, activeEdicts.map((entry) => entry.id));
     combined.superpowerAdjustments = { ...this.baseModifiers.superpowerAdjustments };
+    // A general strike cuts output while it lasts.
+    if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
     return combined;
   }
 
@@ -1163,6 +1171,50 @@ export class GameState {
       notice: "Families enabled. Adults may marry and have children; retirees stop working at 65. Existing citizens keep their ages, jobs and cash.",
     });
     return null;
+  }
+
+  /**
+   * Rebels as people: the most disaffected leave for the jungle, soldiers and police
+   * capture some, outnumbered garrisons are raided, and protests and coups build up.
+   */
+  private advanceRebellion() {
+    if (!personalPolitics(this.state) || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const { military, police } = this.state;
+    const rate = recruitmentChance + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100;
+    const recruits = rebelRecruits(this.state, month, Math.max(0, rate));
+    let band = [...this.state.rebelBand, ...recruits.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId] }))];
+    const captured = rebelsCaptured(band.length, military, police);
+    band = band.slice(captured);
+    const loot = raidLoot(band.length, military, this.state.money);
+    if (loot) this.note("raids", -loot);
+    const leaving = new Set(recruits);
+    const citizenIds = recruits.length ? this.state.citizenIds.filter((id) => !leaving.has(id)) : this.state.citizenIds;
+    const developing = advanceUnrest(this.state.unrest, {
+      unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
+      military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5,
+    });
+    const overthrown = band.length >= 10 && band.length > 2 * (military + police);
+    const gameOver = overthrown ? "El Presidente has been overthrown by the rebels." : developing.coupStruck ? "The military has staged a coup." : null;
+    const events = [
+      ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
+      ...(captured ? [`Soldiers and police captured ${captured} rebel(s)`] : []),
+      ...(loot ? [`Rebels raided the treasury for $${loot.toLocaleString()}`] : []),
+      ...(developing.strikeStarted ? ["A general strike has begun: output falls for two months"] : []),
+      ...developing.warnings.map((warning) => warning.replace(/\.$/, "")),
+    ];
+    if (!events.length && !gameOver && developing.unrest.protest === this.state.unrest.protest && developing.unrest.coup === this.state.unrest.coup
+      && developing.unrest.strikeUntil === this.state.unrest.strikeUntil) return;
+    const money = this.state.money - loot;
+    const modifiers = this.effectiveModifiers(this.state.activeEdicts, developing.unrest, month);
+    this.update({
+      citizenIds, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest, money,
+      gameOver: gameOver ?? this.state.gameOver, paused: Boolean(gameOver) || this.state.paused,
+      ...calculate(this.state.placed, citizenIds.length, this.state.educated, modifiers, money, this.state.superpowers, month, citizenIds.length - this.state.prisoners.length,
+        this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds })),
+      ...(gameOver || events.length ? { notice: gameOver ?? `${events.join(". ")}.` } : {}),
+      ...(gameOver ? { policyLog: recordPolicy(this.state.policyLog, month, gameOver) } : {}),
+    });
   }
 
   /** Unhappy households without a job or home of their own may leave (at most two a month). */
@@ -1725,7 +1777,8 @@ export class GameState {
       const modifiers = this.effectiveModifiers();
       this.update({
         election: null, electionRefusals, nextElectionAt: monthIndex + 24, paused: false, superpowers,
-        rebels: this.state.rebels + Math.min(3, electionRefusals - 1),
+        rebels: personalPolitics(this.state) ? this.state.rebels : this.state.rebels + Math.min(3, electionRefusals - 1),
+        ...(personalPolitics(this.state) ? { unrest: { ...this.state.unrest, protest: Math.min(100, this.state.unrest.protest + 20 * electionRefusals) } } : {}),
         ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
         notice: `Election refused. Liberty and intellectual respect fell.${electionRefusals > 1 ? " Repeated refusals are provoking unrest." : ""}`,
         policyLog: recordPolicy(this.state.policyLog, monthIndex, "Refused the election petition"),
@@ -1902,7 +1955,16 @@ export class GameState {
         }
         break;
       }
-      case "amnesty": rebels = 0; break;
+      case "amnesty": {
+        rebels = 0;
+        // Rebels lay down their arms and come home with their old lives.
+        if (this.state.rebelBand.length) {
+          citizenIds = [...citizenIds, ...this.state.rebelBand.map((rebel) => rebel.citizenId)];
+          citizenProfiles = { ...citizenProfiles, ...Object.fromEntries(this.state.rebelBand.map((rebel) => [rebel.citizenId, rebel.profile])) };
+          rewardNotice = ` ${this.state.rebelBand.length} rebel(s) came home.`;
+        }
+        break;
+      }
       case "early-election": election = createElectionCampaign(this.state, monthIndex); break;
       case "open-jails": {
         const exiles = new Set(prisoners.map((entry) => entry.citizenId));
@@ -1927,6 +1989,7 @@ export class GameState {
     educated = { highSchool: Math.min(educated.highSchool, population), college: Math.min(educated.college, Math.max(0, population - educated.highSchool)) };
     this.update({
       money, slushFund, rebels, prisoners, citizenIds, citizenProfiles, population, superpowers, rngSeed, activeEdicts, issuedOnce, edictCooldowns, election,
+      ...(edict.event === "amnesty" ? { rebelBand: [] } : {}),
       targetingEdict: null,
       inspectedCitizen: citizenId !== undefined && citizenIds.includes(citizenId) ? citizenId : this.state.inspectedCitizen,
       lastCitizenEdict: citizenId === undefined ? this.state.lastCitizenEdict : { id: edictId, citizenId },
@@ -2232,15 +2295,19 @@ export class GameState {
       return !status.heretic && !status.prisoner;
     }).length;
     const disaffected = Object.values(current.factions).reduce((sum, faction) => sum + (faction.respect < 25 ? faction.share * politicalParticipants : 0), 0);
+    // Islands with personal politics track rebels as people and build up coups in `advanceRebellion`.
+    const personal = personalPolitics(this.state);
     let rebels = this.state.rebels;
-    for (let citizen = 0; citizen < Math.floor(disaffected); citizen++) if (random() < Math.max(0, 0.025 + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100)) rebels++;
-    rebels = Math.max(0, rebels - Math.floor(Math.min(rebels, current.jailCapacity)));
+    if (!personal) {
+      for (let citizen = 0; citizen < Math.floor(disaffected); citizen++) if (random() < Math.max(0, 0.025 + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100)) rebels++;
+      rebels = Math.max(0, rebels - Math.floor(Math.min(rebels, current.jailCapacity)));
+    }
     const military = current.military;
     const police = current.police;
-    const raided = rebels > military ? Math.min(this.state.money, Math.ceil((rebels - military) * 10)) : 0;
+    const raided = !personal && rebels > military ? Math.min(this.state.money, Math.ceil((rebels - military) * 10)) : 0;
     let gameOver: string | null = null;
-    if (rebels >= 10 && rebels > 2 * (military + police)) gameOver = "El Presidente has been overthrown by the rebels.";
-    if (current.factions.militarists.respect < 15 && military >= 8) gameOver = "The military has staged a coup.";
+    if (!personal && rebels >= 10 && rebels > 2 * (military + police)) gameOver = "El Presidente has been overthrown by the rebels.";
+    if (!personal && current.factions.militarists.respect < 15 && military >= 8) gameOver = "The military has staged a coup.";
 
     const superpowers = { ...this.state.superpowers };
     for (const power of ["us", "ussr"] as const) {
@@ -2354,6 +2421,8 @@ export class GameState {
       });
     }
     this.collectRent();
+    // The most disaffected may take up arms before others give up and emigrate.
+    this.advanceRebellion();
     this.advanceEmigration();
     this.advanceLifeMonth();
     this.advanceElectionMonth();

@@ -214,7 +214,7 @@ test("version-8 world files migrate to an all-adult population with no invented 
   delete legacy.game.state.lifeMode;
   for (const key of ["economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade", "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue"]) delete legacy.game.state[key];
   const migrated = parseWorldSave(structuredClone(legacy));
-  assert.equal(migrated.version, 16);
+  assert.equal(migrated.version, 17);
   assert.equal(migrated.game.state.lifeMode, "adults");
   const smuggled = structuredClone(legacy);
   smuggled.game.state.citizenProfiles[1].spouseId = 2;
