@@ -216,7 +216,10 @@ starved. Saves are version 22 (`foodStocks`, `mealsEaten`, `foodReport`).
 `overlays.ts` scores any spot 0–1 (good = 1): crime `1 − crime/15`, pollution
 `1 − pollution/10`, beauty `0.35 + beauty/12`, liberty `1 − pressure/12` (all from
 `neighborhoodAtPoint`, the same model as home neighborhoods), police coverage
-`coverage/0.6`, and per-tile soil or ore scores. `overlay` in the snapshot (UI only) selects
+`coverage/0.6`, services (the mean over the four needs of nearest-operating-provider
+reach, full within 40 and none beyond 160), jobs (`jobs / (jobs + housing)` within 90;
+0.5 with neither), profit (`0.5 + profit/600` under a building, `null` and undrawn
+elsewhere), and per-tile soil or ore scores. `overlay` in the snapshot (UI only) selects
 one; the scene draws one translucent square per two tiles of land, recoloured whenever
 the overlay, buildings, staffing or selected crop change.
 

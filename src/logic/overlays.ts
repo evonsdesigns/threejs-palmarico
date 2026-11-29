@@ -1,4 +1,6 @@
-import type { FarmCrop, GameSnapshot } from "./game";
+import { buildings, buildingUpkeep, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
+import { GRID_TILE_SIZE } from "./grid";
+import { citizenNeedIds, citizenServiceNeeds } from "./citizen-needs";
 import { policeCoverage } from "./crime";
 import { neighborhoodAtPoint } from "./neighborhood";
 import { cropTileScore, oreTileScore, type TileSample } from "./resources";
@@ -8,7 +10,7 @@ import { cropTileScore, oreTileScore, type TileSample } from "./resources";
  * (green) and 0 poor (red), so players can see where to build. Scales are Palmarico
  * estimates matched to the underlying effects.
  */
-export const overlayIds = ["crime", "pollution", "beauty", "liberty", "police", "soil", "ore"] as const;
+export const overlayIds = ["crime", "pollution", "beauty", "liberty", "police", "services", "jobs", "profit", "soil", "ore"] as const;
 export type OverlayId = typeof overlayIds[number];
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
@@ -19,14 +21,75 @@ export const overlayDetails: Record<OverlayId, { label: string; legend: string }
   beauty: { label: "Beauty", legend: "Green is near fountains, statues and nature; red has nothing pleasant nearby." },
   liberty: { label: "Liberty", legend: "Green is free; red is watched by police, soldiers and prisons." },
   police: { label: "Police coverage", legend: "Green is where staffed police solve most robberies; red has no police nearby." },
+  services: { label: "Services", legend: "Green is within easy reach of staffed food, health, religion and entertainment; red lacks them." },
+  jobs: { label: "Jobs", legend: "Green has more nearby jobs than residents to fill them; red has many residents and few jobs." },
+  profit: { label: "Profit", legend: "Each building's monthly income minus upkeep and wages: green earns, yellow breaks even, red loses money." },
   soil: { label: "Soil", legend: "How well each tile suits the farm crop selected in the build menu." },
   ore: { label: "Ore", legend: "Promise for mining: rocky high ground is best." },
 };
 
-type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation">;
+type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll">>;
 
-export function overlayScore(id: OverlayId, state: OverlayState, x: number, z: number, tile: TileSample, crop: FarmCrop): number {
+/** Distance within which a service counts as fully in reach, and beyond which it does not count. */
+export const serviceReach = { full: 40, none: 160 };
+/** Radius used to compare nearby jobs with nearby residents. */
+export const jobRadius = 90;
+/** Monthly profit that shows as fully green (or, negative, fully red). */
+export const profitScale = 300;
+
+const definition = (building: PlacedBuilding) => buildings.find((item) => item.id === building.type)!;
+const providerCache = new WeakMap<object, PlacedBuilding[][]>();
+
+/** Operating providers for each citizen need, cached per snapshot. */
+function providers(state: OverlayState): PlacedBuilding[][] {
+  let cached = providerCache.get(state.buildingOperation);
+  if (!cached) {
+    cached = citizenNeedIds.map((need) => state.placed.filter((building, index) => !building.underConstruction
+      && state.buildingOperation[index] > 0 && citizenServiceNeeds(building).includes(need)));
+    providerCache.set(state.buildingOperation, cached);
+  }
+  return cached;
+}
+
+export function serviceScore(state: OverlayState, x: number, z: number): number {
+  const lists = providers(state);
+  return lists.reduce((sum, list) => {
+    const nearest = Math.min(...list.map((building) => Math.hypot(building.x - x, building.z - z)));
+    return sum + (1 - clamp01((nearest - serviceReach.full) / (serviceReach.none - serviceReach.full)));
+  }, 0) / lists.length;
+}
+
+export function jobScore(state: OverlayState, x: number, z: number): number {
+  let jobs = 0;
+  let homes = 0;
+  state.placed.forEach((building) => {
+    if (building.underConstruction || Math.hypot(building.x - x, building.z - z) > jobRadius) return;
+    const item = definition(building);
+    jobs += item.jobs;
+    homes += item.housing;
+  });
+  if (!jobs && !homes) return 0.5;
+  return clamp01(jobs / (jobs + homes));
+}
+
+/** Profit score for tiles under a building; null elsewhere (left undrawn). */
+export function profitScore(state: OverlayState, x: number, z: number): number | null {
+  const index = state.placed.findIndex((building) => {
+    const [width, depth] = definition(building).tiles;
+    return Math.abs(building.x - x) <= (width + 1) * GRID_TILE_SIZE / 2 && Math.abs(building.z - z) <= (depth + 1) * GRID_TILE_SIZE / 2;
+  });
+  if (index < 0) return null;
+  const building = state.placed[index];
+  if (building.type === "road") return null;
+  const profit = (state.buildingIncome?.[index] ?? 0) - (building.underConstruction ? 0 : buildingUpkeep(building)) - (state.buildingPayroll?.[index] ?? 0);
+  return clamp01(0.5 + profit / profitScale / 2);
+}
+
+export function overlayScore(id: OverlayId, state: OverlayState, x: number, z: number, tile: TileSample, crop: FarmCrop): number | null {
   switch (id) {
+    case "services": return serviceScore(state, x, z);
+    case "jobs": return jobScore(state, x, z);
+    case "profit": return profitScore(state, x, z);
     case "soil": return cropTileScore(tile, crop);
     case "ore": return oreTileScore(tile);
     case "police": return clamp01(policeCoverage(state, x, z) / 0.6);

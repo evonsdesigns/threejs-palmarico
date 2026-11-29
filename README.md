@@ -134,8 +134,10 @@ or election support, one at a time. Hover for any month's value; a table lists t
 
 **Map overlays.** The View panel's Map overlay buttons colour the whole island from red
 (poor) through yellow to green (good) for crime, pollution, beauty, liberty, police
-coverage, soil for the farm crop selected in the build menu, or ore. They update as you
-build.
+coverage, service reach (staffed food, health, religion and entertainment nearby), jobs
+(nearby jobs against nearby homes), soil for the farm crop selected in the build menu, or
+ore. Profit colours only the ground under each building by its monthly income minus
+upkeep and wages. They update as you build.
 
 **Tourists are individuals.** Each visitor has a home city, a class (budget, middle
 or wealthy), a holiday budget and a stay of one to three months. They arrive through a

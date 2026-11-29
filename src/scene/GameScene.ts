@@ -842,7 +842,9 @@ class GameScene {
         if (!sample || sample.height < 0.6) continue;
         const x = (tx + step / 2) * GRID_TILE_SIZE;
         const z = (tz + step / 2) * GRID_TILE_SIZE;
-        color.setHex(overlayColor(overlayScore(overlay, state, x, z, sample, farmCrop)));
+        const score = overlayScore(overlay, state, x, z, sample, farmCrop);
+        if (score === null) continue;
+        color.setHex(overlayColor(score));
         matrix.makeTranslation(x, (this.terrainHeight(x, z) ?? sample.height) + 0.3, z);
         this.infoOverlay.setMatrixAt(count, matrix);
         this.infoOverlay.setColorAt(count, color);
