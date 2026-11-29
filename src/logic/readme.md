@@ -117,10 +117,18 @@ balance and are paid only by actual sales, so revenue is credited exactly once.
    delivers ordered inputs. Imports cost 25% over the export price, are limited by
    treasury funds and remaining input storage, and wait in `inbound` until hauled.
 
+Each month also records `goodsFlow.routes` (source, destination, good, loads). The
+scene's `Carts` draws up to three donkey carts per route along the residents'
+road-aware path (straight line if none), and `Freighters` sends a ship to each staffed
+Dock when `lastTrade.freighter` is set. Both are visual only, cleared on load, and never
+replay the loaded month. New islands start with a finished, free Dock on the nearest
+shore (east, south, west, then north); `initializeIsland` accepts it as an optional
+third starting building so islands without a usable shore still start.
+
 Prices reuse the aggregate per-load values: crop revenue, logs $160, fish $110, mine
 prices, and products at a typical input price plus the factory's value added. Ranches,
 markets, tourism and services keep their existing income. Demolition discards a
-building's stock. Carts are not yet visible and hauling does not use road routes.
+building's stock. Hauling capacity still uses straight-line distance, not the drawn route.
 All limits, rates, timings and prices are Palmarico estimates.
 
 ## Roads and pedestrian travel

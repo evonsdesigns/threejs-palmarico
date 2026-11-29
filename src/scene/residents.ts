@@ -354,6 +354,29 @@ export class Residents {
     this.syncSelection();
   }
 
+  /**
+   * Walkable route between the edges of two buildings, using the residents' road-aware
+   * navigation. Returns world points, or null when no route exists.
+   */
+  routeBetween(from: number, to: number): { x: number; z: number }[] | null {
+    const edge = (index: number) => {
+      const bounds = this.bounds[index];
+      if (!bounds) return [];
+      const min = this.tileAt(bounds.minX, bounds.minZ);
+      const max = this.tileAt(bounds.maxX, bounds.maxZ);
+      const tiles: GridTile[] = [];
+      for (let x = min.x; x <= max.x; x++) tiles.push({ x, z: min.z - 1 }, { x, z: max.z + 1 });
+      for (let z = min.z; z <= max.z; z++) tiles.push({ x: min.x - 1, z }, { x: max.x + 1, z });
+      return tiles.filter((tile) => this.walkable(tile));
+    };
+    const starts = edge(from);
+    const goals = edge(to);
+    if (!starts.length || !goals.length) return null;
+    const path = findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile),
+      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
+    return path?.length ? path.map((tile) => this.center(tile)) : null;
+  }
+
   /** Crew membership only changes with queue order, not with each progress update. */
   private crewKey(state: GameSnapshot) {
     return state.constructionSites.map((site) => `${site.buildingId}${site.priority ? "!" : ""}`).join(",");

@@ -1,0 +1,83 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { GameState } from "../src/logic/game.ts";
+import { defaultIslandModifiers } from "../src/logic/island.ts";
+import { advanceInventory, total } from "../src/logic/inventory.ts";
+import { Carts } from "../src/scene/carts.ts";
+import { Freighters } from "../src/scene/ships.ts";
+
+test("islands may start with a Dock after the palace and farm, and nothing else", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", life: "adults" });
+  const dock = game.getSnapshot().placed.find((building) => building.type === "dock");
+  assert.ok(dock && !dock.underConstruction, "the starting Dock is finished and free");
+  assert.equal(game.getSnapshot().money, 3000);
+  assert.throws(() => new GameState().initializeIsland([{ type: "palace", x: 0, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "market", x: 60, z: 0 }]), /Invalid starting settlement/);
+});
+
+function world() {
+  const placed = [
+    { id: 1, type: "farm", crop: "coffee", x: 0, z: 0 },
+    { id: 2, type: "dock", x: 60, z: 0, rotation: 1 },
+    { id: 3, type: "teamsters-office", x: 30, z: 30 },
+  ];
+  return {
+    placed, inventories: { 1: { coffee: 4 } }, inbound: {}, money: 0,
+    buildingOperation: placed.map(() => 1), buildingProductivity: placed.map(() => 1), powered: placed.map(() => false),
+    food: 0, population: 8, modifiers: { ...defaultIslandModifiers }, nextFreighterAt: 9999,
+  };
+}
+
+test("monthly hauling records each route with the loads it carried", () => {
+  const result = advanceInventory(world(), 100);
+  const route = result.routes.find((entry) => entry.from === 1 && entry.to === 2);
+  assert.equal(route.good, "coffee");
+  assert.ok(Math.abs(result.routes.reduce((sum, entry) => sum + entry.loads, 0) - result.hauled) < 1e-9);
+  assert.equal(total(result.inventories[2]), route.loads);
+});
+
+test("carts follow last month's routes once, finish their trip and are not replayed after loading", () => {
+  const scene = new THREE.Scene();
+  const state = world();
+  const result = advanceInventory(state, 100);
+  const snapshot = { placed: state.placed, goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes } };
+  const carts = new Carts(scene, () => 2, () => null);
+  carts.sync(snapshot);
+  const started = carts.count;
+  assert.ok(started >= 1 && started <= 3);
+  carts.sync(snapshot);
+  assert.equal(carts.count, started, "the same month does not spawn twice");
+  carts.update(0.5);
+  const moving = scene.children.find((child) => child.visible && child.position.x > 0);
+  assert.ok(moving, "a cart has left the farm toward the dock");
+  for (let step = 0; step < 40; step++) carts.update(0.5);
+  assert.equal(carts.count, 0, "carts disappear on arrival");
+  assert.equal(scene.children.length, 0);
+  const next = { ...snapshot, goodsFlow: { ...snapshot.goodsFlow } };
+  carts.clear(next);
+  carts.sync(next);
+  assert.equal(carts.count, 0, "a loaded month is not replayed");
+});
+
+test("freighters sail to each operating dock, moor and leave", () => {
+  const scene = new THREE.Scene();
+  const freighters = new Freighters(scene);
+  const state = { ...world(), lastTrade: { month: 100, exports: 500, imports: 0, airCargo: false, freighter: true } };
+  freighters.sync(state);
+  assert.equal(freighters.count, 1);
+  const ship = scene.children[0];
+  const start = ship.position.clone();
+  freighters.update(6);
+  assert.ok(ship.position.distanceTo(start) > 100, "the ship reached the berth");
+  assert.ok(Math.abs(ship.position.x - (60 + 8 + 5)) < 1, "berth lies in front of the dock's sea edge");
+  freighters.update(4);
+  freighters.update(0.1);
+  freighters.update(6);
+  assert.equal(freighters.count, 0);
+  freighters.sync({ ...state, lastTrade: { ...state.lastTrade, freighter: false } });
+  assert.equal(freighters.count, 0, "no ship without a freighter call");
+  freighters.sync({ ...state, buildingOperation: [1, 0, 1], lastTrade: { ...state.lastTrade, month: 103 } });
+  assert.equal(freighters.count, 0, "an unstaffed dock gets no ship");
+});

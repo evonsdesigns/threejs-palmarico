@@ -86,8 +86,12 @@ export const total = (stock: Stock | undefined) => Object.values(stock ?? {}).re
 const add = (stock: Stock, good: Commodity, amount: number) => { stock[good] = (stock[good] ?? 0) + amount; };
 const clean = (stock: Stock): Stock => Object.fromEntries(Object.entries(stock).filter(([, amount]) => (amount ?? 0) > 1e-9)) as Stock;
 
+/** One month's deliveries along a route, by building ID, for cart animation and inspection. */
+export interface HaulRoute { from: number; to: number; good: Commodity; loads: number }
+
 export interface InventoryMonth {
   inventories: Inventories;
+  routes: HaulRoute[];
   /** Imported goods waiting at a Dock or Airport to be hauled to factories. */
   inbound: Inventories;
   imported: Partial<Record<Commodity, number>>;
@@ -167,6 +171,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   let teamsterBudget = state.placed.reduce((sum, building, index) => building.type === "teamsters-office" && built[index]
     ? sum + state.buildingOperation[index] * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 : sum, 0);
   let hauled = 0;
+  const routes: HaulRoute[] = [];
   const distance = (a: number, b: number) => Math.hypot(state.placed[a].x - state.placed[b].x, state.placed[a].z - state.placed[b].z);
   const factoriesUsing = (good: Commodity, except: number) => state.placed.flatMap((target, index) => index !== except && built[index]
     && isFactory(target.type) && (buildingEffects[target.type].consumes ?? []).includes(good as Good) ? [index] : []);
@@ -187,6 +192,11 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
     teamsterBudget -= spent - fromSelf;
     add(stockOf(state.placed[target].id), good, loads);
     hauled += loads;
+    const from = state.placed[source].id;
+    const to = state.placed[target].id;
+    const route = routes.find((entry) => entry.from === from && entry.to === to && entry.good === good);
+    if (route) route.loads += loads;
+    else routes.push({ from, to, good, loads });
     return loads;
   };
   // Gateway crews carry 1 load a month themselves; teamsters carry the rest.
@@ -290,7 +300,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
     return result;
   };
   return {
-    inventories: cleanAll(inventories), inbound: cleanAll(inbound), harvested, processed, hauled, sold, imported,
+    inventories: cleanAll(inventories), inbound: cleanAll(inbound), routes, harvested, processed, hauled, sold, imported,
     revenue: Math.round(revenue), importCost: Math.round(importCost), fullStorage, freighterArrived, airCargoFlew, nextFreighterAt,
   };
 }

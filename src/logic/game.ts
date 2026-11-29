@@ -9,7 +9,7 @@ import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCit
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
-import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Inventories } from "./inventory";
+import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
@@ -189,6 +189,8 @@ export function buildingFootprint(building: Pick<PlacedBuilding, "type" | "x" | 
 }
 
 export const starterBuildings: readonly BuildingType[] = ["palace", "farm"];
+/** Every island also starts with a Dock when its shore has room for one. */
+export const starterDock: BuildingType = "dock";
 
 export interface PlacedBuilding {
   type: BuildingType;
@@ -352,7 +354,7 @@ export interface GameSnapshot {
   /** Last month's trade through the Dock and Airport. */
   lastTrade: { month: number; exports: number; imports: number; airCargo: boolean; freighter: boolean } | null;
   /** Last month's goods movement, for inspection. */
-  goodsFlow: { harvested: number; processed: number; hauled: number; fullStorage: number[] };
+  goodsFlow: { harvested: number; processed: number; hauled: number; fullStorage: number[]; routes: HaulRoute[] };
   goods: Record<Good, { produced: number; processed: number }> ;
   powered: boolean[];
   power: PowerSummary;
@@ -747,7 +749,7 @@ export class GameState {
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
     constructionMode: "instant", constructionSites: [], lifeMode: "adults",
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
-    goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [] },
+    goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
     notice: "Loading the island...",
   };
@@ -792,6 +794,7 @@ export class GameState {
       ...this.state, ...state, ...calculated,
       nextElectionYear: Math.floor(state.nextElectionAt / 12),
       inspectedBuilding: null, inspectedCitizen: null, selected: null, targetingEdict: null,
+      goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
       notice: "Island loaded.",
     };
@@ -924,7 +927,8 @@ export class GameState {
    */
   initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; money?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
-    if (placed.length !== starterBuildings.length || placed.some((item, index) => item.type !== starterBuildings[index])) {
+    const expected = placed.length === starterBuildings.length + 1 ? [...starterBuildings, starterDock] : starterBuildings;
+    if (placed.length !== expected.length || placed.some((item, index) => item.type !== expected[index])) {
       throw new Error("Invalid starting settlement.");
     }
     this.initialized = true;
@@ -2005,7 +2009,7 @@ export class GameState {
         goodsFlow: {
           harvested: Object.values(inventory.harvested).reduce((sum, amount) => sum + (amount ?? 0), 0),
           processed: Object.values(inventory.processed).reduce((sum, amount) => sum + (amount ?? 0), 0),
-          hauled: inventory.hauled, fullStorage: inventory.fullStorage,
+          hauled: inventory.hauled, fullStorage: inventory.fullStorage, routes: inventory.routes,
         },
       } : {}),
       rebels,

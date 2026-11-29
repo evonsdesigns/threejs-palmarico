@@ -3,7 +3,7 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { Terrain } from "../logic/terrain";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings } from "../logic/game";
+import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
 import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
@@ -22,6 +22,8 @@ import type { WorldBuilding } from "../logic/game";
 import { parseWorldSave, type WorldSave } from "../logic/world-save";
 import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
+import { Carts } from "./carts";
+import { Freighters } from "./ships";
 
 const FARM_FIELD_REACH = 2;
 /** Treasury for islands started by the dev server (showcase and ?normal-start). */
@@ -69,6 +71,8 @@ class GameScene {
   private readonly placedModels: THREE.Group[] = [];
   private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
+  private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
+  private readonly freighters = new Freighters(this.scene);
   private pointerDown: { x: number; y: number } | null = null;
   private roadStroke = false;
   private removingRoads = false;
@@ -161,6 +165,8 @@ class GameScene {
       });
       game.restoreSave(save.game);
       this.clearedSites.clear();
+      this.carts.clear(game.getSnapshot());
+      this.freighters.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
       this.lastFieldPlaced = null;
@@ -251,6 +257,13 @@ class GameScene {
       }
     }
     for (const model of this.placedModels) animateConstruction(model, delta);
+    if (this.ready) {
+      const snapshot = game.getSnapshot();
+      this.carts.sync(snapshot);
+      this.freighters.sync(snapshot);
+    }
+    this.carts.update(simulationDelta);
+    this.freighters.update(simulationDelta);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.controls.update();
@@ -565,6 +578,12 @@ class GameScene {
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, site);
     }
+    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, placed);
+    if (dock) {
+      const building: PlacedBuilding = { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation };
+      placed.push(building);
+      this.addPlacedModel(placed.length - 1, building, dock.site);
+    }
     // Development builds start with a large treasury for testing; production uses the normal $3,000.
     game.initializeIsland(placed, import.meta.env.DEV ? { money: devStartingMoney } : {});
   }
@@ -619,6 +638,28 @@ class GameScene {
       shoreZ += 8;
     }
     game.initializeShowcase(placed, { money: devStartingMoney });
+  }
+
+  /**
+   * Nearest shore site for a coastal building: walks from the island centre to the
+   * waterline east, south, west and north, facing the sea in each direction.
+   */
+  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[]): { site: THREE.Vector3; rotation: Rotation } | null {
+    const directions: { dx: number; dz: number; rotation: Rotation }[] = [
+      { dx: 1, dz: 0, rotation: 1 }, { dx: 0, dz: 1, rotation: 0 }, { dx: -1, dz: 0, rotation: 3 }, { dx: 0, dz: -1, rotation: 2 },
+    ];
+    for (const { dx, dz, rotation } of directions) {
+      let x = 0;
+      let z = 0;
+      while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += dx * GRID_TILE_SIZE; z += dz * GRID_TILE_SIZE; }
+      if (this.terrainHeight(x, z) === null) continue;
+      try {
+        return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation), rotation };
+      } catch {
+        continue;
+      }
+    }
+    return null;
   }
 
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {

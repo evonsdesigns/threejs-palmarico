@@ -243,8 +243,9 @@ actual attendance and operating output agree; education is not allocated twice.
 - [ ] Replace the Teamster's Office revenue multiplier with real hauling jobs
   between producers, processors, marketplaces and docks.
   Inventory islands now allocate monthly teamster and self-haul capacity between
-  producers, factories, the Airport and Docks with a distance cost. Visible carts,
-  road routing and marketplace food delivery remain.
+  producers, factories, the Airport and Docks with a distance cost. Donkey carts now
+  animate each month's routes along road-aware paths. Capacity still uses straight-line
+  distance, carts are not individual teamsters, and marketplace food delivery remains.
 - [x] Add destination stockpiles and reservation rules so multiple haulers cannot
   collect or deliver the same goods.
   Factory input, Dock and Airport stockpiles have limits; the monthly allocator moves
@@ -253,7 +254,8 @@ actual attendance and operating output agree; education is not allocated twice.
   Production should not automatically become treasury revenue.
   Freighters call every 3 months and buy what dockworkers load; the Airport flies
   jewelry and cigars monthly for a freight fee. Factories may import missing inputs
-  (25% markup) by freighter or, for gold, air cargo. Freighters are not yet visible ships.
+  (25% markup) by freighter or, for gold, air cargo. Freighters sail in, moor and leave
+  at each staffed Dock; new islands start with a free Dock. Cargo planes are not drawn.
 - [ ] Track prices, exports, wages, rent, service receipts, recruitment fees and maintenance
   in a reconciled financial ledger.
 - [ ] Complete bank operating modes, including treasury/Swiss-account transfers

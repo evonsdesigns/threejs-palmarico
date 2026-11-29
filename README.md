@@ -27,7 +27,7 @@ for quick inspection. Open `http://127.0.0.1:5173/?normal-start` (or your dev
 URL with `?normal-start`) for the regular start described below; production
 builds always use the regular start.
 
-Each new island starts with a palace and a farm. Residents without housing
+Each new island starts with a palace, a farm and a Dock on the nearest shore. Residents without housing
 automatically build shacks that shelter two people each, so the eight starting
 residents build four shacks. None of these starting buildings incur a construction charge.
 
@@ -94,6 +94,9 @@ gold flies in monthly through the Airport and anything else arrives by freighter
 then teamsters carry it to the factory. Inspect a producer, factory, Dock or Airport
 to see its stock, storage and trade status; the Almanac summarizes stock and last
 month's trade. Storage, hauling, freighter timing and prices are Palmarico estimates.
+Donkey carts carry each month's loads along walkable, road-aware routes, and
+freighters visibly sail in to each staffed Dock, moor while loading and sail away.
+Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**
 is chosen in the Game menu.
 
