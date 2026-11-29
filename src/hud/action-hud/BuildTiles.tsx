@@ -11,7 +11,7 @@ interface BuildTilesProps {
 
 const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
-  const { selected, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode } = state;
+  const { selected, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, placementRotation } = state;
   const [images, setImages] = useState<Map<BuildingType, string>>(new Map());
   const [imageError, setImageError] = useState(false);
 
@@ -126,6 +126,23 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
               )}
               {(!type || requirement) && <span className="build-tile__unavailable" aria-hidden="true">{requirement ?? button.name}</span>}
             </button>
+            {type && type !== "road" && !requirement && (
+              <button
+                type="button"
+                className={`build-tile__rotate${selected === type ? " build-tile__rotate--active" : ""}`}
+                aria-label={`Rotate ${button.name} (facing ${placementRotation * 90}°)`}
+                title={`Rotate ${button.name} a quarter turn (Shift-click turns the other way). Currently ${placementRotation * 90}°.`}
+                onClick={(event) => {
+                  if (selected !== type) game.select(type);
+                  game.rotatePlacement(event.shiftKey ? -1 : 1);
+                }}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" style={{ transform: `rotate(${placementRotation * 90}deg)` }}>
+                  <path d="M13 8a5 5 0 1 1-1.5-3.6" />
+                  <path d="M12.5 1.5v3.4H9.1" />
+                </svg>
+              </button>
+            )}
           </div>
         );
       })}

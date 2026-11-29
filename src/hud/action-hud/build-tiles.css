@@ -8,7 +8,24 @@
   overflow: auto;
 }
 
-.build-tile-wrap { min-width: 0; height: 66px; }
+.build-tile-wrap { position: relative; min-width: 0; height: 66px; }
+.build-tile__rotate {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #8b8262;
+  border-radius: 50%;
+  background: rgba(40, 36, 28, .78);
+  cursor: pointer;
+}
+.build-tile__rotate svg { width: 13px; height: 13px; fill: none; stroke: #efe3c6; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease-out; }
+.build-tile__rotate:hover, .build-tile__rotate--active { border-color: #e2ca70; background: rgba(74, 64, 42, .9); }
+.build-tile__rotate:focus-visible { outline: 2px solid #fff2ac; outline-offset: 1px; }
 .build-tile {
   position: relative;
   display: block;
