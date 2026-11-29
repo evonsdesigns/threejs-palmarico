@@ -38,6 +38,37 @@ returns the citizen to street routines. Graded land stays level and cleared tree
 stay cleared, but the former pad unlocks for rebuilding; shared neighbouring pad
 corners and tree locks remain protected.
 
+## Construction sites
+
+`construction.ts` holds construction points, crew allocation, phases and refunds.
+With `constructionMode: "sites"` (new normal islands), `place()` adds the building
+with `underConstruction: true` and a `ConstructionSite` record (`cost` paid,
+`clearing`/`preparation`/`structure` points, `progress`, `priority`, `placedAt`).
+The scene passes the number of trees on the footprint; each costs 40 points to fell.
+Leveling costs 15 points per tile and the structure `150 + 25·tiles + 12·√price`.
+All of these are Palmarico estimates; the strategy guide only states that buildings
+have construction points, that experience speeds builders and that leveling does not.
+
+`calculate()` excludes unfinished buildings and returns zeros at their indices, so
+they provide no housing, jobs, power, services, beauty, tourism or income and incur
+no upkeep. `planResidents`, `reconcileEmployment`, school enrollment, prerequisites
+(`missingRequirement`), building-dependent edicts, recruitment and dock arrivals also
+ignore them. Roads, automatic shacks, the palace and landmarks never become sites.
+
+`constructionCrews()` assigns the laborers of operating Construction Offices to sites
+in queue order (priority first, then placement), at most 8 per site. In individual
+employment each laborer is a real citizen, dispatched in `planCitizenAssignments`
+through `ResidentPlan.site`; completing a site dwell counts as a shift for their office.
+A laborer completes 40 points a month; the office's retained experience multiplies
+the structure phase by `1 + skill/10` (up to 2.5×) but not clearing or leveling. With
+no working office a 2-laborer palace crew works on the first queued site. Labor is
+applied in fifth-of-a-month steps during `advanceTime` and the remainder in
+`advanceMonth`, so it is never applied twice; loading resumes from the saved partial
+month. Finished sites drop the flag and recalculate in one update.
+`cancelConstruction(id)` (and demolishing an unfinished building) refunds
+`floor(cost × (1 − progress))`; the Swiss skim taken at placement is kept.
+Commute distance does not yet slow construction, and demolition is still immediate.
+
 ## Roads and pedestrian travel
 
 `placeRoadTiles` and `removeRoadTiles` process whole stroke batches. Paving deduplicates
@@ -66,13 +97,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 7 of the complete JSON island format, including
+`world-save.ts` defines version 8 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 7: profiles receive
+Version-1 files explicitly migrate to version 8: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -93,6 +124,12 @@ Version 7 persists the work-experience mode, last practiced month and pending
 indoor shifts. Mid-shift loading preserves remaining dwell and does not award
 experience or pay wages. Confirmed work conversion preserves existing skills,
 cash, jobs, school enrollment and learning.
+Versions 1–7 migrate with `constructionMode: "instant"` and no sites; legacy files
+cannot smuggle in unfinished buildings. Version 8 persists the construction mode,
+each site's paid cost, phase points, progress, priority and placement month, and the
+`underConstruction` flag. Validation requires every flagged building to have exactly
+one unfinished site (and vice versa) and rejects workers, prisoners, security orders,
+recruits or indoor residents at an unfinished building.
 Roads use ordinary durable building records with 1×1, grid-centered footprints;
 loading validates their coordinates and preserves routes without recharging paving.
 

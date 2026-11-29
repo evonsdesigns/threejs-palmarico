@@ -44,9 +44,27 @@ jungle, dirt and rock tiles with a mountain in the north-west. Construction
 grades each footprint to a level pad, and coastal buildings must sit on the shore
 facing the sea (see `docs/game-info.md`). Press `[` or `]`, or right-click, while
 placing to rotate the building 90 degrees, which swaps its width and length.
-Move the cursor over dry land and click to build; trees on the site are cleared. Green previews indicate valid sites; red previews
+Move the cursor over dry land and click to mark a construction site; the price is charged once at placement. Green previews indicate valid sites; red previews
 indicate an obstruction (another building or a resident), terrain too steep to grade, rock, water, or insufficient funds. Press
-Escape or click the selected building again to cancel. With no construction
+Escape or click the selected building again to cancel.
+
+On a normal island each new building (except roads and automatic shacks) starts
+as a **construction site** and provides no jobs, housing, services or production
+until it is finished. Construction Office laborers walk to the site, fell any
+trees on the footprint, level the ground and then raise the structure under
+scaffolding. Each site takes up to 8 laborers, so several offices build several
+sites at once; experienced laborers raise structures faster, while clearing and
+leveling run at the same rate for everyone. Without a staffed Construction Office
+a small palace crew (2 laborers) slowly builds the first site in the queue, so a
+Construction Office is a sensible first project. Inspect a site to see its phase,
+progress, crew and estimated time, tick **High priority** to move it to the front
+of the queue, or **Cancel construction** to refund the unspent share of its price.
+Construction points, laborer rates and refunds are Palmarico estimates. Islands
+saved before construction sites existed keep instant completion until you choose
+**Enable construction sites** in the Game menu; the developer showcase also builds
+instantly.
+
+With no construction
 selected, click a building to inspect it and change a farm's crop, a pub's
 dress code, a restaurant's table setting or a Teamster's Office's work hours.
 Building and citizen details replace the middle of the bottom HUD, between the
@@ -169,13 +187,13 @@ People and dispatched officers favor faster road routes and move 50% faster on
 paved ground, returning to ordinary speed at road edges. Unpaved travel still
 works. The $10 base price and speed bonus are Palmarico estimates; grading remains
 instant and uses existing dry-land/cliff rules. Actual cart/goods hauling is pending.
-Roads persist in version-7 saves and render as a batched surface rather than one
+Roads persist in saves and render as a batched surface rather than one
 draw call per tile.
 
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 7 without replaying historical
+save/load. Version-1/2 saves migrate to version 8 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

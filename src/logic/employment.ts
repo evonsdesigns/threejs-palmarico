@@ -86,7 +86,7 @@ export function employmentStaffing(state: Pick<GameSnapshot, "placed" | "citizen
     if (workplace !== null) counts.set(workplace, (counts.get(workplace) ?? 0) + 1);
   }
   const definitions = new Map(buildings.map((definition) => [definition.id, definition]));
-  return state.placed.map((building) => state.modifiers.closedBuildingTypes.includes(building.type) ? 0
+  return state.placed.map((building) => building.underConstruction || state.modifiers.closedBuildingTypes.includes(building.type) ? 0
     : definitions.get(building.type)!.jobs ? (counts.get(building.id) ?? 0) / definitions.get(building.type)!.jobs : 1);
 }
 
@@ -130,7 +130,7 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
     const studying = state.schoolingMode === "attendance" && school && course
       && !state.modifiers.closedBuildingTypes.includes(school.type)
       && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
-    return !detained.has(id) && !state.modifiers.closedBuildingTypes.includes(building.type)
+    return !detained.has(id) && !building.underConstruction && !state.modifiers.closedBuildingTypes.includes(building.type)
       && !studying && !barred.get(id)?.has(building.id)
       && qualifiedForBuilding(state.citizenProfiles[id], building);
   };

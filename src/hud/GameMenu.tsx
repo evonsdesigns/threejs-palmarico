@@ -17,7 +17,7 @@ const GameMenu: React.FC<{
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
-  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | null>(null);
+  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | null>(null);
   useEffect(() => {
     let active = true;
     const refresh = () => listSaveHeaders().then((headers) => {
@@ -115,6 +115,21 @@ const GameMenu: React.FC<{
             else setMessage("Work attendance enabled.");
           }}>Confirm work attendance</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel work conversion</button>
+        </div>}
+        <p>Construction: {state.constructionMode === "sites" ? `Construction sites built by laborers (${state.constructionSites.length} queued)` : "Legacy instant completion"}.</p>
+        {state.constructionMode === "instant" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("construction");
+          }}>Enable construction sites</button>}
+        {conversion === "construction" && <div className="game-menu__confirmation" role="status">
+          <p>Raise new buildings with Construction Office laborers instead of completing them instantly? Existing buildings stay finished. New buildings provide nothing until their crew finishes clearing, leveling and building; without a staffed office only a slow palace crew works. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableConstructionSites();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Construction sites enabled.");
+          }}>Confirm construction sites</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel construction conversion</button>
         </div>}
         {newIsland && <div className="game-menu__confirmation" role="status">
           <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>

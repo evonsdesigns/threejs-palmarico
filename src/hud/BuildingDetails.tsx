@@ -6,6 +6,7 @@ import { buildingOccupants } from "../logic/building-occupants";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
+import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
 
@@ -19,7 +20,7 @@ const BuildingDetails: React.FC = () => {
   const assignments = useMemo(() => {
     const plans = planCitizenAssignments(state);
     return new Map(state.citizenIds.map((id, citizen) => [id, plans[citizen]]));
-  }, [state.placed, state.citizenIds, state.prisoners, state.citizenWorkplaces, state.employmentMode, state.citizenSchools, state.schoolingMode]);
+  }, [state.placed, state.citizenIds, state.prisoners, state.citizenWorkplaces, state.employmentMode, state.citizenSchools, state.schoolingMode, state.constructionSites]);
   const index = state.inspectedBuilding;
   if (index === null) return null;
   const building = state.placed[index];
@@ -65,7 +66,15 @@ const BuildingDetails: React.FC = () => {
       </button>
     );
   };
-  const operationLabel = closed ? "Closed by edict"
+  const site = state.constructionSites.find((entry) => entry.buildingId === building.id);
+  const crews = site || building.type === "construction-office" ? constructionCrews(state) : null;
+  const officeSites = building.type === "construction-office" && crews
+    ? constructionQueue(state.constructionSites).filter((entry) => staff.some((id) => crews.assignments.get(id) === entry.buildingId)) : [];
+  const siteName = (buildingId: number) => {
+    const target = state.placed.find((item) => item.id === buildingId);
+    return target ? buildings.find((item) => item.id === target.type)!.name : "Missing site";
+  };
+  const operationLabel = building.underConstruction ? "Under construction" : closed ? "Closed by edict"
     : effect.powerDemand && !state.powered[index] ? "No power"
       : definition.jobs > 0 && !(staffing > 0) ? "Needs staff" : "Operating";
   const demolitionReason = game.demolitionUnavailableReason(building.id);
@@ -83,6 +92,35 @@ const BuildingDetails: React.FC = () => {
       <div className="inspection-body">
         <div className="inspection-column">
           <p className="inspection-description">{definition.description}</p>
+          {site && crews && (() => {
+            const fraction = constructionFraction(site);
+            const phase = constructionPhase(site);
+            const laborers = crews.laborers.get(site.buildingId) ?? 0;
+            const eta = constructionEta(site, crews.rates.get(site.buildingId) ?? 0, crews.baseRates.get(site.buildingId) ?? 0);
+            const position = constructionQueue(state.constructionSites).findIndex((entry) => entry.buildingId === site.buildingId) + 1;
+            return (
+              <section className="inspection-construction" aria-label="Construction progress">
+                <h3 className="inspection-people-heading">Construction <span>{Math.floor(fraction * 100)}% · {constructionPhaseLabels[phase]}</span></h3>
+                <div className="inspection-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(fraction * 100)}>
+                  <span style={{ width: `${fraction * 100}%` }} />
+                </div>
+                <dl className="inspection-metrics">
+                  <div><dt>Queue position</dt><dd>{position} of {state.constructionSites.length}{site.priority ? " (priority)" : ""}</dd></div>
+                  <div><dt>Crew</dt><dd>{crews.palaceCrewSite === site.buildingId ? `Palace crew (${laborers})` : `${laborers} / ${constructionCrewLimit} laborers`}</dd></div>
+                  <div><dt>Estimated time</dt><dd>{eta === null ? "Waiting for laborers" : eta < 1 ? "Under a month" : `${Math.ceil(eta)} month(s)`}</dd></div>
+                  <div><dt>Points</dt><dd>{Math.floor(site.progress)} / {site.clearing + site.preparation + site.structure}</dd></div>
+                </dl>
+                {eta === null && <p className="inspection-note" role="status">No crew is working here. Build or staff a Construction Office, or give this site priority.</p>}
+                <p className="inspection-note">Unfinished buildings provide no jobs, housing, services or production. {site.clearing > 0 ? "Trees are felled first, then " : ""}the ground is leveled before the structure rises; laborer experience speeds only the structure. Points and rates are Palmarico estimates.</p>
+                <label className="inspection-checkbox">
+                  <input type="checkbox" checked={site.priority} onChange={(event) => {
+                    const error = game.setConstructionPriority(site.buildingId, event.target.checked);
+                    if (error) game.notify(error);
+                  }} /> High priority
+                </label>
+              </section>
+            );
+          })()}
           <dl className="inspection-metrics">
             <div><dt>Gross / month</dt><dd>${Math.round(state.buildingIncome[index] ?? 0).toLocaleString()}</dd></div>
             <div><dt>Base upkeep / month</dt><dd>${buildingUpkeep(building).toLocaleString()}</dd></div>
@@ -100,7 +138,7 @@ const BuildingDetails: React.FC = () => {
             {!services.length && effect.quality !== undefined && <div title={state.employmentMode === "individual" ? "Includes an estimated quality bonus from assigned workers' experience in this profession." : undefined}><dt>Service quality</dt><dd>{buildingServiceQuality(state, index)}</dd></div>}
             {effect.beds !== undefined && <div><dt>Tourist guests / beds</dt><dd>{state.buildingTourists[index] ?? 0} / {Math.floor(effect.beds * operation)}</dd></div>}
           </dl>
-          {buildingHasProduction(building) && state.employmentMode === "individual"
+          {!building.underConstruction && buildingHasProduction(building) && state.employmentMode === "individual"
             && <p className="inspection-note">Worker skill: +{state.buildingSkill[index]}% (estimated, maximum +15%). Long commutes slow skill growth; monthly output is still assignment-based.{effect.consumes && " Factory processing is limited by available inputs."}</p>}
           {!services.length && effect.quality !== undefined && state.employmentMode === "individual"
             && <p className="inspection-note">Quality includes estimated staff skill. Tourist movement, satisfaction and spending are not yet driven by this rating.</p>}
@@ -108,7 +146,19 @@ const BuildingDetails: React.FC = () => {
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
           <div className="inspection-demolition">
-            {demolitionId === building.id ? (
+            {demolitionId === building.id && site ? (
+              <>
+                <p role="status">Cancel construction of the {definition.name}? ${constructionRefund(site).toLocaleString()} of unspent funds will be refunded; completed work is not recovered.</p>
+                <div className="inspection-demolition__actions">
+                  <button type="button" onClick={() => {
+                    setDemolitionId(null);
+                    const error = game.cancelConstruction(building.id);
+                    if (error) game.notify(error);
+                  }}>Confirm cancellation</button>
+                  <button type="button" onClick={() => setDemolitionId(null)}>Keep building</button>
+                </div>
+              </>
+            ) : demolitionId === building.id ? (
               <>
                 <p role="status">Demolish {definition.name}? Removal is immediate, with no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
                 {displaced > 0 && <p>{displaced} resident(s) will need another home; shacks appear if housing is insufficient.</p>}
@@ -124,8 +174,8 @@ const BuildingDetails: React.FC = () => {
                 </div>
               </>
             ) : (
-              <button type="button" disabled={demolitionReason !== null} title={demolitionReason ?? "Remove this building"}
-                onClick={() => { setDismissalId(null); setRecruitmentQuote(null); setDemolitionId(building.id); }}>Demolish building</button>
+              <button type="button" disabled={demolitionReason !== null} title={demolitionReason ?? (site ? "Stop work and refund unspent funds" : "Remove this building")}
+                onClick={() => { setDismissalId(null); setRecruitmentQuote(null); setDemolitionId(building.id); }}>{site ? "Cancel construction" : "Demolish building"}</button>
             )}
             {demolitionReason && <p className="inspection-note">{demolitionReason}</p>}
           </div>
@@ -142,7 +192,13 @@ const BuildingDetails: React.FC = () => {
                     title={blocked ? "Closed job slot" : "Vacant job"} aria-label={blocked ? "Closed job slot" : "Vacant job"}>{blocked ? "×" : "—"}</span>;
                 })}
               </div>
-              <p className="inspection-note">{presentStaff.size} inside · Dimmed staff are away.</p>
+              <p className="inspection-note">{building.underConstruction ? "Hiring starts when construction is complete." : `${presentStaff.size} inside · Dimmed staff are away.`}</p>
+              {building.type === "construction-office" && !building.underConstruction && crews && (
+                <p className="inspection-note">{officeSites.length
+                  ? `Dispatched to: ${officeSites.map((entry) => `${siteName(entry.buildingId)} (${Math.floor(constructionFraction(entry) * 100)}%)`).join(", ")}.`
+                  : state.constructionSites.length ? "No laborers dispatched from this office yet." : "No construction sites are queued."}
+                  {state.constructionMode === "instant" && " This island uses legacy instant construction; enable construction sites in the Game menu."}</p>
+              )}
               <p>Operational staffing: {Math.round(staffing * 100)}% {state.employmentMode === "pooled" && <span className="inspection-note">(legacy pooled estimate)</span>}</p>
               {state.employmentMode === "individual" && <>
                 <p className="inspection-note">{state.workExperienceMode === "attendance"
