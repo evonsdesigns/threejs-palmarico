@@ -13,7 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
-import { applyLeader, flawFunding, leaderProblem, type Leader } from "./leader";
+import { applyLeader, flawFunding, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
@@ -2042,7 +2042,10 @@ export class GameState {
     const modifiers = this.effectiveModifiers();
     const money = this.state.money + leader.flaws.length * flawFunding;
     if (leader.flaws.length) this.note("other", leader.flaws.length * flawFunding);
-    this.update({ leader, money, ...this.simulate(this.state.placed, this.state.population, money, this.state.educated, modifiers) });
+    const shift = leaderRelations(leader);
+    const superpowers = { us: Math.max(0, Math.min(100, this.state.superpowers.us + shift.us)), ussr: Math.max(0, Math.min(100, this.state.superpowers.ussr + shift.ussr)) };
+    this.update({ superpowers });
+    this.update({ leader, money, superpowers, ...this.simulate(this.state.placed, this.state.population, money, this.state.educated, modifiers) });
     return null;
   }
 

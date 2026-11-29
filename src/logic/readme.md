@@ -178,11 +178,13 @@ net income and a table view.
 
 `leader.ts` defines backgrounds, rises to power, traits (up to 2) and flaws (up to 2)
 as `LeaderEffect`s. `applyLeader` folds a dossier into the base modifiers once:
-faction respect, superpower adjustments, approval, liberty, crime, tourism, protest and
-rebel chances and monthly income add; tourism income, export price, cost, education,
+faction respect, approval, liberty, crime, tourism, protest and rebel chances and
+monthly income add; tourism income, export price, cost, education,
 factory upkeep, crime rate and productivity multiply; and `outputMultipliers` scale
 `buildingProductivity` for particular producers (farms and ranches, mines and logging
-camps). `GameState.setLeader` validates with `leaderProblem`, applies it only once, adds
+camps). U.S. and Soviet relations shift once (`leaderRelations`) rather than through
+`superpowerAdjustments`, which drift relations every month. `GameState.setLeader`
+validates with `leaderProblem`, applies it only once, adds
 $1,500 per flaw to the treasury and stores `leader` (saves version 23). The scene reads
 the dossier from the URL (`background`, `rise`, `traits`, `flaws`).
 

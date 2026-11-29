@@ -101,7 +101,20 @@ export function leaderOptions(leader: Leader): LeaderOption[] {
   return [backgrounds[leader.background], rises[leader.rise], ...leader.traits.map((id) => traits[id]), ...leader.flaws.map((id) => flaws[id])];
 }
 
-/** Adds a dossier's effects to island modifiers: offsets add, rates multiply. */
+/** One-time change to U.S. and Soviet relations when the reign begins. */
+export function leaderRelations(leader: Leader): { us: number; ussr: number } {
+  const total = { us: 0, ussr: 0 };
+  for (const { effect } of leaderOptions(leader) as { effect: LeaderEffect }[]) {
+    total.us += effect.us ?? 0;
+    total.ussr += effect.ussr ?? 0;
+  }
+  return total;
+}
+
+/**
+ * Adds a dossier's lasting effects to island modifiers: offsets add, rates multiply.
+ * Superpower relations are a one-time shift (`leaderRelations`), not a monthly drift.
+ */
 export function applyLeader(base: IslandModifiers, leader: Leader): IslandModifiers {
   const result: IslandModifiers = {
     ...base,
@@ -113,8 +126,6 @@ export function applyLeader(base: IslandModifiers, leader: Leader): IslandModifi
     for (const [faction, value] of Object.entries(effect.factions ?? {})) {
       result.factionAdjustments[faction as FactionId] = (result.factionAdjustments[faction as FactionId] ?? 0) + (value ?? 0);
     }
-    result.superpowerAdjustments.us += effect.us ?? 0;
-    result.superpowerAdjustments.ussr += effect.ussr ?? 0;
     result.approvalModifier += effect.approval ?? 0;
     result.libertyModifier += effect.liberty ?? 0;
     result.crimeModifier += effect.crime ?? 0;
