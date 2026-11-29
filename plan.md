@@ -233,17 +233,27 @@ actual attendance and operating output agree; education is not allocated twice.
 - [ ] Make logging consume nearby trees and support appropriate regrowth/replanting.
   Make fishing depend on suitable fishing grounds.
 - [ ] Add ranch livestock counts, breeding and production rather than flat output.
-- [ ] Track persistent raw/processed inventories, factory input requirements,
+- [x] Track persistent raw/processed inventories, factory input requirements,
   throughput, storage limits and pauses when inputs or workers are unavailable.
+  Inventory islands (version 10) stock harvests per building, process inputs one-for-one
+  into products, and pause on full storage or missing inputs/workers. Estimated limits.
 
 ### 6. Hauling, shipping and economic accounting
 
 - [ ] Replace the Teamster's Office revenue multiplier with real hauling jobs
   between producers, processors, marketplaces and docks.
-- [ ] Add destination stockpiles and reservation rules so multiple haulers cannot
+  Inventory islands now allocate monthly teamster and self-haul capacity between
+  producers, factories, the Airport and Docks with a distance cost. Visible carts,
+  road routing and marketplace food delivery remain.
+- [x] Add destination stockpiles and reservation rules so multiple haulers cannot
   collect or deliver the same goods.
-- [ ] Implement freighter arrivals, dock loading and export sales.
+  Factory input, Dock and Airport stockpiles have limits; the monthly allocator moves
+  each load exactly once. Per-cart reservations will be needed when carts walk.
+- [x] Implement freighter arrivals, dock loading and export sales.
   Production should not automatically become treasury revenue.
+  Freighters call every 3 months and buy what dockworkers load; the Airport flies
+  jewelry and cigars monthly for a freight fee. Factories may import missing inputs
+  (25% markup) by freighter or, for gold, air cargo. Freighters are not yet visible ships.
 - [ ] Track prices, exports, wages, rent, service receipts, recruitment fees and maintenance
   in a reconciled financial ledger.
 - [ ] Complete bank operating modes, including treasury/Swiss-account transfers

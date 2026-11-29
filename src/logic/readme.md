@@ -92,6 +92,37 @@ take the father's surname. All ages and rates are Palmarico estimates. Immigrati
 compares jobs with working-age adults. Children are 0.65× scale on the street; retirees
 have gray hair, matching inspector silhouettes.
 
+## Inventories, hauling, imports and exports
+
+`inventory.ts` runs the monthly goods cycle when `economyMode` is `"inventory"` (new
+normal islands). `calculate()` reports each building's export portion of gross income
+(`buildingExportIncome`, `exportIncome`); inventory islands subtract it from the monthly
+balance and are paid only by actual sales, so revenue is credited exactly once.
+
+1. **Harvest:** each producing building adds `productivity` loads to its own stockpile
+   (limit 8). Food crops and fish stock only the surplus after islanders eat. Full storage
+   pauses production and is reported in `goodsFlow.fullStorage`.
+2. **Process:** factories convert stocked inputs into their product one load for one,
+   up to `2 × productivity` (×1.25 when powered), limited by 8 loads of output storage.
+3. **Haul:** gateway yards first send imported inputs to factories; then producer and
+   factory stock goes to the nearest factory that uses it, light valuables
+   (jewelry, cigars, gold) to an operating Airport (12 loads), and everything else to
+   a Dock (60 loads). Each producer and gateway carries 1 load a month; Teamster's
+   Offices add `8 × 3` loads per full crew (×1.5 sweatshop, ×0.8 easy-does-it). A trip
+   costs `1 + distance/150` load-efforts. The monthly allocator moves each load once,
+   so goods cannot be collected or delivered twice.
+4. **Trade:** each operating Airport sells up to `6 × staffing` loads a month at a 10%
+   freight fee and flies in gold for factories set to `importInputs`. Every 3 months a
+   freighter calls at each operating Dock, buys up to `24 × staffing` loads and
+   delivers ordered inputs. Imports cost 25% over the export price, are limited by
+   treasury funds and remaining input storage, and wait in `inbound` until hauled.
+
+Prices reuse the aggregate per-load values: crop revenue, logs $160, fish $110, mine
+prices, and products at a typical input price plus the factory's value added. Ranches,
+markets, tourism and services keep their existing income. Demolition discards a
+building's stock. Carts are not yet visible and hauling does not use road routes.
+All limits, rates, timings and prices are Palmarico estimates.
+
 ## Roads and pedestrian travel
 
 `placeRoadTiles` and `removeRoadTiles` process whole stroke batches. Paving deduplicates
@@ -120,13 +151,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 9 of the complete JSON island format, including
+`world-save.ts` defines version 10 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 9: profiles receive
+Version-1 files explicitly migrate to version 10: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -152,7 +183,11 @@ cannot smuggle in unfinished buildings. Version 8 persists the construction mode
 each site's paid cost, phase points, progress, priority and placement month, and the
 `underConstruction` flag. Versions 1–8 migrate with `lifeMode: "adults"` and reject
 family links. Version 9 persists the life mode and validates mutual, living, adult
-marriages, parent identities and that children exist only on family islands. Validation requires every flagged building to have exactly
+marriages, parent identities and that children exist only on family islands.
+Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Version 10 persists stockpiles, gateway import yards, factory import settings, the
+next freighter call and the last freighter/trade summaries, and validates that stock
+sits only in finished storing buildings within their limits. Validation requires every flagged building to have exactly
 one unfinished site (and vice versa) and rejects workers, prisoners, security orders,
 recruits or indoor residents at an unfinished building.
 Roads use ordinary durable building records with 1×1, grid-centered footprints;

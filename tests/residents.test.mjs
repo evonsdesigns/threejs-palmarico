@@ -274,7 +274,7 @@ function dispatchFixture(heightAt = () => 2) {
 
 function serviceFixture() {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 100, z: 0 }], { construction: "instant", life: "adults" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 100, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
   game.advanceMonth();
   assert.equal(game.place("house", 0, 0), true);
@@ -320,7 +320,7 @@ test("employment-only changes update resident jobs and release former staff from
 
 test("recruited citizens enter near their arrival dock without relocating survivors or respawning after load", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("house", 0, 30), true);
@@ -362,7 +362,7 @@ test("recruited citizens enter near their arrival dock without relocating surviv
 
 test("ordinary immigrants enter through the open dock, walk away, and retain saved positions and historic gateway identity", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("house", 0, 30), true);
@@ -420,7 +420,7 @@ test("ordinary immigrants enter through the open dock, walk away, and retain sav
 
 test("occupational clothes follow job changes and unemployment without rebuilding bodies or losing saved identity", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("house", 0, 30), true);

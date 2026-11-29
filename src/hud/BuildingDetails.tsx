@@ -8,6 +8,7 @@ import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
 import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import { citizenLifeStage } from "../logic/households";
+import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
 
@@ -123,7 +124,8 @@ const BuildingDetails: React.FC = () => {
             );
           })()}
           <dl className="inspection-metrics">
-            <div><dt>Gross / month</dt><dd>${Math.round(state.buildingIncome[index] ?? 0).toLocaleString()}</dd></div>
+            <div><dt>Gross / month</dt><dd>${Math.round((state.buildingIncome[index] ?? 0) - (state.economyMode === "inventory" ? state.buildingExportIncome[index] ?? 0 : 0)).toLocaleString()}</dd></div>
+            {state.economyMode === "inventory" && (state.buildingExportIncome[index] ?? 0) > 0 && <div title="Paid only when a freighter buys the goods at the Dock."><dt>Export value / month</dt><dd>${Math.round(state.buildingExportIncome[index]).toLocaleString()}</dd></div>}
             <div><dt>Base upkeep / month</dt><dd>${buildingUpkeep(building).toLocaleString()}</dd></div>
             {state.employmentMode === "individual" && definition.jobs > 0 && <div><dt>Payroll / month</dt><dd>${state.buildingPayroll[index]}</dd></div>}
             {buildingHasProduction(building) && <div title="Operational staffing with an estimated profession-specific worker-skill bonus. Factory processing also needs available inputs."><dt>Production efficiency</dt><dd>{Math.round(state.buildingProductivity[index] * 100)}%</dd></div>}
@@ -143,6 +145,36 @@ const BuildingDetails: React.FC = () => {
             && <p className="inspection-note">Worker skill: +{state.buildingSkill[index]}% (estimated, maximum +15%). Long commutes slow skill growth; monthly output is still assignment-based.{effect.consumes && " Factory processing is limited by available inputs."}</p>}
           {!services.length && effect.quality !== undefined && state.employmentMode === "individual"
             && <p className="inspection-note">Quality includes estimated staff skill. Tourist movement, satisfaction and spending are not yet driven by this rating.</p>}
+          {state.economyMode === "inventory" && !building.underConstruction && (building.type === "dock" || building.type === "airport" || isFactory(building.type) || harvestedGood(building)) && (() => {
+            const stock = state.inventories[building.id] ?? {};
+            const goods = Object.entries(stock) as [Commodity, number][];
+            const inbound = Object.entries(state.inbound[building.id] ?? {}) as [Commodity, number][];
+            const gateway = building.type === "dock" || building.type === "airport";
+            const full = state.goodsFlow.fullStorage.includes(building.id);
+            return (
+              <section className="inspection-construction" aria-label="Stockpile">
+                <h3 className="inspection-people-heading">{gateway ? "Export stock" : "Stockpile"} <span>{total(stock).toFixed(1)} / {storageLimit(building.type)} loads</span></h3>
+                <div className="inspection-progress" role="progressbar" aria-valuemin={0} aria-valuemax={storageLimit(building.type)} aria-valuenow={Math.round(total(stock))}>
+                  <span style={{ width: `${Math.min(100, total(stock) / storageLimit(building.type) * 100)}%` }} />
+                </div>
+                {goods.length ? <dl className="inspection-metrics">
+                  {goods.map(([good, loads]) => <div key={good}><dt>{commodityLabels[good]}</dt><dd>{loads.toFixed(1)} · ${Math.round(commodityPrice(good) * state.modifiers.exportPriceMultiplier)}/load</dd></div>)}
+                </dl> : <p className="inspection-note">Empty.</p>}
+                {full && <p className="inspection-note" role="status">Storage full: production paused. Teamsters or a Dock with room are needed to move goods.</p>}
+                {gateway && inbound.length > 0 && <p>Imports waiting for teamsters: {inbound.map(([good, loads]) => `${loads.toFixed(1)} ${commodityLabels[good].toLowerCase()}`).join(", ")}.</p>}
+                {isFactory(building.type) && <label className="inspection-checkbox" title={`Bought at ${Math.round((importMarkup - 1) * 100)}% above export price when the factory runs short.`}>
+                  <input type="checkbox" checked={Boolean(building.importInputs)} onChange={(event) => {
+                    const error = game.setBuildingImportInputs(building.id, event.target.checked);
+                    if (error) game.notify(error);
+                  }} /> Import missing inputs (+{Math.round((importMarkup - 1) * 100)}%)
+                </label>}
+                {building.type === "airport" ? <p className="inspection-note">Monthly air cargo flies out up to {Math.round(airCargoLoads * operation)} loads of {[...airCargoGoods].map((good) => commodityLabels[good].toLowerCase()).join(", ")} ({Math.round(airFreightFee * 100)}% freight fee) and flies in imported gold for factories set to import. Bulk goods still go by Dock freighter.</p>
+                  : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(24 * operation)} loads at current staffing.
+                  {state.lastFreighter ? ` Last call sold $${state.lastFreighter.revenue.toLocaleString()} of goods.` : ""} Freighters also deliver inputs ordered by factories set to import.</p>
+                  : <p className="inspection-note">{isFactory(building.type) ? "Processes stocked inputs one load in for one load out; finished goods are hauled to factories or the Dock." : "Harvests into this stockpile; food crops feed islanders first and only the surplus is stocked."} Each producer carries 1 load a month itself; Teamster's Offices carry more. Storage, rates and prices are estimates.</p>}
+              </section>
+            );
+          })()}
           {effect.beauty !== undefined && <p>Beauty: +{effect.beauty}</p>}
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
@@ -410,8 +442,13 @@ const BuildingDetails: React.FC = () => {
                 </select>
               </label>
               <p>This office: +{Math.round(teamsterWorkModeDetails[building.workMode ?? "normal"].hauling * 100)}% hauling, approval {teamsterWorkModeDetails[building.workMode ?? "normal"].approval >= 0 ? "+" : ""}{teamsterWorkModeDetails[building.workMode ?? "normal"].approval}.</p>
-              <p>Island hauling bonus to farm and ranch income: {Math.round(state.haulingBonus * 100)}% (all offices combined, up to {Math.round(maxHaulingBonus * 100)}%, scaled by staffing).</p>
-              <p>Hauling is an aggregate estimate; individual teamsters and goods are not simulated yet.</p>
+              {state.economyMode === "inventory" ? <>
+                <p>Carries up to {Math.round(operation * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1)} loads a month between producers, factories and the Dock; longer trips carry less. Island goods hauled last month: {state.goodsFlow.hauled.toFixed(1)} loads.</p>
+                <p className="inspection-note">Monthly hauling is allocated without double-collection; carts are not yet shown walking. Rates are estimates.</p>
+              </> : <>
+                <p>Island hauling bonus to farm and ranch income: {Math.round(state.haulingBonus * 100)}% (all offices combined, up to {Math.round(maxHaulingBonus * 100)}%, scaled by staffing).</p>
+                <p>Hauling is an aggregate estimate; individual teamsters and goods are not simulated yet.</p>
+              </>}
             </>
           )}
         </div>

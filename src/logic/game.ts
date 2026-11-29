@@ -9,6 +9,7 @@ import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCit
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
+import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
@@ -27,6 +28,8 @@ export type BuildingType = "palace" | "shack" | "house" | "farm" | "market" | "c
   | "small-fountain" | "large-fountain" | "statue" | "road";
 
 export const roadMovementMultiplier = 1.5;
+/** Months after the start before the first freighter calls (estimate). */
+const freighterFirstCall = 3;
 
 export const farmCrops = ["corn", "pineapple", "coffee", "sugar", "tobacco", "papaya", "bananas"] as const;
 export type FarmCrop = typeof farmCrops[number];
@@ -200,6 +203,8 @@ export interface PlacedBuilding {
   immigrationOption?: ImmigrationOption;
   wage?: number;
   workerLimit?: number;
+  /** Factories only: order missing inputs from abroad through the Dock or Airport. */
+  importInputs?: boolean;
   /** Set while construction crews are still raising the building; it provides nothing yet. */
   underConstruction?: true;
 }
@@ -333,6 +338,21 @@ export interface GameSnapshot {
   buildingSkill: number[];
   buildingProductivity: number[];
   buildingIncome: number[];
+  /** Part of each building's gross income that comes from exports (aggregate estimate). */
+  buildingExportIncome: number[];
+  exportIncome: number;
+  /** "inventory" stocks goods and sells them through dock freighters; "aggregate" credits exports monthly. */
+  economyMode: EconomyMode;
+  /** Stockpiles by building ID. */
+  inventories: Inventories;
+  /** Imported goods waiting at a Dock or Airport, by gateway building ID. */
+  inbound: Inventories;
+  nextFreighterAt: number;
+  lastFreighter: { month: number; sold: Partial<Record<Commodity, number>>; revenue: number } | null;
+  /** Last month's trade through the Dock and Airport. */
+  lastTrade: { month: number; exports: number; imports: number; airCargo: boolean; freighter: boolean } | null;
+  /** Last month's goods movement, for inspection. */
+  goodsFlow: { harvested: number; processed: number; hauled: number; fullStorage: number[] };
   goods: Record<Good, { produced: number; processed: number }> ;
   powered: boolean[];
   power: PowerSummary;
@@ -456,6 +476,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
     buildingStaffing: expand(result.buildingStaffing, 0), buildingPayroll: expand(result.buildingPayroll, 0),
     buildingOperation: expand(result.buildingOperation, 0), buildingSkill: expand(result.buildingSkill, 0),
     buildingProductivity: expand(result.buildingProductivity, 0), buildingIncome: expand(result.buildingIncome, 0),
+    buildingExportIncome: expand(result.buildingExportIncome, 0),
     powered: expand(result.powered, false), buildingTourists: expand(result.buildingTourists, 0),
     power: { ...result.power, coverage: expand(result.power.coverage, false), buildingGrid: expand<number | null>(result.power.buildingGrid, null) },
   };
@@ -591,6 +612,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
 
   const pubRevenue = pubVisitors.reduce((sum, visitors) => sum + visitors * pubCharge, 0);
   const restaurantRevenue = restaurantVisitors.reduce((sum, visitors) => sum + visitors * restaurantCharge, 0);
+  // Income from goods sold abroad; inventory economies earn it only when freighters buy stock.
+  const buildingExportIncome = placed.map(() => 0);
   const buildingIncome = placed.map((building, index) => {
     let gross = production[index].revenue * buildingProductivity[index] * (building.type === "farm" ? modifiers.exportPriceMultiplier : 1);
     if (building.type === "farm" || building.type === "logging-camp" || building.type === "mine") gross *= 1 + dockBonus;
@@ -599,10 +622,13 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     if (building.type === "restaurant") gross += restaurantVisitors[index] * restaurantCharge;
     gross += factoryIncome[index];
     if (defs[index].jobs > 0) gross *= modifiers.productivityMultiplier;
+    if (building.type === "farm" || factoryTypes.includes(building.type)) buildingExportIncome[index] = gross;
     if (building.type === "logging-camp" || building.type === "mine" || building.type === "fishermans-wharf") {
       const produced = buildingProducedGood(building);
       if (!produced) throw new Error(`Missing produced good for ${building.type}.`);
-      gross += buildingProductivity[index] * (rawPrices[produced] ?? 0) * (building.type === "logging-camp" || building.type === "mine" ? 1 + dockBonus : 1) * modifiers.exportPriceMultiplier;
+      const exported = buildingProductivity[index] * (rawPrices[produced] ?? 0) * (building.type === "logging-camp" || building.type === "mine" ? 1 + dockBonus : 1) * modifiers.exportPriceMultiplier;
+      gross += exported;
+      buildingExportIncome[index] = exported;
     }
     if (building.type === "fishermans-wharf") gross += buildingProductivity[index] * 18 * 8;
     if (building.type === "market") gross += production[index].revenue * (assignedStaffing ? buildingOperation[index] : staffing);
@@ -656,6 +682,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   return {
     housing, food: staffedFood, jobs, approval, balance, pubVisitors, pubStaffedCapacity,
     restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
+    buildingExportIncome, exportIncome: buildingExportIncome.reduce((sum, amount) => sum + amount, 0),
     goods, powered, power, ratings: island.ratings, factions: island.factions, military: island.military,
     police: placed.reduce((sum, building, i) => sum + (building.type === "police-station" ? buildingStaffing[i] * 6 : 0), 0),
     jailCapacity: island.jailCapacity, tourists, buildingTourists, tourismIncome, educated, modifiers,
@@ -719,6 +746,8 @@ export class GameState {
     nextElectionYear: 1954, nextElectionAt: 1954 * 12, election: null, lastElectionResult: null, electionRefusals: 0,
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
     constructionMode: "instant", constructionSites: [], lifeMode: "adults",
+    economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
+    goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
     notice: "Loading the island...",
   };
@@ -893,7 +922,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; money?: number } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; money?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     if (placed.length !== starterBuildings.length || placed.some((item, index) => item.type !== starterBuildings[index])) {
       throw new Error("Invalid starting settlement.");
@@ -909,7 +938,7 @@ export class GameState {
     const money = options.money ?? this.state.money;
     this.update({
       placed: worldPlaced, money,
-      lifeMode, citizenProfiles,
+      lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory",
       employmentMode: "individual",
       workExperienceMode: "attendance",
       schoolingMode: "attendance",
@@ -1023,6 +1052,31 @@ export class GameState {
       ...this.simulate(this.state.placed, life.citizenIds.length),
       notice: this.state.paused || this.state.gameOver ? this.state.notice : `${events.join(". ")}.`,
     });
+  }
+
+  enableInventoryEconomy(): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    if (this.state.economyMode === "inventory") return "The inventory economy is already enabled.";
+    this.update({
+      economyMode: "inventory", inventories: {}, inbound: {}, nextFreighterAt: currentMonthIndex(this.state) + 3, lastFreighter: null, lastTrade: null,
+      notice: "Inventory economy enabled. Goods are now stocked, hauled to the Dock and paid for only when freighters buy them.",
+    });
+    return null;
+  }
+
+  setBuildingImportInputs(buildingId: number, importInputs: boolean): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!isFactory(building.type)) return "Only factories import inputs.";
+    if (Boolean(building.importInputs) === importInputs) return null;
+    this.update({
+      placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, importInputs } : item),
+      notice: importInputs
+        ? "Missing inputs will be bought abroad at an estimated 25% markup: gold by monthly air cargo, everything by Dock freighter."
+        : "Imports stopped. The factory will use only island-grown inputs.",
+    });
+    return null;
   }
 
   setConstructionPriority(buildingId: number, priority: boolean): string | null {
@@ -1244,6 +1298,9 @@ export class GameState {
   private removeBuildings(ids: ReadonlySet<number>, notice: string, constructionRefund = 0) {
     const placed = this.state.placed.filter((item) => !ids.has(item.id));
     const constructionSites = this.state.constructionSites.filter((site) => !ids.has(site.buildingId));
+    // Goods stocked in a removed building are lost with it.
+    const inventories = Object.fromEntries(Object.entries(this.state.inventories).filter(([id]) => !ids.has(Number(id))));
+    const inbound = Object.fromEntries(Object.entries(this.state.inbound).filter(([id]) => !ids.has(Number(id))));
     const remap = buildingIndexRemap(this.state.placed, placed);
     const cancelled = this.state.citizenOrders.filter((order) => remap(order.source) === null
       || (order.destination !== null && remap(order.destination) === null));
@@ -1274,7 +1331,7 @@ export class GameState {
     }
     const money = this.state.money + refund + constructionRefund;
     this.update({
-      placed, prisoners, citizenOrders, citizenNeeds, citizenServiceUsage, money, constructionSites,
+      placed, prisoners, citizenOrders, citizenNeeds, citizenServiceUsage, money, constructionSites, inventories, inbound,
       inspectedBuilding: remap(this.state.inspectedBuilding),
       ...calculate(placed, this.state.population, this.state.educated, this.state.modifiers, money,
         this.state.superpowers, currentMonthIndex(this.state), this.state.population - prisoners.length),
@@ -1886,6 +1943,14 @@ export class GameState {
       superpowers[power] = clamp(superpowers[power] + delta + this.state.modifiers.superpowerAdjustments[power] + (power === "us" && current.tourists > 0 ? 0.1 : 0));
     }
     let notice = "";
+    // Inventory economies stock goods and earn export income only from freighter sales.
+    const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
+    const monthlyBalance = current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0);
+    const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
+    if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
+      inventory.revenue > 0 ? `${inventory.freighterArrived ? "Freighter" : "Air cargo"} exports: ${loads(inventory.sold)} for $${inventory.revenue.toLocaleString()}` : "",
+      inventory.importCost > 0 ? `Imports: ${loads(inventory.imported)} for $${inventory.importCost.toLocaleString()}` : "",
+    ].filter(Boolean).join(". ") + ".";
     if (!this.warnedRelations && (superpowers.us < 20 || superpowers.ussr < 20)) {
       notice = "Warning: a superpower's relations have fallen below 20.";
       this.warnedRelations = true;
@@ -1931,8 +1996,18 @@ export class GameState {
       if (!notice) notice = `${dueRecruits.length} recruited worker(s) arrived through the Dock. They apply for available qualified jobs; the original workplace is not guaranteed.`;
     } else if (dueRecruits.length && !notice) notice = `${dueRecruits.length} recruited worker(s) are waiting for an open Dock.`;
     this.update({
-      money: this.state.money + current.balance - raided,
+      money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
+      ...(inventory ? {
+        inventories: inventory.inventories, inbound: inventory.inbound, nextFreighterAt: inventory.nextFreighterAt,
+        lastTrade: { month: currentMonthIndex(this.state), exports: inventory.revenue, imports: inventory.importCost, airCargo: inventory.airCargoFlew, freighter: inventory.freighterArrived },
+        lastFreighter: inventory.freighterArrived ? { month: currentMonthIndex(this.state), sold: inventory.sold, revenue: inventory.revenue } : this.state.lastFreighter,
+        goodsFlow: {
+          harvested: Object.values(inventory.harvested).reduce((sum, amount) => sum + (amount ?? 0), 0),
+          processed: Object.values(inventory.processed).reduce((sum, amount) => sum + (amount ?? 0), 0),
+          hauled: inventory.hauled, fullStorage: inventory.fullStorage,
+        },
+      } : {}),
       rebels,
       rngSeed: seed,
       superpowers,
@@ -1949,7 +2024,7 @@ export class GameState {
       ...(careers ?? {}),
       ...immigration,
       notice: notice || this.state.notice,
-      ...calculate(placed, nextPopulation, nextEducated, modifiers, this.state.money + current.balance - raided, superpowers, nextMonthIndex, nextPopulation - prisoners.length),
+      ...calculate(placed, nextPopulation, nextEducated, modifiers, this.state.money + monthlyBalance - raided, superpowers, nextMonthIndex, nextPopulation - prisoners.length),
     });
     this.advanceLifeMonth();
     this.advanceElectionMonth();

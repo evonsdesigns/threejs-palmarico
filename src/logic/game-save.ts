@@ -10,6 +10,7 @@ import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
 import { constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
+import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
 export type SavedGameState = Pick<GameSnapshot,
@@ -18,7 +19,8 @@ export type SavedGameState = Pick<GameSnapshot,
   "employmentMode" | "workExperienceMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" |
   "rebels" | "rngSeed" | "nextElectionAt" | "election" | "lastElectionResult" | "electionRefusals" |
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
-  "constructionMode" | "constructionSites" | "lifeMode"
+  "constructionMode" | "constructionSites" | "lifeMode" |
+  "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade"
 >;
 
 export interface GameSave {
@@ -69,6 +71,7 @@ export function parseGameSave(value: unknown): GameSave {
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),
     underConstruction: optional(trueValue),
+    importInputs: optional(booleanValue),
   });
   const score = numberValue(0, 100);
   const needs = objectValue({
@@ -98,6 +101,18 @@ export function parseGameSave(value: unknown): GameSave {
         parentIds: optional(arrayValue(idValue, 2)),
       }), numericKey),
       lifeMode: enumValue(lifeModes),
+      economyMode: enumValue(economyModes),
+      inventories: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
+      inbound: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
+      lastTrade: nullable(objectValue({
+        month: monthIndex, exports: numberValue(0, Number.MAX_SAFE_INTEGER, true), imports: numberValue(0, Number.MAX_SAFE_INTEGER, true),
+        airCargo: booleanValue, freighter: booleanValue,
+      })),
+      nextFreighterAt: monthIndex,
+      lastFreighter: nullable(objectValue({
+        month: monthIndex, revenue: numberValue(0, Number.MAX_SAFE_INTEGER, true),
+        sold: dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels),
+      })),
       employmentMode: enumValue(["pooled", "individual"] as const),
       workExperienceMode: enumValue(["assigned", "attendance"] as const),
       citizenWorkplaces: dictionaryValue(nullable(idValue), numericKey),
@@ -268,6 +283,21 @@ export function parseGameSave(value: unknown): GameSave {
         || (state.citizenProfiles[parent] && state.citizenProfiles[parent].bornAt >= profile.bornAt)))) invalidSave("game.state.citizenProfiles", "invalid parents");
     if (state.lifeMode !== "families" && citizenAge(profile, currentMonth) < adultAge) invalidSave("game.state.citizenProfiles", "children require family life mode");
   }
+  if (state.economyMode === "aggregate" && (Object.keys(state.inventories).length || Object.keys(state.inbound).length)) invalidSave("game.state.inventories", "aggregate economies keep no stockpiles");
+  for (const [id, stock] of Object.entries(state.inbound)) {
+    const building = workplaces.get(Number(id));
+    if (!building || building.underConstruction || (building.type !== "dock" && building.type !== "airport")) invalidSave("game.state.inbound", "imports must wait at a finished Dock or Airport");
+    if (Object.keys(stock).some((good) => !Object.keys(commodityLabels).includes(good))) invalidSave("game.state.inbound", "unknown imported good");
+  }
+  for (const building of state.placed) {
+    if (building.importInputs !== undefined && !isFactory(building.type)) invalidSave("game.state.placed", "only factories import inputs");
+  }
+  for (const [id, stock] of Object.entries(state.inventories)) {
+    const building = workplaces.get(Number(id));
+    if (!building || building.underConstruction || !(building.type === "dock" || isFactory(building.type) || harvestedGood(building))
+      || total(stock) > storageLimit(building.type) + 1e-6) invalidSave("game.state.inventories", "stock in a missing, unfinished or non-storing building, or over its limit");
+  }
+  if (state.lastFreighter && state.lastFreighter.month > currentMonth) invalidSave("game.state.lastFreighter", "freighter visit is in the future");
   for (const needs of Object.values(state.citizenNeeds)) {
     for (const visit of Object.values(needs.lastVisits)) {
       if (visit.month > currentMonth) invalidSave("game.state.citizenNeeds", "service visit is in the future");
@@ -311,4 +341,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "rebels", "rngSeed", "nextElectionAt", "election", "lastElectionResult", "electionRefusals",
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
   "constructionMode", "constructionSites", "lifeMode",
+  "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
 ];

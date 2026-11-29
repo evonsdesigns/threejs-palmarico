@@ -17,7 +17,7 @@ const GameMenu: React.FC<{
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
-  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | null>(null);
+  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | null>(null);
   useEffect(() => {
     let active = true;
     const refresh = () => listSaveHeaders().then((headers) => {
@@ -145,6 +145,21 @@ const GameMenu: React.FC<{
             else setMessage("Families and life stages enabled.");
           }}>Confirm families</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel families conversion</button>
+        </div>}
+        <p>Exports: {state.economyMode === "inventory" ? "Stocked goods sold to Dock freighters" : "Legacy monthly export income"}.</p>
+        {state.economyMode === "aggregate" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("economy");
+          }}>Enable inventories and freighters</button>}
+        {conversion === "economy" && <div className="game-menu__confirmation" role="status">
+          <p>Stock goods at producers, haul them to factories and the Dock, and earn export income only when a freighter buys them? Monthly income will drop until a staffed Dock and its first freighter (in 3 months) are in place. Storage, hauling and prices are estimates. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableInventoryEconomy();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Inventory economy enabled.");
+          }}>Confirm inventories</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel economy conversion</button>
         </div>}
         {newIsland && <div className="game-menu__confirmation" role="status">
           <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>

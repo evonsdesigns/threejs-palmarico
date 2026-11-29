@@ -79,6 +79,24 @@ silhouettes. Marriage, birth and death rates are Palmarico estimates. Older save
 keep an all-adult population until **Enable families and life stages** is chosen
 in the Game menu.
 
+Normal islands also use an **inventory economy with imports and exports**. Farms,
+mines, logging camps and wharves harvest into their own stockpile (8 loads); food
+crops feed islanders first and only the surplus is stocked. Full storage pauses
+production. Each producer carries 1 load a month itself, and Teamster's Offices
+carry many more (fewer over long trips). Loads go first to factories that use
+them, which turn inputs into rum, cigars, jewelry, furniture, lumber or canned goods
+one load for one load. Light valuables (jewelry, cigars) go to the **Airport**,
+whose monthly air cargo sells them for a 10% freight fee; everything else waits at
+the **Dock** (60 loads) for a freighter, which calls every 3 months and buys what the
+dockworkers can load. Export income is paid only when goods are sold. Tick
+**Import missing inputs** on a factory to buy its inputs abroad at a 25% markup:
+gold flies in monthly through the Airport and anything else arrives by freighter,
+then teamsters carry it to the factory. Inspect a producer, factory, Dock or Airport
+to see its stock, storage and trade status; the Almanac summarizes stock and last
+month's trade. Storage, hauling, freighter timing and prices are Palmarico estimates.
+Older saves keep monthly export income until **Enable inventories and freighters**
+is chosen in the Game menu.
+
 With no construction
 selected, click a building to inspect it and change a farm's crop, a pub's
 dress code, a restaurant's table setting or a Teamster's Office's work hours.
@@ -208,7 +226,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 9 without replaying historical
+save/load. Version-1/2 saves migrate to version 10 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

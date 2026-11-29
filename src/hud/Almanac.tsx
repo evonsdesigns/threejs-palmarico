@@ -62,6 +62,9 @@ const Almanac: React.FC = () => {
           : state.nextElectionAt - currentMonthIndex(state) <= 12 ? "petition expected soon" : electionDate(state.nextElectionAt)}</div>
         {state.lastElectionResult && <div>Last election: {electionDate(state.lastElectionResult.heldAt)} · {state.lastElectionResult.won ? "won" : "lost"} with {state.lastElectionResult.vote}% · {state.lastElectionResult.rigged ? "rigged" : "fair"} ballot</div>}
         <div>Jail capacity {state.jailCapacity}</div>
+        {state.economyMode === "inventory" && <div>Stockpiles: {Object.values(state.inventories).reduce((sum, stock) => sum + Object.values(stock).reduce((total, loads) => total + (loads ?? 0), 0), 0).toFixed(1)} loads · last month {state.goodsFlow.harvested.toFixed(1)} harvested, {state.goodsFlow.processed.toFixed(1)} processed, {state.goodsFlow.hauled.toFixed(1)} hauled
+          {state.lastTrade && (state.lastTrade.exports || state.lastTrade.imports) ? ` · last month exports $${state.lastTrade.exports.toLocaleString()}, imports $${state.lastTrade.imports.toLocaleString()}` : ""}
+          {state.lastFreighter ? ` · last freighter $${state.lastFreighter.revenue.toLocaleString()}` : ""} · next freighter in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s){state.placed.some((building) => building.type === "dock" && !building.underConstruction) ? "" : " · build a Dock to export"}</div>}
         <div>Goods: {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good} ${values.produced.toFixed(1)}/${values.processed.toFixed(1)}`).join(" · ") || "None"}</div>
       </div>
     </section>
