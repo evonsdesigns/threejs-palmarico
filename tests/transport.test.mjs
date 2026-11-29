@@ -71,7 +71,7 @@ test("freighters sail to each operating dock, moor and leave", () => {
   const start = ship.position.clone();
   freighters.update(6);
   assert.ok(ship.position.distanceTo(start) > 100, "the ship reached the berth");
-  assert.ok(Math.abs(ship.position.x - (60 + 8 + 5)) < 1, "berth lies in front of the dock's sea edge");
+  assert.ok(Math.abs(ship.position.x - (60 + 8 + 3.5)) < 1, "berth lies alongside the dock's sea edge");
   freighters.update(4);
   freighters.update(0.1);
   freighters.update(6);
