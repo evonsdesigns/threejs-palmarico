@@ -8,6 +8,7 @@ import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
 import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import { citizenLifeStage } from "../logic/households";
+import { buildingRent, defaultRents, housingQuality, maxRent } from "../logic/housing";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
@@ -130,6 +131,10 @@ const BuildingDetails: React.FC = () => {
             {state.employmentMode === "individual" && definition.jobs > 0 && <div><dt>Payroll / month</dt><dd>${state.buildingPayroll[index]}</dd></div>}
             {buildingHasProduction(building) && <div title="Operational staffing with an estimated profession-specific worker-skill bonus. Factory processing also needs available inputs."><dt>Production efficiency</dt><dd>{Math.round(state.buildingProductivity[index] * 100)}%</dd></div>}
             {definition.housing > 0 && <div><dt>Housing capacity</dt><dd>{definition.housing}</dd></div>}
+            {state.housingMode === "market" && housingQuality[building.type] !== undefined && <>
+              <div title="Estimated; residents' housing satisfaction follows it."><dt>Housing quality</dt><dd>{housingQuality[building.type]}</dd></div>
+              <div><dt>Rent / household</dt><dd>${buildingRent(building)}</dd></div>
+            </>}
             {services.length > 0 ? (
               <>
                 <div><dt>Visits this month</dt><dd>{state.citizenServiceUsage[index] ?? 0} / {citizenServiceCapacity(state, index)}</dd></div>
@@ -175,6 +180,18 @@ const BuildingDetails: React.FC = () => {
               </section>
             );
           })()}
+          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && !building.underConstruction && <>
+            <label>Monthly rent per household
+              <select value={buildingRent(building)} onChange={(event) => {
+                const error = game.setBuildingRent(building.id, Number(event.target.value));
+                if (error) game.notify(error);
+              }}>
+                {Array.from({ length: maxRent + 1 }, (_, rent) => <option key={rent} value={rent}>${rent}{rent === defaultRents[building.type] ? " (default)" : ""}</option>)}
+              </select>
+            </label>
+            <p className="inspection-note">Households pay rent from their wages and savings; one that cannot afford it (an estimated 30% of wages plus a twelfth of savings) moves to cheaper housing or a shack. Higher rent earns more but may empty the building.</p>
+          </>}
+          {state.housingMode === "market" && building.type === "shack" && <p className="inspection-note">Shacks are free but poor (quality {housingQuality.shack}). Residents build them when they cannot afford any home with room.</p>}
           {effect.beauty !== undefined && <p>Beauty: +{effect.beauty}</p>}
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}

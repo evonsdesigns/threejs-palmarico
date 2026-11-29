@@ -47,7 +47,7 @@ export function electionSupport(state: GameSnapshot): number {
   const voters = state.citizenIds.filter((id) => isAdult(state, id));
   const personal = voters.reduce((sum, id) => {
     const status = citizenStatus(state, id)!;
-    return sum + status.respectAdjustment + status.wellbeingAdjustment + status.jobAdjustment;
+    return sum + status.respectAdjustment + status.wellbeingAdjustment + status.jobAdjustment + status.housingAdjustment;
   }, 0) / Math.max(1, voters.length);
   return Math.round(Math.max(0, Math.min(100, (respect + state.approval) / 2 + personal)));
 }

@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 10;
+  version: 11;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -71,6 +71,16 @@ export function parseWorldSave(value: unknown): WorldSave {
     if (Array.isArray(residents.people)) residents.people.forEach((value) => {
       const person = recordValue(value, "save.residents.people");
       if (person.visit && recordValue(person.visit, "save.residents.people.visit").profession !== undefined) invalidSave("save.residents.people", "pending work shifts are not part of this legacy format");
+    });
+  }
+  const legacyHousing = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some((version) => source.version === version);
+  if (legacyHousing) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    for (const key of ["housingMode", "lastRent"]) {
+      if (state[key] !== undefined) invalidSave(`save.game.state.${key}`, "rent is not part of this legacy format");
+    }
+    if (Array.isArray(state.placed)) state.placed.forEach((item, index) => {
+      if (recordValue(item, `save.game.state.placed[${index}]`).rent !== undefined) invalidSave(`save.game.state.placed[${index}].rent`, "rent is not part of this legacy format");
     });
   }
   const legacyEconomy = [1, 2, 3, 4, 5, 6, 7, 8, 9].some((version) => source.version === version);
@@ -209,6 +219,13 @@ export function parseWorldSave(value: unknown): WorldSave {
       ...state, economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + 3, lastFreighter: null, lastTrade: null,
     } } };
   }
+  if (legacyHousing) {
+    // Existing islands keep capacity-based housing until the player enables the market.
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 11, game: { ...game, state: { ...state, housingMode: "capacity", lastRent: 0 } } };
+  }
   const coordinate = numberValue(-100000, 100000);
   const profession = enumValue(buildings.map((building) => building.id));
   const nonnegative = numberValue(0);
@@ -216,7 +233,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([10] as const), savedAt: stringValue,
+    version: enumValue([11] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),

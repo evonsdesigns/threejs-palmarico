@@ -17,7 +17,7 @@ const GameMenu: React.FC<{
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
-  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | null>(null);
+  const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | "housing" | null>(null);
   useEffect(() => {
     let active = true;
     const refresh = () => listSaveHeaders().then((headers) => {
@@ -160,6 +160,21 @@ const GameMenu: React.FC<{
             else setMessage("Inventory economy enabled.");
           }}>Confirm inventories</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel economy conversion</button>
+        </div>}
+        <p>Housing: {state.housingMode === "market" ? `Rent and household choice ($${Math.round(state.lastRent)} collected last month)` : "Legacy capacity-only housing"}.</p>
+        {state.employmentMode === "individual" && state.housingMode === "capacity" && !state.gameOver
+          && <button type="button" disabled={busy} onClick={() => {
+            setConfirmation(null); setNewIsland(null); setConversion("housing");
+          }}>Enable rent and housing choice</button>}
+        {conversion === "housing" && <div className="game-menu__confirmation" role="status">
+          <p>Charge rent and let households move to the best home they can afford? Poorer households may move to shacks, and housing quality will affect respect. Rents and affordability are estimates. Save a backup first; loading it is the only way to undo conversion.</p>
+          <button type="button" disabled={busy} onClick={() => {
+            const error = game.enableHousingMarket();
+            setConversion(null);
+            if (error) { setError(error); game.notify(error); }
+            else setMessage("Rent and housing choice enabled.");
+          }}>Confirm housing market</button>
+          <button type="button" onClick={() => setConversion(null)}>Cancel housing conversion</button>
         </div>}
         {newIsland && <div className="game-menu__confirmation" role="status">
           <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>

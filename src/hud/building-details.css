@@ -52,6 +52,9 @@
 .citizen-details__needs label { gap: 1px; margin: 0; }
 .citizen-details__needs span { display: flex; justify-content: space-between; gap: 6px; }
 .citizen-details__needs meter { width: 100%; height: 10px; }
+.citizen-details__thoughts { margin: 4px 0 6px; padding: 0; list-style: none; display: grid; gap: 2px; font-style: italic; }
+.citizen-details__thought--bad { color: #f1bd86; }
+.citizen-details__thought--good { color: #cbd6a3; }
 
 @container inspection (max-width: 340px) {
   .inspection-status { display: none; }

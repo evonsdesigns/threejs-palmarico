@@ -121,7 +121,7 @@ test("inventory islands earn export income only from sales, and saves keep stock
   corrupt.state.inventories[999] = { sugar: 1 };
   assert.throws(() => parseGameSave(corrupt), /Invalid save/);
   const legacy = new GameState();
-  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate" });
+  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
   assert.equal(legacy.enableInventoryEconomy(), null);
   assert.equal(legacy.getSnapshot().economyMode, "inventory");
   assert.equal(legacy.setBuildingImportInputs(legacy.getSnapshot().placed[1].id, true), "Only factories import inputs.");

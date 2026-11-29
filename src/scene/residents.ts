@@ -222,7 +222,7 @@ export class Residents {
       && this.lastWorkplaces === state.citizenWorkplaces && this.lastSchools === state.citizenSchools
       && this.lastWorkExperienceMode === state.workExperienceMode
       && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)
-      && (state.lifeMode !== "families" || this.lastLifeMonth === currentMonthIndex(state))) return;
+      && ((state.lifeMode !== "families" && state.housingMode !== "market") || this.lastLifeMonth === currentMonthIndex(state))) return;
     const changedBuildings = this.lastPlaced !== state.placed;
     if (changedBuildings) {
       if (this.lastPlaced) {

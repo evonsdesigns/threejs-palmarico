@@ -12,7 +12,7 @@ function showcase() {
 
 test("normal starting islands preserve base needs and population growth while paying actual farm wages", () => {
   const game = new GameState();
-  game.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })), { construction: "instant", life: "adults", economy: "aggregate" });
+  game.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })), { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
   for (let i = 0; i < 4; i++) game.addShack(i * 12, 30);
   const before = game.getSnapshot();
   assert.equal(before.approval, 85);
@@ -296,7 +296,7 @@ test("staffed schools graduate residents and colleges promote graduates", () => 
 
 test("forced election hooks start one twelve-month campaign and are consumed once", () => {
   const winner = new GameState();
-  winner.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })), { construction: "instant", life: "adults", economy: "aggregate" });
+  winner.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })), { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
   for (let i = 0; i < 4; i++) winner.addShack(i * 12, 30);
   winner.setSimulationModifiers({ electionTrigger: true });
   winner.advanceMonth();

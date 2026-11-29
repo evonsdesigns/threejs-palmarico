@@ -272,10 +272,15 @@ stock is conserved and revenue is credited exactly once.
 
 - [ ] Add rent, housing quality/maintenance modes and household affordability.
   Replace capacity-only housing allocation with meaningful housing choices.
+  Market housing (version 11) adds quality, settable rent, a wage-and-savings
+  affordability rule and richest-first household choice; rent is really paid.
+  Maintenance modes and building upgrades remain.
 - [ ] Support eviction, relocation, household displacement and abandoned-shack
   cleanup while respecting the manual's special shack rules.
 - [ ] Add personal housing/job satisfaction and local crime, liberty and
   environmental experience alongside the four existing service needs.
+  Housing satisfaction from home quality now feeds respect and elections alongside
+  job satisfaction. Local crime, liberty and environment remain.
 - [ ] Weight happiness using each citizen's priorities; distinguish happiness,
   political respect and temporary policy effects.
 - [ ] Implement local food stocks and household food access; connect prolonged
@@ -283,8 +288,10 @@ stock is conserved and revenue is credited exactly once.
 - [ ] Add paid service eligibility, actual visitor charges and capacity/queue
   reservations. Replace estimated pub/restaurant receipts with actual attendance
   without charging visitors twice.
-- [ ] Add citizen thoughts/reasons explaining unmet needs, inaccessible services,
+- [x] Add citizen thoughts/reasons explaining unmet needs, inaccessible services,
   unaffordable housing and job decisions.
+  Citizen details list up to six thoughts covering low needs and missing services,
+  homelessness and unaffordable better homes, unemployment, pay and schooling.
 
 ### 8. Factions, elections and diplomacy
 

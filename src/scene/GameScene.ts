@@ -94,7 +94,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 10, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 11, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -681,13 +681,13 @@ class GameScene {
 
   private syncShacks = () => {
     if (this.restoring || this.syncingShacks || !this.settlementReady) return;
-    if (game.getSnapshot().housing >= game.getSnapshot().population) return;
+    if (game.shelterShortfall() <= 0) return;
     this.syncingShacks = true;
     try {
       const definition = buildings.find((item) => item.id === "shack")!;
-      while (game.getSnapshot().housing < game.getSnapshot().population) {
+      for (let guard = 0; guard < 500 && game.shelterShortfall() > 0; guard++) {
         const site = this.findSite(definition, game.getSnapshot().placed);
-        game.addShack(site.x, site.z);
+        if (!game.addShack(site.x, site.z)) break;
       }
     } finally {
       this.syncingShacks = false;

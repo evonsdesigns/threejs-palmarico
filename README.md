@@ -79,6 +79,18 @@ silhouettes. Marriage, birth and death rates are Palmarico estimates. Older save
 keep an all-adult population until **Enable families and life stages** is chosen
 in the Game menu.
 
+Housing is a **market** on normal islands. Each home has a quality (shack 15 up to
+luxury house 90) and a rent you can set from $0 to $30 per household per month.
+Households can afford rent up to an estimated 30% of their wages plus a twelfth of
+their savings; the richest choose first and take the best home with room for the
+whole household, and anyone who cannot afford a home builds a free shack. Rent is
+paid monthly from residents' cash into the treasury. Home quality sets each
+citizen's housing satisfaction, which feeds their respect and election support.
+Citizen details now show housing satisfaction and short **thoughts** explaining
+what is wrong: hunger and other unmet needs (and missing services), rent they
+cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
+**Enable rent and housing choice** is chosen in the Game menu.
+
 Normal islands also use an **inventory economy with imports and exports**. Farms,
 mines, logging camps and wharves harvest into their own stockpile (8 loads); food
 crops feed islanders first and only the surplus is stocked. Full storage pauses
@@ -229,7 +241,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 10 without replaying historical
+save/load. Version-1/2 saves migrate to version 11 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

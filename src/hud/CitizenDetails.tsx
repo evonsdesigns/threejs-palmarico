@@ -7,6 +7,7 @@ import GameScene from "../scene/GameScene";
 import { citizenAge } from "../logic/citizen-profiles";
 import { buildingWage } from "../logic/employment";
 import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "../logic/households";
+import { citizenThoughts } from "../logic/thoughts";
 import "./building-details.css";
 
 const CitizenDetails: React.FC = () => {
@@ -74,11 +75,21 @@ const CitizenDetails: React.FC = () => {
                 </label>
               );
             })}
+            {status.housingSatisfaction !== null && <label title="Estimated from the quality of your home; being homeless or in a shack lowers it.">
+              <span>Housing satisfaction <b>{status.housingSatisfaction}%</b></span>
+              <meter min={0} max={100} low={30} high={65} optimum={100} value={status.housingSatisfaction} aria-label="Housing satisfaction">{status.housingSatisfaction}%</meter>
+            </label>}
             {status.jobSatisfaction !== null && <label title="Estimated from pay relative to your education; unemployment lowers satisfaction.">
               <span>Job satisfaction <b>{status.jobSatisfaction}%</b></span>
               <meter min={0} max={100} low={30} high={65} optimum={100} value={status.jobSatisfaction} aria-label="Job satisfaction">{status.jobSatisfaction}%</meter>
             </label>}
           </div>
+          {(() => {
+            const thoughts = citizenThoughts(state, id);
+            return thoughts.length > 0 && <ul className="citizen-details__thoughts" aria-label="Thoughts">
+              {thoughts.map((thought) => <li key={thought.text} className={`citizen-details__thought--${thought.tone}`}>“{thought.text}”</li>)}
+            </ul>;
+          })()}
           <p>Wellbeing: {status.wellbeing}% ({status.wellbeingAdjustment >= 0 ? "+" : ""}{Math.round(status.wellbeingAdjustment)} respect).</p>
           {state.election?.opponentId === id && <p>Opposition candidate in the current election.</p>}
         </div>

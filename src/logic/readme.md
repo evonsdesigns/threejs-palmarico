@@ -92,6 +92,27 @@ take the father's surname. All ages and rates are Palmarico estimates. Immigrati
 compares jobs with working-age adults. Children are 0.65× scale on the street; retirees
 have gray hair, matching inspector silhouettes.
 
+## Housing market, satisfaction and thoughts
+
+`housing.ts` applies when `housingMode` is `"market"` (new normal islands; individual
+employment). Homes have an estimated quality (shack 15, bunkhouse 20, tenement 25,
+country house 45, house 50, apartment 55, condominium 70, luxury house 90) and a
+per-household monthly `rent` (defaults $0–$15, settable $0–$30; shacks are free).
+`householdBudget` = 30% of members' wages + savings / 12. `marketHomes` lets the
+highest-budget household choose first: the best-quality home with room for every
+member at an affordable rent, else a free shack, else members split across shacks.
+Households are family groups on family islands and single citizens otherwise.
+`shelterShortfall` counts residents left without a home; the scene builds shacks for
+them. `collectRent` runs after each month: each housed household pays its home's rent
+from members' cash (richest first, never below zero) and the treasury receives exactly
+what was paid (`lastRent`).
+
+`housingSatisfaction` equals home quality (0 when homeless) and adds
+`(satisfaction − 40) / 6` to personal respect and election support. `thoughts.ts`
+lists up to six first-person reasons: needs below 35 (noting when no operating
+service exists), homelessness or unaffordable better housing, unemployment, low or
+good pay, schooling and overall respect. All values are Palmarico estimates.
+
 ## Inventories, hauling, imports and exports
 
 `inventory.ts` runs the monthly goods cycle when `economyMode` is `"inventory"` (new
@@ -159,13 +180,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 10 of the complete JSON island format, including
+`world-save.ts` defines version 11 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 10: profiles receive
+Version-1 files explicitly migrate to version 11: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -193,6 +214,8 @@ each site's paid cost, phase points, progress, priority and placement month, and
 family links. Version 9 persists the life mode and validates mutual, living, adult
 marriages, parent identities and that children exist only on family islands.
 Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Versions 1–10 migrate with `housingMode: "capacity"` and reject rents. Version 11
+persists the housing mode, last month's rent and each home's rent setting.
 Version 10 persists stockpiles, gateway import yards, factory import settings, the
 next freighter call and the last freighter/trade summaries, and validates that stock
 sits only in finished storing buildings within their limits. Validation requires every flagged building to have exactly
