@@ -62,3 +62,5 @@
   .inspection-column { overflow-y: visible; }
   .inspection-column + .inspection-column { border-left: 0; border-top: 3px ridge #947a58; }
 }
+
+.inspection-tourists { margin: 0 0 5px; padding-left: 14px; font-size: 10px; }

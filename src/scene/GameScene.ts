@@ -28,6 +28,7 @@ import { animateConstruction, createConstructionSite, setConstructionProgress } 
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { RebelCamp } from "./rebel-camp";
+import { TouristWalkers } from "./tourist-walkers";
 
 const FARM_FIELD_REACH = 2;
 
@@ -119,6 +120,7 @@ class GameScene {
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly freighters = new Freighters(this.scene);
+  private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
   private pointerDown: { x: number; y: number } | null = null;
   private roadStroke = false;
@@ -141,7 +143,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 19, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 20, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -215,6 +217,7 @@ class GameScene {
       this.carts.clear(game.getSnapshot());
       this.rebelCamp.reset();
       this.freighters.clear(game.getSnapshot());
+      this.touristWalkers.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
       this.lastFieldPlaced = null;
@@ -312,10 +315,12 @@ class GameScene {
       const snapshot = game.getSnapshot();
       this.carts.sync(snapshot);
       this.freighters.sync(snapshot);
+      this.touristWalkers.sync(snapshot);
     }
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta);
+    this.touristWalkers.update(simulationDelta);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.controls.update();

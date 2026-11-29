@@ -13,6 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
@@ -444,6 +445,13 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Individual tourists on the island, fractional arrivals carried over, and reputation 0–100. */
+  visitors: Tourist[];
+  tourismCredit: number;
+  tourismReputation: number;
+  /** Last month's tourist movements and receipts by building ID (not saved). */
+  tourismFlow: TourismFlow;
+  tourismReceipts: Record<number, number>;
   /** Running foreign aid programs and buildings a trade delegation has granted for free. */
   aidPrograms: AidProgram[];
   buildingGrants: BuildingType[];
@@ -866,6 +874,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
+    visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -914,6 +923,7 @@ export class GameState {
       nextElectionYear: Math.floor(state.nextElectionAt / 12),
       inspectedBuilding: null, inspectedCitizen: null, selected: null, targetingEdict: null,
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
+      tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
       notice: "Island loaded.",
     };
@@ -2465,10 +2475,12 @@ export class GameState {
       superpowers[rival] = clamp(superpowers[rival] - rivalDrift);
     }
     const aid = aidPayments(this.state.aidPrograms, this.state.superpowers, currentMonthIndex(this.state));
+    // Islands with individual tourists earn tourism only from what visitors actually pay.
+    const tourism = personalTourism(this.state) ? advanceTourism({ ...this.state, ...current }, currentMonthIndex(this.state), () => this.nextTouristId++) : null;
     if (aid.paid) this.note("aid", aid.paid);
     // Inventory economies stock goods and earn export income only from freighter sales.
     const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
-    const monthlyBalance = aid.paid + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
+    const monthlyBalance = aid.paid + (tourism ? tourism.flow.revenue - current.tourismIncome : 0) + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
       - (this.state.paidServices ? current.serviceIncomeEstimate : 0);
     const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
     if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
@@ -2520,7 +2532,10 @@ export class GameState {
       if (!notice) notice = `${dueRecruits.length} recruited worker(s) arrived through the Dock. They apply for available qualified jobs; the original workplace is not guaranteed.`;
     } else if (dueRecruits.length && !notice) notice = `${dueRecruits.length} recruited worker(s) are waiting for an open Dock.`;
     const breakdown = current.balanceBreakdown;
-    for (const category of ["grant", "tourism", "interest", "aid", "security", "payroll", "upkeep", "buildings"] as const) this.note(category, breakdown[category]);
+    for (const category of ["grant", "tourism", "interest", "aid", "security", "payroll", "upkeep", "buildings"] as const) {
+      if (!(tourism && category === "tourism")) this.note(category, breakdown[category]);
+    }
+    if (tourism) this.note("tourism", tourism.flow.revenue);
     this.note("exports", inventory ? inventory.revenue : breakdown.exports);
     this.note("imports", inventory ? -inventory.importCost : 0);
     this.note("services", this.state.paidServices ? 0 : breakdown.services);
@@ -2529,6 +2544,10 @@ export class GameState {
       money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
       aidPrograms: aid.remaining,
+      ...(tourism ? {
+        visitors: tourism.visitors, tourismCredit: tourism.credit, tourismReputation: tourism.reputation,
+        tourismFlow: tourism.flow, tourismReceipts: tourism.receipts,
+      } : {}),
       ...(migration ? {
         immigrationCredit: migration.credit,
         lastMigration: { month: currentMonthIndex(this.state), attractiveness: migration.attractiveness, capacity: migration.capacity, arrivals: migration.arrivals, departures: 0 },

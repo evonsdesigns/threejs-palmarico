@@ -6,6 +6,7 @@ import { currentMonthIndex } from "../logic/edicts";
 import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
 import { supportShift } from "../logic/history";
+import { personalTourism } from "../logic/tourism";
 
 /** Support over the recorded months as a small line chart, with the 50% line. */
 const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
@@ -106,6 +107,12 @@ const Almanac: React.FC = () => {
         {state.electionHistory.length > 0 && <div>Elections: {state.electionHistory.slice(-5).map((result) => `${electionDate(result.heldAt)} ${result.won ? "won" : "lost"} ${result.vote}%${result.rigged ? " (rigged)" : ""}`).join(" · ")}</div>}
         {state.policyLog.length > 0 && <div>Recent decisions: {state.policyLog.slice(-5).reverse().map((entry) => `${electionDate(entry.month)} ${entry.text}`).join(" · ")}</div>}
       </div>
+      {personalTourism(state) && <div className="almanac__section" aria-label="Tourism">
+        <strong>Tourism</strong>
+        <div>{state.visitors.length} tourist(s) on the island · reputation {Math.round(state.tourismReputation)}/100</div>
+        <div>Last month: {state.tourismFlow.arrivals.length} arrived, {state.tourismFlow.departed} left, {state.tourismFlow.turnedAway} turned away for lack of rooms · ${state.tourismFlow.revenue.toLocaleString()} spent</div>
+        <div className="almanac__note">Arrivals come through a staffed Dock (up to 3 a month) or Airport (up to 8), scaled by the tourism rating and reputation. Happy departing guests raise reputation.</div>
+      </div>}
       {state.lastMigration && <div className="almanac__section" aria-label="Migration">
         <strong>Migration</strong>
         <div title="How prospective immigrants rate the island (0-100). Below 40 nobody comes; at 80 the open gateways fill.">

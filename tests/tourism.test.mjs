@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GameState } from "../src/logic/game.ts";
+import { parseGameSave } from "../src/logic/game-save.ts";
+import { defaultIslandModifiers } from "../src/logic/island.ts";
+import { advanceTourism, attractionFee, startingReputation } from "../src/logic/tourism.ts";
+
+function world(buildings, extra = {}) {
+  const placed = buildings.map((building, index) => ({ id: index + 1, x: index * 20, z: 0, ...building }));
+  return {
+    placed, buildingOperation: placed.map(() => 1), ratings: { tourism: 100 }, modifiers: { ...defaultIslandModifiers },
+    visitors: [], tourismCredit: 0, tourismReputation: startingReputation, ...extra,
+  };
+}
+
+const ids = () => { let next = 1; return () => next++; };
+
+test("tourists arrive through staffed gateways only when a room of their class is free", () => {
+  const none = advanceTourism(world([{ type: "hotel" }]), 100, ids());
+  assert.equal(none.visitors.length, 0, "no gateway, no tourists");
+  const result = advanceTourism(world([{ type: "airport" }, { type: "hotel" }]), 100, ids());
+  assert.ok(result.visitors.length > 0);
+  for (const tourist of result.visitors) assert.equal(tourist.lodgingId, 2);
+  assert.ok(result.visitors.length <= 12, "never more guests than rooms");
+  const full = advanceTourism(world([{ type: "airport" }, { type: "cheap-motel" }], { buildingOperation: [1, 0.1] }), 100, ids());
+  assert.ok(full.flow.turnedAway > 0, "guests are turned away when rooms run out");
+});
+
+test("guests pay for rooms and affordable attractions from their own budgets; seats run out", () => {
+  const start = advanceTourism(world([{ type: "airport" }, { type: "hotel" }, { type: "pool" }]), 100, ids());
+  const tourist = start.visitors[0];
+  const pool = 3;
+  assert.ok(start.flow.visits.some((visit) => visit.to === pool), "guests visit the pool");
+  assert.equal(start.flow.revenue, Object.values(start.receipts).reduce((sum, amount) => sum + amount, 0));
+  assert.ok(tourist.spent > 0 && tourist.budget >= 0);
+  const fee = attractionFee("pool", tourist.touristClass);
+  assert.ok(start.receipts[pool] >= fee);
+  const broke = advanceTourism(world([{ type: "hotel" }, { type: "spa" }], {
+    visitors: [{ id: 9, origin: "Rome", touristClass: "budget", budget: 0, arrivedAt: 99, leavesAt: 105, lodgingId: 1, gateway: "dock", spent: 0, satisfaction: 60 }],
+  }), 100, ids());
+  assert.equal(broke.flow.revenue, 0, "a guest with no money left spends nothing");
+  assert.ok(broke.visitors[0].satisfaction < 60, "nothing affordable to do disappoints them");
+});
+
+test("departing guests shape reputation", () => {
+  const happy = { id: 1, origin: "Paris", touristClass: "middle", budget: 100, arrivedAt: 98, leavesAt: 100, lodgingId: 1, gateway: "airport", spent: 400, satisfaction: 100 };
+  const result = advanceTourism(world([{ type: "hotel" }], { visitors: [happy] }), 100, ids());
+  assert.equal(result.flow.departed, 1);
+  assert.equal(result.visitors.length, 0);
+  assert.ok(result.reputation > startingReputation);
+  const sad = advanceTourism(world([{ type: "hotel" }], { visitors: [{ ...happy, satisfaction: 0 }] }), 100, ids());
+  assert.ok(sad.reputation < startingReputation);
+});
+
+test("on the island, tourism income comes only from what visitors pay, and visitors survive saves", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", life: "adults", money: 100000, population: 16 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, tourismModifier: 60 });
+  game.place("hotel", 0, 60);
+  game.place("pool", 40, 60);
+  for (let month = 0; month < 6 && !game.getSnapshot().visitors.length; month++) game.advanceMonth();
+  const state = game.getSnapshot();
+  assert.ok(state.visitors.length > 0, "tourists came");
+  const booked = state.ledgerHistory.at(-1).entries.tourism ?? 0;
+  assert.equal(booked, state.tourismFlow.revenue, "the ledger books exactly what visitors paid");
+  const save = game.createSave();
+  assert.deepEqual(parseGameSave(structuredClone(save)).state.visitors, save.state.visitors);
+});

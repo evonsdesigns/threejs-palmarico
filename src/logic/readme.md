@@ -166,6 +166,22 @@ college-, the second high-school-educated) with needs, jobs and couples. Stabili
 base approval (±10) and rebel (∓0.02) modifier. The developer showcase now needs
 `?showcase`.
 
+## Individual tourists
+
+On market-housing islands `tourism.ts` replaces the aggregate tourism estimate. Each
+month: departing guests (stay over, or lodging gone) move `tourismReputation` 25% toward
+their average satisfaction; arrivals accumulate in `tourismCredit` at `3 × staffing` per
+Dock and `8 × staffing` per Airport, times tourism rating / 100 and reputation / 60 (at
+least 0.3). Each arrival rolls a class (airports bring wealthier guests), budget
+($150–$260, $420–$720, $1,200–$2,600), stay (1–3 months) and origin, and takes the best free
+room of its class or is turned away. Staying guests pay the lodging's monthly rate
+(times the tourism income policy) and visit up to two of the best affordable attractions
+with seats left (`capacity × staffing × 2` a month); fees are quality / 5 scaled 0.6×, 1× or
+2× by class. Satisfaction averages lodging and attraction quality (25 when nothing was
+affordable). `calculate()`'s `tourismIncome` is replaced by actual receipts, booked as
+tourism. `tourismFlow` drives the scene's tourist walkers (gateway to hotel, hotel to
+attraction). Version 20 saves visitors, credit and reputation. Estimates throughout.
+
 ## Foreign aid and allied bases
 
 `diplomacy.ts`: aid edicts start an `aidProgram` ($250 a month for 12 months, booked as
@@ -361,13 +377,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 18 of the complete JSON island format, including
+`world-save.ts` defines version 20 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 18: profiles receive
+Version-1 files explicitly migrate to version 20: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

@@ -11,6 +11,7 @@ import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
 import { herdCapacity, siteYield, treesPerLoad } from "../logic/resources";
+import { attractionFee, attractionTypes, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import CitizenSilhouette from "./CitizenSilhouette";
@@ -380,7 +381,21 @@ const BuildingDetails: React.FC = () => {
               {!students.length && <p className="inspection-note">No eligible unemployed adults enrolled.</p>}
             </>}
           </section>}
-          {showGuests && (
+          {personalTourism(state) && effect.beds !== undefined && !building.underConstruction && (() => {
+            const staying = state.visitors.filter((tourist) => tourist.lodgingId === building.id);
+            return <section className="inspection-guests" aria-label="Tourists staying">
+              <h3 className="inspection-people-heading">Tourists <span>{staying.length} / {Math.floor((effect.beds ?? 0) * operation)} rooms in use</span></h3>
+              {staying.length ? <ul className="inspection-tourists">
+                {staying.map((tourist) => <li key={tourist.id}>{tourist.origin} · {touristClassLabel(tourist.touristClass)} · ${tourist.budget} left · {tourist.satisfaction}% happy · leaves in {Math.max(0, tourist.leavesAt - currentMonthIndex(state))} month(s)</li>)}
+              </ul> : <p className="inspection-note">No tourists staying. Guests arrive through a staffed Dock or Airport when a room of their class is free.</p>}
+              <p className="inspection-note">Room receipts last month: ${(state.tourismReceipts[building.id] ?? 0).toLocaleString()}. Rooms are charged monthly from each guest's own budget.</p>
+            </section>;
+          })()}
+          {personalTourism(state) && attractionTypes.includes(building.type) && !building.underConstruction && <p className="inspection-note">
+            Tourists last month: {state.tourismFlow.visits.filter((visit) => visit.to === building.id).length} visit(s), ${(state.tourismReceipts[building.id] ?? 0).toLocaleString()} in fees
+            (${attractionFee(building.type, "middle")} for a middle-class tourist; budget travelers pay less, wealthy ones more).
+          </p>}
+          {showGuests && !(personalTourism(state) && effect.beds !== undefined) && (
             <section className="inspection-guests" aria-label="Building guests">
               <h3 className="inspection-people-heading">Guests <span>{guests.length + tourists.length}{effect.beds !== undefined ? " staying / visiting" : " inside"}</span></h3>
               <div className="inspection-people">

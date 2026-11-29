@@ -26,7 +26,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
-  "aidPrograms" | "buildingGrants"
+  "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation"
 >;
 
 export interface GameSave {
@@ -143,6 +143,13 @@ export function parseGameSave(value: unknown): GameSave {
       unrest: objectValue({ protest: score, coup: score, strikeUntil: nullable(monthIndex) }),
       aidPrograms: arrayValue(objectValue({ donor: enumValue(["us", "ussr"] as const), until: monthIndex, monthly: numberValue(0, 100000) }), 10),
       buildingGrants: arrayValue(buildingType, 20),
+      visitors: arrayValue(objectValue({
+        id: idValue, origin: stringValue, touristClass: enumValue(["budget", "middle", "luxury"] as const), budget: numberValue(0, 1e9),
+        arrivedAt: monthIndex, leavesAt: monthIndex, lodgingId: idValue, gateway: enumValue(["dock", "airport"] as const),
+        spent: numberValue(0, 1e9), satisfaction: score,
+      }), 10000),
+      tourismCredit: numberValue(0, 1000),
+      tourismReputation: score,
       crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
@@ -214,6 +221,8 @@ export function parseGameSave(value: unknown): GameSave {
   uniqueIds([...state.citizenIds, ...state.rebelBand.map((rebel) => rebel.citizenId)], "game.state.rebelBand");
   uniqueIds(state.placed.map((entry) => entry.id), "game.state.placed");
   uniqueIds(state.touristGuests.flat(), "game.state.touristGuests");
+  uniqueIds(state.visitors.map((tourist) => tourist.id), "game.state.visitors");
+  if (state.visitors.some((tourist) => tourist.id >= save.nextTouristId)) invalidSave("game.state.visitors", "tourist identity allocator would reuse an ID");
   uniqueIds(state.citizenOrders.map((entry) => entry.id), "game.state.citizenOrders");
   uniqueIds(state.citizenOrders.map((entry) => entry.citizenId), "game.state.citizenOrders");
   uniqueIds(state.prisoners.map((entry) => entry.citizenId), "game.state.prisoners");
@@ -399,5 +408,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
-  "aidPrograms", "buildingGrants",
+  "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation",
 ];

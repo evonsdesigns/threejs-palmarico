@@ -128,6 +128,18 @@ the Inquisition strengthens religious and weakens intellectual beliefs; Prohibit
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
 
+**Tourists are individuals.** Each visitor has a home city, a class (budget, middle
+or wealthy), a holiday budget and a stay of one to three months. They arrive through a
+staffed Dock (up to 3 a month) or Airport (up to 8), scaled by the tourism rating and
+the island's reputation, but only if a room of their class is free (budget travelers
+prefer motels and bungalows, wealthy ones luxury hotels and villas); otherwise they are
+turned away. Each month they pay for their room from their own budget and visit up to
+two attractions they can afford until those are full, and you can watch them walk from
+the dock to their hotel and out to the sights. Departing guests' satisfaction moves the
+reputation, which drives future arrivals. Lodging panels list each guest; attractions
+show visits and fees; the Almanac reports arrivals, departures, turned-away guests,
+spending and reputation. Tourism income is exactly what visitors pay.
+
 **Foreign aid and alliances.** U.S. or Soviet Development Aid now also pays $250 a
 month for a year (paused in any month relations with the donor drop below 35) and sends
 experts who settle: two American-trained engineers or four Soviet laborers. A trade
@@ -340,7 +352,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 18 without replaying historical
+save/load. Version-1/2 saves migrate to version 20 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,
