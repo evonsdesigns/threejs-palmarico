@@ -1,8 +1,9 @@
 import { buildings, planCitizen, type GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { citizenNeedIds, citizenServiceNeeds, type CitizenNeed } from "./citizen-needs";
-import { buildingRent, housingMarket, housingQuality, isHome } from "./housing";
+import { buildingRent, homeQuality, housingMarket, isHome } from "./housing";
 import { citizenLifeStage } from "./households";
+import { servicePrice } from "./services";
 
 export interface CitizenThought {
   text: string;
@@ -30,21 +31,28 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
 
   for (const need of citizenNeedIds) {
     if (status.needs.levels[need] >= 35) continue;
-    const available = state.placed.some((building, index) => citizenServiceNeeds(building).includes(need) && state.buildingOperation[index] > 0);
-    thoughts.push({ text: available ? needWords[need].low : `${needWords[need].low} ${needWords[need].missing}`, tone: "bad" });
+    const providers = state.placed.filter((building, index) => citizenServiceNeeds(building).includes(need) && state.buildingOperation[index] > 0);
+    const wealth = state.citizenProfiles[citizenId].wealth;
+    const affordable = providers.filter((building) => servicePrice(state, building) <= wealth);
+    const cheapest = Math.min(...providers.map((building) => servicePrice(state, building)));
+    thoughts.push({
+      text: !providers.length ? `${needWords[need].low} ${needWords[need].missing}`
+        : !affordable.length ? `${needWords[need].low} I can't afford the $${cheapest} it costs.` : needWords[need].low,
+      tone: "bad",
+    });
   }
 
   if (state.housingMode === "market") {
     const home = plan.home === null ? null : state.placed[plan.home];
     if (!home || !isHome(home.type)) thoughts.push({ text: "I have no home of my own.", tone: "bad" });
     else {
-      const quality = housingQuality[home.type] ?? 0;
+      const quality = homeQuality(home);
       const market = housingMarket(state);
       const position = state.citizenIds.indexOf(citizenId);
       const group = market?.groups.findIndex((members) => members.includes(position)) ?? -1;
       const budget = group >= 0 ? market!.budgets[group] : 0;
       const better = state.placed.filter((building) => !building.underConstruction && building.type !== "shack"
-        && (housingQuality[building.type] ?? 0) > quality);
+        && homeQuality(building) > quality);
       const unaffordable = better.filter((building) => buildingRent(building) > budget + 1e-9)
         .sort((a, b) => buildingRent(a) - buildingRent(b))[0];
       if (quality >= 70) thoughts.push({ text: `I love living in my ${buildings.find((item) => item.id === home.type)!.name.toLowerCase()}.`, tone: "good" });
@@ -54,6 +62,12 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
     }
   }
 
+  if (status.neighborhood) {
+    if (status.neighborhood.crime >= 12) thoughts.push({ text: "Crime in my neighborhood frightens me.", tone: "bad" });
+    if (status.neighborhood.pollution >= 8) thoughts.push({ text: "Smoke from nearby industry is making us sick.", tone: "bad" });
+    if (status.neighborhood.liberty <= -8) thoughts.push({ text: "The police watch our street constantly.", tone: "bad" });
+    if (status.neighborhood.environment >= 6) thoughts.push({ text: "My neighborhood is beautiful.", tone: "good" });
+  }
   if (state.employmentMode === "individual" && stage === "adult" && state.citizenSchools[citizenId] === null) {
     if (plan.work === null) thoughts.push({ text: "I need a job.", tone: "bad" });
     else if (status.jobSatisfaction !== null && status.jobSatisfaction < 40) thoughts.push({ text: "My wage is too low for my education.", tone: "bad" });

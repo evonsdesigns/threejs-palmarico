@@ -42,7 +42,7 @@ test("demolition protects the palace, landmarks and a finished game", () => {
 test("the starting settlement adds housing and production without construction charges", () => {
   const game = new GameState();
   const placed = starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 }));
-  game.initializeIsland(placed, { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
+  game.initializeIsland(placed, { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   for (let i = 0; i < 4; i++) assert.equal(game.addShack(i * 12, 30), true);
   const state = game.getSnapshot();
   assert.deepEqual(state.placed.map((item) => item.type), ["palace", "farm", "shack", "shack", "shack", "shack"]);
@@ -54,7 +54,7 @@ test("the starting settlement adds housing and production without construction c
   assert.equal(game.place("palace", 200, 0), false);
   assert.equal(game.place("shack", 200, 0), false);
   assert.equal(game.addShack(200, 0), false);
-  assert.throws(() => game.initializeIsland(placed, { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" }), /already been initialized/);
+  assert.throws(() => game.initializeIsland(placed, { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false }), /already been initialized/);
 });
 
 test("the developer showcase requires exactly one of every building", () => {

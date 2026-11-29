@@ -86,6 +86,18 @@ their savings; the richest choose first and take the best home with room for the
 whole household, and anyone who cannot afford a home builds a free shack. Rent is
 paid monthly from residents' cash into the treasury. Home quality sets each
 citizen's housing satisfaction, which feeds their respect and election support.
+Each rented home also has a **maintenance** level (minimal upkeep −10 quality at half
+upkeep, well kept +10 quality at 1.75× upkeep) and a one-time **modern amenities**
+upgrade (half the home's price, +15 quality, 25% more upkeep). Households also weigh
+the **neighborhood**: crime radiating from tenements, shacks, pubs, nightclubs,
+casinos and docks (reduced by staffed police and guard stations), beauty from
+fountains, statues and preserves minus pollution from mines, factories and power
+plants, and lost liberty next to police, army and prison buildings. These change
+personal respect (up to ±8) and which homes the richest households pick, and appear
+in home and citizen inspection. Entertainment and restaurants now **charge per
+visit** ($1–$5 by default, settable $0–$10); citizens pay from their own cash for each
+completed visit and stay home when they cannot afford it. Visit payments replace the
+old monthly visitor-income estimate. Markets, clinics, hospitals and churches stay free.
 Citizen details now show housing satisfaction and short **thoughts** explaining
 what is wrong: hunger and other unmet needs (and missing services), rent they
 cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
@@ -241,7 +253,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 11 without replaying historical
+save/load. Version-1/2 saves migrate to version 12 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

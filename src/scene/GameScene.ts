@@ -94,7 +94,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 11, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 12, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");

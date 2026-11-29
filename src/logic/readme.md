@@ -113,6 +113,33 @@ lists up to six first-person reasons: needs below 35 (noting when no operating
 service exists), homelessness or unaffordable better housing, unemployment, low or
 good pay, schooling and overall respect. All values are Palmarico estimates.
 
+## Maintenance, neighborhoods and paid visits
+
+Homes take a `maintenance` level (`low` −10 quality, upkeep ×0.5; `normal`; `high` +10,
+×1.75) and an `amenities` upgrade bought once for half the home's price (+15 quality,
+upkeep ×1.25). `homeQuality` combines them (shacks cannot be improved) and drives
+housing satisfaction; `buildingUpkeep` applies the multipliers.
+
+`neighborhood.ts` computes each home's surroundings within 40 world units with linear
+falloff: crime from shacks 2, bunkhouses 3, tenements 8, pubs and cabarets 4,
+nightclubs 6, casinos 8, docks 3, minus staffed policing within 60 units (police 25,
+guard station 6, army base 10); pollution from building pollution plus operating
+factories (3–6); beauty from building beauty; and liberty pressure from staffed police
+10, guard 5, army 12, armory 4 and any prison 6. Respect changes by
+`−crime/4 + (beauty − pollution)/5 + liberty × 0.15`, clamped to ±8, and household
+choice ranks homes by `quality + environment/2 − crime/2 + liberty/5`. Results are cached
+per buildings-and-operation pair.
+
+With `paidServices` (new islands), `services.ts` prices pubs ($1), restaurants ($2),
+gourmet restaurants ($4), cabarets and nightclubs ($3), movie theaters and sports ($2),
+casinos ($5), conservatories ($3) and tourist shops; markets, clinics, hospitals and
+churches are free. Prices are settable $0–$10. `citizenServiceBlock` refuses visits a
+citizen cannot afford; `completeCitizenService` moves the price from the citizen to the
+treasury once and records `serviceReceipts` by building. `calculate()` reports the old
+estimated visitor receipts (`serviceIncomeEstimate`) so the monthly balance drops them.
+Thoughts mention neighborhood crime, pollution, police presence or beauty, and services
+the citizen cannot afford. All values are Palmarico estimates.
+
 ## Inventories, hauling, imports and exports
 
 `inventory.ts` runs the monthly goods cycle when `economyMode` is `"inventory"` (new
@@ -180,13 +207,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 11 of the complete JSON island format, including
+`world-save.ts` defines version 12 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 11: profiles receive
+Version-1 files explicitly migrate to version 12: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -214,6 +241,8 @@ each site's paid cost, phase points, progress, priority and placement month, and
 family links. Version 9 persists the life mode and validates mutual, living, adult
 marriages, parent identities and that children exist only on family islands.
 Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Version 12 adds home maintenance and amenities, visit prices, the paid-services flag
+and visit receipts; older versions load with paid services off.
 Versions 1–10 migrate with `housingMode: "capacity"` and reject rents. Version 11
 persists the housing mode, last month's rent and each home's rent setting.
 Version 10 persists stockpiles, gateway import yards, factory import settings, the

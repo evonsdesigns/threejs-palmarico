@@ -1,0 +1,87 @@
+import { buildingEffects } from "./building-effects";
+import type { BuildingType, GameSnapshot, PlacedBuilding } from "./game";
+import { homeQuality } from "./housing";
+
+/**
+ * What a home's surroundings feel like: crime from rowdy or crowded buildings minus
+ * nearby policing, beauty minus pollution, and the loss of liberty from security
+ * buildings next door. The strategy guide notes crime and pollution radiate about ten
+ * shack lengths; the weights and radii here are Palmarico estimates.
+ */
+export const neighborhoodRadius = 40;
+export const policingRadius = 60;
+
+const crimeSources: Partial<Record<BuildingType, number>> = {
+  shack: 2, bunkhouse: 3, tenement: 8, pub: 4, cabaret: 4, nightclub: 6, casino: 8, dock: 3,
+};
+const factoryPollution: Partial<Record<BuildingType, number>> = {
+  "rum-distillery": 6, "cigar-factory": 5, cannery: 6, "lumber-mill": 5, "furniture-factory": 4, "jewelry-factory": 3,
+};
+const policing: Partial<Record<BuildingType, number>> = { "police-station": 25, "guard-station": 6, "army-base": 10 };
+const securityPressure: Partial<Record<BuildingType, number>> = {
+  "police-station": 10, "guard-station": 5, "army-base": 12, prison: 6, armory: 4,
+};
+
+export interface Neighborhood {
+  crime: number;
+  pollution: number;
+  beauty: number;
+  /** Beauty minus pollution. */
+  environment: number;
+  /** Negative when security buildings watch the street. */
+  liberty: number;
+}
+
+type Area = Pick<GameSnapshot, "placed" | "buildingOperation">;
+
+const falloff = (distance: number, radius: number) => Math.max(0, 1 - distance / radius);
+
+export function neighborhoodAt(state: Area, index: number): Neighborhood {
+  const home = state.placed[index];
+  let crime = 0;
+  let police = 0;
+  let pollution = 0;
+  let beauty = 0;
+  let pressure = 0;
+  state.placed.forEach((building, other) => {
+    if (other === index || building.underConstruction || building.type === "road") return;
+    const distance = Math.hypot(building.x - home.x, building.z - home.z);
+    const near = falloff(distance, neighborhoodRadius);
+    const operating = state.buildingOperation[other] ?? 0;
+    if (near > 0) {
+      crime += (crimeSources[building.type] ?? 0) * near;
+      pollution += ((buildingEffects[building.type].pollution ?? 0) + (factoryPollution[building.type] ?? 0) * operating) * near;
+      beauty += (buildingEffects[building.type].beauty ?? 0) * near;
+      pressure += (securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating);
+    }
+    police += (policing[building.type] ?? 0) * falloff(distance, policingRadius) * operating;
+  });
+  crime = Math.max(0, crime - police);
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return { crime: round(crime), pollution: round(pollution), beauty: round(beauty), environment: round(beauty - pollution), liberty: pressure > 0 ? -round(pressure) : 0 };
+}
+
+// Keyed by the building and operation arrays, which are replaced whenever either changes.
+const cache = new WeakMap<object, WeakMap<object, Map<number, Neighborhood>>>();
+
+/** Neighborhood of a home, cached per buildings-and-operation pair. */
+export function neighborhoodOf(state: Area, index: number): Neighborhood {
+  let byOperation = cache.get(state.placed);
+  if (!byOperation) cache.set(state.placed, byOperation = new WeakMap());
+  let byIndex = byOperation.get(state.buildingOperation);
+  if (!byIndex) byOperation.set(state.buildingOperation, byIndex = new Map());
+  let result = byIndex.get(index);
+  if (!result) byIndex.set(index, result = neighborhoodAt(state, index));
+  return result;
+}
+
+/** Respect change from living here, bounded to ±8. */
+export function neighborhoodAdjustment(area: Neighborhood): number {
+  return Math.max(-8, Math.min(8, -area.crime * 0.25 + area.environment * 0.2 + area.liberty * 0.15));
+}
+
+/** How attractive a home is to households choosing where to live. */
+export function homeDesirability(state: Area, index: number, building: PlacedBuilding = state.placed[index]): number {
+  const area = neighborhoodOf(state, index);
+  return homeQuality(building) + area.environment * 0.5 - area.crime * 0.5 + area.liberty * 0.2;
+}

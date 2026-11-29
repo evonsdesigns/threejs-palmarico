@@ -49,7 +49,7 @@ test("carts follow last month's routes once, finish their trip and are not repla
   assert.ok(started >= 1 && started <= 3);
   carts.sync(snapshot);
   assert.equal(carts.count, started, "the same month does not spawn twice");
-  carts.update(0.5);
+  carts.update(1);
   const moving = scene.children.find((child) => child.visible && child.position.x > 0);
   assert.ok(moving, "a cart has left the farm toward the dock");
   for (let step = 0; step < 40; step++) carts.update(0.5);

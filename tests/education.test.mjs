@@ -13,7 +13,7 @@ import { Residents } from "../src/scene/residents.ts";
 
 function schoolIsland(course = "high-school") {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 50000 });
   game.advanceMonth();
   assert.equal(game.place("apartment", 0, 30), true);
@@ -68,7 +68,7 @@ function world(game, residents) {
   terrain.types.fill(2);
   for (const site of game.getSnapshot().placed) terrain.grade(buildingFootprint(site), 3);
   return parseWorldSave({
-    version: 11, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
+    version: 12, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
     trees: [], residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 70, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 1 },
   });

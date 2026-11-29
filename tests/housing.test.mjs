@@ -82,7 +82,7 @@ test("rent controls apply only to rented homes and survive saves", () => {
   assert.throws(() => parseGameSave(corrupt), /Invalid save/);
   assert.equal(buildingRent({ type: "shack", rent: 5 }), 0, "shacks are always free");
   const legacy = new GameState();
-  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity" });
+  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   assert.equal(legacy.setBuildingRent(1, 3), "Enable rent and housing choice in the Game menu first.");
   assert.equal(legacy.enableHousingMarket(), null);
   assert.equal(legacy.getSnapshot().housingMode, "market");

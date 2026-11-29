@@ -10,7 +10,8 @@ import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
 import { constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
-import { housingModes, isHome } from "./housing";
+import { housingModes, isHome, maintenanceModes } from "./housing";
+import { chargesForVisits, maxServicePrice } from "./services";
 import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
@@ -22,7 +23,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
-  "housingMode" | "lastRent"
+  "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue"
 >;
 
 export interface GameSave {
@@ -75,6 +76,9 @@ export function parseGameSave(value: unknown): GameSave {
     underConstruction: optional(trueValue),
     importInputs: optional(booleanValue),
     rent: optional(numberValue(0, 30, true)),
+    maintenance: optional(enumValue(maintenanceModes)),
+    amenities: optional(trueValue),
+    price: optional(numberValue(0, maxServicePrice, true)),
   });
   const score = numberValue(0, 100);
   const needs = objectValue({
@@ -107,6 +111,9 @@ export function parseGameSave(value: unknown): GameSave {
       economyMode: enumValue(economyModes),
       housingMode: enumValue(housingModes),
       lastRent: numberValue(0, Number.MAX_SAFE_INTEGER),
+      paidServices: booleanValue,
+      serviceReceipts: dictionaryValue(numberValue(0, Number.MAX_SAFE_INTEGER), numericKey),
+      lastServiceRevenue: numberValue(0, Number.MAX_SAFE_INTEGER),
       inventories: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
       inbound: dictionaryValue(dictionaryValue(numberValue(0, 1000), (key) => key in commodityLabels), numericKey),
       lastTrade: nullable(objectValue({
@@ -296,7 +303,9 @@ export function parseGameSave(value: unknown): GameSave {
   }
   for (const building of state.placed) {
     if (building.importInputs !== undefined && !isFactory(building.type)) invalidSave("game.state.placed", "only factories import inputs");
-    if (building.rent !== undefined && (!isHome(building.type) || building.type === "shack")) invalidSave("game.state.placed", "only rented homes charge rent");
+    if ((building.rent !== undefined || building.maintenance !== undefined || building.amenities !== undefined)
+      && (!isHome(building.type) || building.type === "shack")) invalidSave("game.state.placed", "only rented homes have rent, maintenance or amenities");
+    if (building.price !== undefined && !chargesForVisits(building.type)) invalidSave("game.state.placed", "only paid services set visit prices");
   }
   if (state.housingMode === "market" && state.employmentMode !== "individual") invalidSave("game.state.housingMode", "the housing market requires individual employment");
   for (const [id, stock] of Object.entries(state.inventories)) {
@@ -349,5 +358,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
-  "housingMode", "lastRent",
+  "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue",
 ];

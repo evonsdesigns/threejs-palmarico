@@ -90,6 +90,9 @@ const CitizenDetails: React.FC = () => {
               {thoughts.map((thought) => <li key={thought.text} className={`citizen-details__thought--${thought.tone}`}>“{thought.text}”</li>)}
             </ul>;
           })()}
+          {status.neighborhood && <p title="Estimated from nearby buildings: crime sources minus policing, beauty minus pollution, and security pressure.">
+            Neighborhood: crime {status.neighborhood.crime.toFixed(1)} · environment {status.neighborhood.environment >= 0 ? "+" : ""}{status.neighborhood.environment.toFixed(1)} · liberty {status.neighborhood.liberty.toFixed(1)} ({status.neighborhoodAdjustment >= 0 ? "+" : ""}{Math.round(status.neighborhoodAdjustment)} respect)
+          </p>}
           <p>Wellbeing: {status.wellbeing}% ({status.wellbeingAdjustment >= 0 ? "+" : ""}{Math.round(status.wellbeingAdjustment)} respect).</p>
           {state.election?.opponentId === id && <p>Opposition candidate in the current election.</p>}
         </div>

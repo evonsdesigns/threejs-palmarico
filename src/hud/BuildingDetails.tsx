@@ -8,7 +8,9 @@ import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
 import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import { citizenLifeStage } from "../logic/households";
-import { buildingRent, defaultRents, housingQuality, maxRent } from "../logic/housing";
+import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
+import { neighborhoodOf } from "../logic/neighborhood";
+import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
@@ -19,7 +21,8 @@ const BuildingDetails: React.FC = () => {
   const [demolitionId, setDemolitionId] = useState<number | null>(null);
   const [dismissalId, setDismissalId] = useState<number | null>(null);
   const [recruitmentQuote, setRecruitmentQuote] = useState<{ buildingId: number; cost: number } | null>(null);
-  useEffect(() => { setDemolitionId(null); setDismissalId(null); setRecruitmentQuote(null); }, [state.inspectedBuilding]);
+  const [upgradeQuote, setUpgradeQuote] = useState<{ buildingId: number; cost: number } | null>(null);
+  useEffect(() => { setDemolitionId(null); setDismissalId(null); setRecruitmentQuote(null); setUpgradeQuote(null); }, [state.inspectedBuilding]);
   const assignments = useMemo(() => {
     const plans = planCitizenAssignments(state);
     return new Map(state.citizenIds.map((id, citizen) => [id, plans[citizen]]));
@@ -125,14 +128,16 @@ const BuildingDetails: React.FC = () => {
             );
           })()}
           <dl className="inspection-metrics">
-            <div><dt>Gross / month</dt><dd>${Math.round((state.buildingIncome[index] ?? 0) - (state.economyMode === "inventory" ? state.buildingExportIncome[index] ?? 0 : 0)).toLocaleString()}</dd></div>
+            <div><dt>Gross / month</dt><dd>${Math.round((state.buildingIncome[index] ?? 0) - (state.economyMode === "inventory" ? state.buildingExportIncome[index] ?? 0 : 0)
+              - (state.paidServices ? state.buildingServiceEstimate[index] ?? 0 : 0)).toLocaleString()}</dd></div>
+            {state.paidServices && chargesForVisits(building.type) && <div title="Paid by citizens for completed visits this month."><dt>Visit receipts this month</dt><dd>${(state.serviceReceipts[building.id] ?? 0).toLocaleString()}</dd></div>}
             {state.economyMode === "inventory" && (state.buildingExportIncome[index] ?? 0) > 0 && <div title="Paid only when a freighter buys the goods at the Dock."><dt>Export value / month</dt><dd>${Math.round(state.buildingExportIncome[index]).toLocaleString()}</dd></div>}
             <div><dt>Base upkeep / month</dt><dd>${buildingUpkeep(building).toLocaleString()}</dd></div>
             {state.employmentMode === "individual" && definition.jobs > 0 && <div><dt>Payroll / month</dt><dd>${state.buildingPayroll[index]}</dd></div>}
             {buildingHasProduction(building) && <div title="Operational staffing with an estimated profession-specific worker-skill bonus. Factory processing also needs available inputs."><dt>Production efficiency</dt><dd>{Math.round(state.buildingProductivity[index] * 100)}%</dd></div>}
             {definition.housing > 0 && <div><dt>Housing capacity</dt><dd>{definition.housing}</dd></div>}
             {state.housingMode === "market" && housingQuality[building.type] !== undefined && <>
-              <div title="Estimated; residents' housing satisfaction follows it."><dt>Housing quality</dt><dd>{housingQuality[building.type]}</dd></div>
+              <div title="Estimated base quality plus maintenance and amenities; residents' housing satisfaction follows it."><dt>Housing quality</dt><dd>{homeQuality(building)}</dd></div>
               <div><dt>Rent / household</dt><dd>${buildingRent(building)}</dd></div>
             </>}
             {services.length > 0 ? (
@@ -190,6 +195,52 @@ const BuildingDetails: React.FC = () => {
               </select>
             </label>
             <p className="inspection-note">Households pay rent from their wages and savings; one that cannot afford it (an estimated 30% of wages plus a twelfth of savings) moves to cheaper housing or a shack. Higher rent earns more but may empty the building.</p>
+          </>}
+          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && !building.underConstruction && (() => {
+            const cost = game.amenityCost(building.id) ?? 0;
+            return <>
+              <label>Maintenance
+                <select value={building.maintenance ?? "normal"} onChange={(event) => {
+                  const mode = maintenanceModes.find((item) => item === event.target.value);
+                  if (!mode) throw new Error("Invalid maintenance level.");
+                  const error = game.setHomeMaintenance(building.id, mode);
+                  if (error) game.notify(error);
+                }}>
+                  {maintenanceModes.map((mode) => <option key={mode} value={mode}>{maintenanceDetails[mode].name} (quality {maintenanceDetails[mode].quality >= 0 ? "+" : ""}{maintenanceDetails[mode].quality}, upkeep ×{maintenanceDetails[mode].upkeep})</option>)}
+                </select>
+              </label>
+              {building.amenities ? <p className="inspection-note">Modern amenities installed (+{amenityQuality} quality, upkeep ×1.25).</p>
+                : upgradeQuote?.buildingId === building.id ? <div role="status">
+                  <p>Install modern amenities for ${upgradeQuote.cost.toLocaleString()}? Quality +{amenityQuality}; upkeep rises 25%. Not refundable.</p>
+                  <button type="button" onClick={() => {
+                    const error = game.upgradeHomeAmenities(building.id, upgradeQuote.cost);
+                    setUpgradeQuote(null);
+                    if (error) game.notify(error);
+                  }}>Confirm upgrade</button>
+                  <button type="button" onClick={() => setUpgradeQuote(null)}>Cancel upgrade</button>
+                </div>
+                : <button type="button" disabled={state.money < cost} title={state.money < cost ? `Costs $${cost.toLocaleString()}` : "One-time upgrade"}
+                  onClick={() => setUpgradeQuote({ buildingId: building.id, cost })}>Install modern amenities · ${cost.toLocaleString()}</button>}
+            </>;
+          })()}
+          {state.housingMode === "market" && housingQuality[building.type] !== undefined && !building.underConstruction && (() => {
+            const area = neighborhoodOf(state, index);
+            return <dl className="inspection-metrics" title="What living here feels like; estimated from nearby buildings within about ten tiles.">
+              <div><dt>Neighborhood crime</dt><dd>{area.crime.toFixed(1)}</dd></div>
+              <div><dt>Beauty − pollution</dt><dd>{area.environment >= 0 ? "+" : ""}{area.environment.toFixed(1)}</dd></div>
+              <div><dt>Local liberty</dt><dd>{area.liberty.toFixed(1)}</dd></div>
+            </dl>;
+          })()}
+          {state.paidServices && chargesForVisits(building.type) && !building.underConstruction && <>
+            <label>Price per visit
+              <select value={servicePrice(state, building)} onChange={(event) => {
+                const error = game.setServicePrice(building.id, Number(event.target.value));
+                if (error) game.notify(error);
+              }}>
+                {Array.from({ length: maxServicePrice + 1 }, (_, price) => <option key={price} value={price}>${price}{price === defaultServicePrices[building.type] ? " (default)" : ""}</option>)}
+              </select>
+            </label>
+            <p className="inspection-note">Citizens pay this from their own cash for each completed visit; those who cannot afford it go elsewhere or stay home. Receipts replace the old monthly visitor estimate. Prices are estimates.</p>
           </>}
           {state.housingMode === "market" && building.type === "shack" && <p className="inspection-note">Shacks are free but poor (quality {housingQuality.shack}). Residents build them when they cannot afford any home with room.</p>}
           {effect.beauty !== undefined && <p>Beauty: +{effect.beauty}</p>}

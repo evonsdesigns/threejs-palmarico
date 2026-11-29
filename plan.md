@@ -270,17 +270,18 @@ stock is conserved and revenue is credited exactly once.
 
 ### 7. Housing and the full happiness model
 
-- [ ] Add rent, housing quality/maintenance modes and household affordability.
+- [x] Add rent, housing quality/maintenance modes and household affordability.
   Replace capacity-only housing allocation with meaningful housing choices.
   Market housing (version 11) adds quality, settable rent, a wage-and-savings
   affordability rule and richest-first household choice; rent is really paid.
-  Maintenance modes and building upgrades remain.
+  Homes now have maintenance levels and a paid modern-amenities upgrade.
 - [ ] Support eviction, relocation, household displacement and abandoned-shack
   cleanup while respecting the manual's special shack rules.
-- [ ] Add personal housing/job satisfaction and local crime, liberty and
+- [x] Add personal housing/job satisfaction and local crime, liberty and
   environmental experience alongside the four existing service needs.
   Housing satisfaction from home quality now feeds respect and elections alongside
-  job satisfaction. Local crime, liberty and environment remain.
+  job satisfaction. Each home's neighborhood crime (minus policing), beauty minus
+  pollution and security pressure on liberty also change respect and home choice.
 - [ ] Weight happiness using each citizen's priorities; distinguish happiness,
   political respect and temporary policy effects.
 - [ ] Implement local food stocks and household food access; connect prolonged
@@ -288,6 +289,8 @@ stock is conserved and revenue is credited exactly once.
 - [ ] Add paid service eligibility, actual visitor charges and capacity/queue
   reservations. Replace estimated pub/restaurant receipts with actual attendance
   without charging visitors twice.
+  Entertainment and restaurants charge settable per-visit prices paid from citizens'
+  cash on completed visits; the estimated receipts are dropped. Queue reservations remain.
 - [x] Add citizen thoughts/reasons explaining unmet needs, inaccessible services,
   unaffordable housing and job decisions.
   Citizen details list up to six thoughts covering low needs and missing services,

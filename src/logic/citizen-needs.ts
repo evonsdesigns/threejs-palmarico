@@ -1,6 +1,7 @@
 import { buildingEffects } from "./building-effects";
 import { farmCropProduction, restaurantQuality, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { currentMonthIndex } from "./edicts";
+import { servicePrice } from "./services";
 
 export const citizenNeedIds = ["food", "health", "religion", "entertainment"] as const;
 export type CitizenNeed = typeof citizenNeedIds[number];
@@ -107,6 +108,8 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
   if ((state.citizenServiceUsage[buildingIndex] ?? 0) >= citizenServiceCapacity(state, buildingIndex)) return "This service has reached its monthly capacity.";
+  const price = servicePrice(state, building);
+  if (price > (state.citizenProfiles[citizenId]?.wealth ?? 0)) return `This citizen cannot afford the $${price} visit.`;
   const needs = state.citizenNeeds[citizenId];
   if (needs.lastVisits[need]?.month === currentMonthIndex(state)) return "This need has already been served this month.";
   if (citizenServiceQuality(state, buildingIndex, need) <= needs.levels[need]) return "This service cannot improve the citizen's current satisfaction.";

@@ -9,7 +9,8 @@ import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCit
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
-import { buildingRent, housingMarket, isHome, marketHomes, shelterShortfall, type HousingMode } from "./housing";
+import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
+import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
@@ -181,7 +182,7 @@ export function buildingUpkeep(building: PlacedBuilding): number {
   const upkeep = buildings.find((item) => item.id === building.type)!.upkeep;
   return building.type === "restaurant"
     ? Math.round(upkeep * restaurantTableSettingDetails[building.tableSetting ?? "cloth"].upkeep)
-    : upkeep;
+    : Math.round(upkeep * homeUpkeepMultiplier(building));
 }
 
 export function buildingFootprint(building: Pick<PlacedBuilding, "type" | "x" | "z" | "rotation">): GridFootprint {
@@ -208,6 +209,12 @@ export interface PlacedBuilding {
   workerLimit?: number;
   /** Homes only: monthly rent per household (market housing). */
   rent?: number;
+  /** Homes only: upkeep level, trading upkeep for quality. */
+  maintenance?: MaintenanceMode;
+  /** Homes only: one-time modern amenities upgrade. */
+  amenities?: true;
+  /** Paid services only: price per completed visit. */
+  price?: number;
   /** Factories only: order missing inputs from abroad through the Dock or Airport. */
   importInputs?: boolean;
   /** Set while construction crews are still raising the building; it provides nothing yet. */
@@ -228,7 +235,7 @@ export interface ResidentPlan {
 }
 
 /** Homes for residents; `groups` (resident indices per household) keeps families together where room allows. */
-export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[], budgets?: readonly number[]): ResidentPlan[] {
+export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[], budgets?: readonly number[], desirability?: readonly number[]): ResidentPlan[] {
   const defs = placed.map((building) => buildings.find((item) => item.id === building.type)!);
   const homes: number[] = [];
   const jobs: number[] = [];
@@ -248,7 +255,7 @@ export function planResidents(placed: PlacedBuilding[], population: number, unav
     && citizenServiceNeeds(building).length ? [index] : []);
   const unrestrictedServices = services.filter((index) => placed[index].type !== "pub" || placed[index].dressCode !== "upscale");
   const fallback = placed.findIndex((building) => building.type === "palace");
-  const homeOf: (number | undefined)[] = groups && budgets ? marketHomes(placed, defs, population, groups, budgets)
+  const homeOf: (number | undefined)[] = groups && budgets ? marketHomes(placed, defs, population, groups, budgets, desirability)
     : groups ? householdHomes(placed, defs, population, groups) : homes;
   let worker = 0;
   return Array.from({ length: population }, (_, resident) => {
@@ -398,6 +405,15 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Citizens pay per completed visit to entertainment and restaurants, replacing estimated receipts. */
+  paidServices: boolean;
+  /** Visit payments received this month, by building ID. */
+  serviceReceipts: Record<number, number>;
+  /** Visit payments received last month. */
+  lastServiceRevenue: number;
+  /** Estimated monthly visitor receipts included in `balance` (pubs, restaurants, entertainment). */
+  buildingServiceEstimate: number[];
+  serviceIncomeEstimate: number;
   /** "families" adds spouses, children, aging and deaths; "adults" keeps the legacy all-adult population. */
   lifeMode: LifeMode;
   notice: string;
@@ -435,7 +451,7 @@ export function planCitizenAssignments(state: GameSnapshot): ResidentPlan[] {
   const detained = new Set(state.prisoners.map((prisoner) => prisoner.citizenId));
   const unavailable = new Set(state.citizenIds.flatMap((id, index) => detained.has(id) ? [index] : []));
   const market = housingMarket(state);
-  const plans = planResidents(state.placed, state.population, unavailable, market?.groups ?? residentGroups(state), market?.budgets);
+  const plans = planResidents(state.placed, state.population, unavailable, market?.groups ?? residentGroups(state), market?.budgets, market?.desirability);
   if (state.employmentMode === "pooled") return plans;
   const indices = new Map(state.placed.map((building, index) => [building.id, index]));
   const crews = state.constructionSites.length ? constructionCrews(state).assignments : null;
@@ -488,6 +504,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
     buildingOperation: expand(result.buildingOperation, 0), buildingSkill: expand(result.buildingSkill, 0),
     buildingProductivity: expand(result.buildingProductivity, 0), buildingIncome: expand(result.buildingIncome, 0),
     buildingExportIncome: expand(result.buildingExportIncome, 0),
+    buildingServiceEstimate: expand(result.buildingServiceEstimate, 0),
     powered: expand(result.powered, false), buildingTourists: expand(result.buildingTourists, 0),
     power: { ...result.power, coverage: expand(result.power.coverage, false), buildingGrid: expand<number | null>(result.power.buildingGrid, null) },
   };
@@ -672,6 +689,9 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   buildingIncome.forEach((_, index) => {
     if (placed[index].type === "bank" && staffedBanks > 0) buildingIncome[index] += bankInterest * buildingStaffing[index] / staffedBanks;
   });
+  const buildingServiceEstimate = placed.map((building, index) => (building.type === "pub" ? pubVisitors[index] * pubCharge : 0)
+    + (building.type === "restaurant" ? restaurantVisitors[index] * restaurantCharge : 0)
+    + (entertainmentTypes.includes(building.type) ? Math.min(population, (buildingEffects[building.type].capacity ?? 0) * buildingOperation[index]) * 8 : 0));
   const roomIncome = buildingTourists.map((visitors, index) => visitors * (buildingEffects[placed[index].type].bedRate ?? 0)
     * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier);
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
@@ -694,6 +714,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     housing, food: staffedFood, jobs, approval, balance, pubVisitors, pubStaffedCapacity,
     restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
     buildingExportIncome, exportIncome: buildingExportIncome.reduce((sum, amount) => sum + amount, 0),
+    buildingServiceEstimate, serviceIncomeEstimate: buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0),
     goods, powered, power, ratings: island.ratings, factions: island.factions, military: island.military,
     police: placed.reduce((sum, building, i) => sum + (building.type === "police-station" ? buildingStaffing[i] * 6 : 0), 0),
     jailCapacity: island.jailCapacity, tourists, buildingTourists, tourismIncome, educated, modifiers,
@@ -757,6 +778,7 @@ export class GameState {
     nextElectionYear: 1954, nextElectionAt: 1954 * 12, election: null, lastElectionResult: null, electionRefusals: 0,
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
     constructionMode: "instant", constructionSites: [], lifeMode: "adults", housingMode: "capacity", lastRent: 0,
+    paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
@@ -878,7 +900,7 @@ export class GameState {
       || ((next.lifeMode === "families" || next.housingMode === "market") && next.month !== this.state.month)
       || patch.buildingStaffing !== undefined)) {
       const market = housingMarket(next);
-      const homes = planResidents(next.placed, next.population, undefined, market?.groups ?? residentGroups(next), market?.budgets).map((plan) => plan.home);
+      const homes = planResidents(next.placed, next.population, undefined, market?.groups ?? residentGroups(next), market?.budgets, market?.desirability).map((plan) => plan.home);
       next.citizenWorkplaces = reconcileEmployment(next, homes);
       next.educated = countEducation(next.citizenProfiles, next.citizenIds);
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
@@ -936,7 +958,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; money?: number } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     const expected = placed.length === starterBuildings.length + 1 ? [...starterBuildings, starterDock] : starterBuildings;
     if (placed.length !== expected.length || placed.some((item, index) => item.type !== expected[index])) {
@@ -953,7 +975,7 @@ export class GameState {
     const money = options.money ?? this.state.money;
     this.update({
       placed: worldPlaced, money,
-      lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market",
+      lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
       employmentMode: "individual",
       workExperienceMode: "attendance",
       schoolingMode: "attendance",
@@ -1086,6 +1108,59 @@ export class GameState {
     this.update({
       housingMode: "market",
       notice: "Housing market enabled. Households now pay rent and move to the best home they can afford; others build shacks.",
+    });
+    return null;
+  }
+
+  setHomeMaintenance(buildingId: number, maintenance: MaintenanceMode): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!isHome(building.type) || building.type === "shack") return "Only rented homes have maintenance levels.";
+    if (!maintenanceModes.includes(maintenance)) return "Unknown maintenance level.";
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, maintenance } : item);
+    this.update({
+      placed, ...this.simulate(placed),
+      notice: `${maintenanceDetails[maintenance].name}: quality ${maintenanceDetails[maintenance].quality >= 0 ? "+" : ""}${maintenanceDetails[maintenance].quality}, upkeep ×${maintenanceDetails[maintenance].upkeep}.`,
+    });
+    return null;
+  }
+
+  /** One-time cost of modern amenities for a home. */
+  amenityCost(buildingId: number): number | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building || !isHome(building.type) || building.type === "shack") return null;
+    return Math.ceil(buildings.find((item) => item.id === building.type)!.cost * amenityCostShare * this.state.modifiers.costMultiplier);
+  }
+
+  upgradeHomeAmenities(buildingId: number, quotedCost: number): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    const cost = this.amenityCost(buildingId);
+    if (cost === null) return "Only rented homes can be upgraded.";
+    if (building.underConstruction) return "Upgrade after construction is complete.";
+    if (building.amenities) return "This home already has modern amenities.";
+    if (cost !== quotedCost) return "The upgrade price changed. Review the new quote.";
+    if (this.state.money < cost) return `The upgrade costs $${cost.toLocaleString()}.`;
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, amenities: true as const } : item);
+    const money = this.state.money - cost;
+    this.update({
+      placed, money, ...this.simulate(placed, this.state.population, money),
+      notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
+    });
+    return null;
+  }
+
+  setServicePrice(buildingId: number, price: number): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!this.state.paidServices || !chargesForVisits(building.type)) return "This building does not charge visitors.";
+    if (!Number.isInteger(price) || price < 0 || price > maxServicePrice) return `Prices must be whole dollars from $0 to $${maxServicePrice}.`;
+    this.update({
+      placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, price } : item),
+      notice: `Visits now cost $${price}. Citizens who cannot afford it will look elsewhere.`,
     });
     return null;
   }
@@ -1937,7 +2012,15 @@ export class GameState {
     const error = citizenServiceBlock(this.state, citizenId, buildingIndex, need);
     if (error) return error;
     const needs = this.state.citizenNeeds[citizenId];
+    const provider = this.state.placed[buildingIndex];
+    const price = servicePrice(this.state, provider);
+    const payment = price > 0 ? {
+      money: this.state.money + price,
+      citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...this.state.citizenProfiles[citizenId], wealth: this.state.citizenProfiles[citizenId].wealth - price } },
+      serviceReceipts: { ...this.state.serviceReceipts, [provider.id]: (this.state.serviceReceipts[provider.id] ?? 0) + price },
+    } : {};
     this.update({
+      ...payment,
       citizenNeeds: {
         ...this.state.citizenNeeds,
         [citizenId]: {
@@ -2015,7 +2098,8 @@ export class GameState {
     let notice = "";
     // Inventory economies stock goods and earn export income only from freighter sales.
     const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
-    const monthlyBalance = current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0);
+    const monthlyBalance = current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
+      - (this.state.paidServices ? current.serviceIncomeEstimate : 0);
     const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
     if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
       inventory.revenue > 0 ? `${inventory.freighterArrived ? "Freighter" : "Air cargo"} exports: ${loads(inventory.sold)} for $${inventory.revenue.toLocaleString()}` : "",
@@ -2091,6 +2175,7 @@ export class GameState {
         this.state.prisoners.some((entry) => entry.citizenId === id) ? this.state.citizenNeeds[id]
           : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier)])),
       citizenServiceUsage: {},
+      serviceReceipts: {}, lastServiceRevenue: Object.values(this.state.serviceReceipts).reduce((sum, amount) => sum + amount, 0),
       ...(careers ?? {}),
       ...immigration,
       notice: notice || this.state.notice,

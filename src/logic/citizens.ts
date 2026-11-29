@@ -2,7 +2,8 @@ import type { GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
 import { citizenWellbeing } from "./citizen-needs";
 import { citizenJobSatisfaction } from "./employment";
-import { citizenHousingSatisfaction } from "./housing";
+import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
+import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
 
 export interface Prisoner {
   citizenId: number;
@@ -68,6 +69,9 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const jobAdjustment = jobSatisfaction === null ? 0 : (jobSatisfaction - 50) / 5;
   const housing = citizenHousingSatisfaction(state, citizenId);
   const housingAdjustment = housing === null ? 0 : (housing - 40) / 6;
+  const home = state.housingMode === "market" ? citizenHome(state, citizenId) : null;
+  const neighborhood = home !== null && isHome(state.placed[home].type) ? neighborhoodOf(state, home) : null;
+  const neighborhoodChange = neighborhood ? neighborhoodAdjustment(neighborhood) : 0;
   return {
     bribeMonths,
     bribeBenefit: Math.round(1000 * Math.min(1, bribeMonths / 36)),
@@ -79,6 +83,7 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     wellbeing: Math.round(wellbeing),
     wellbeingAdjustment,
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment))),
+    neighborhood, neighborhoodAdjustment: neighborhoodChange,
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange))),
   };
 }

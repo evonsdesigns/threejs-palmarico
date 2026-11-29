@@ -1,6 +1,7 @@
 import { buildings, planCitizenAssignments, type BuildingDefinition, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { buildingWage } from "./employment";
 import { households } from "./households";
+import { homeDesirability } from "./neighborhood";
 
 /**
  * Housing market: rent, quality and affordability.
@@ -24,18 +25,44 @@ export const rentShareOfWages = 0.3;
 /** ...plus savings spread over this many months. */
 export const savingsMonths = 12;
 
+export const maintenanceModes = ["low", "normal", "high"] as const;
+export type MaintenanceMode = typeof maintenanceModes[number];
+export const maintenanceDetails: Record<MaintenanceMode, { name: string; quality: number; upkeep: number }> = {
+  low: { name: "Minimal upkeep", quality: -10, upkeep: 0.5 },
+  normal: { name: "Normal upkeep", quality: 0, upkeep: 1 },
+  high: { name: "Well kept", quality: 10, upkeep: 1.75 },
+};
+/** Modern amenities: a one-time upgrade costing half the home's price. */
+export const amenityQuality = 15;
+export const amenityUpkeep = 1.25;
+export const amenityCostShare = 0.5;
+
 export function isHome(type: BuildingType): boolean {
   return housingQuality[type] !== undefined;
+}
+
+/** Effective quality after maintenance and upgrades, 0-100. Shacks cannot be improved. */
+export function homeQuality(building: Pick<PlacedBuilding, "type" | "maintenance" | "amenities">): number {
+  const base = housingQuality[building.type] ?? 0;
+  if (building.type === "shack") return base;
+  const quality = base + maintenanceDetails[building.maintenance ?? "normal"].quality + (building.amenities ? amenityQuality : 0);
+  return Math.max(0, Math.min(100, quality));
+}
+
+/** Upkeep multiplier from a home's maintenance and amenities. */
+export function homeUpkeepMultiplier(building: Pick<PlacedBuilding, "type" | "maintenance" | "amenities">): number {
+  if (!isHome(building.type) || building.type === "shack") return 1;
+  return maintenanceDetails[building.maintenance ?? "normal"].upkeep * (building.amenities ? amenityUpkeep : 1);
 }
 
 export function buildingRent(building: Pick<PlacedBuilding, "type" | "rent">): number {
   return building.type === "shack" ? 0 : building.rent ?? defaultRents[building.type] ?? 0;
 }
 
-type MarketState = Pick<GameSnapshot, "housingMode" | "lifeMode" | "citizenIds" | "citizenProfiles" | "citizenWorkplaces" | "placed">;
+type MarketState = Pick<GameSnapshot, "housingMode" | "lifeMode" | "citizenIds" | "citizenProfiles" | "citizenWorkplaces" | "placed" | "buildingOperation">;
 
 /** Resident-index household groups with the rent each can afford, for market housing. */
-export function housingMarket(state: MarketState): { groups: number[][]; budgets: number[] } | undefined {
+export function housingMarket(state: MarketState): { groups: number[][]; budgets: number[]; desirability: number[] } | undefined {
   if (state.housingMode !== "market") return undefined;
   const indices = new Map(state.citizenIds.map((id, index) => [id, index]));
   const sites = new Map(state.placed.map((building) => [building.id, building]));
@@ -43,6 +70,7 @@ export function housingMarket(state: MarketState): { groups: number[][]; budgets
   return {
     groups: groups.map((group) => group.map((id) => indices.get(id)!)),
     budgets: groups.map((group) => householdBudget(state, group, sites)),
+    desirability: state.placed.map((building, index) => isHome(building.type) ? homeDesirability(state, index) : 0),
   };
 }
 
@@ -66,11 +94,12 @@ export function householdBudget(state: Pick<GameSnapshot, "citizenProfiles" | "c
  * residents are left undefined (the scene builds shacks for them).
  */
 export function marketHomes(placed: readonly PlacedBuilding[], defs: readonly BuildingDefinition[], population: number,
-  groups: readonly (readonly number[])[], budgets: readonly number[]) {
+  groups: readonly (readonly number[])[], budgets: readonly number[], desirability?: readonly number[]) {
+  const appeal = (index: number) => desirability?.[index] ?? homeQuality(placed[index]);
   const homes: (number | undefined)[] = Array.from({ length: population }, () => undefined);
   const free = new Map<number, number>();
   const rented = placed.flatMap((building, index) => !building.underConstruction && building.type !== "shack" && defs[index].housing ? [index] : [])
-    .sort((a, b) => (housingQuality[placed[b].type] ?? 0) - (housingQuality[placed[a].type] ?? 0) || a - b);
+    .sort((a, b) => appeal(b) - appeal(a) || a - b);
   const shacks = placed.flatMap((building, index) => building.type === "shack" ? [index] : []);
   for (const index of [...rented, ...shacks]) free.set(index, defs[index].housing);
   const order = groups.map((_, index) => index).sort((a, b) => budgets[b] - budgets[a] || a - b);
@@ -103,7 +132,7 @@ export function shelterShortfall(state: Pick<GameSnapshot, "housing" | "populati
 export function housingSatisfaction(state: Pick<GameSnapshot, "housingMode" | "placed">, home: number | null): number | null {
   if (state.housingMode !== "market") return null;
   if (home === null) return 0;
-  return housingQuality[state.placed[home].type] ?? 0;
+  return isHome(state.placed[home].type) ? homeQuality(state.placed[home]) : 0;
 }
 
 export function housingName(type: BuildingType) {
@@ -115,11 +144,16 @@ const homeCache = new WeakMap<GameSnapshot, Map<number, number | null>>();
 /** A citizen's housing satisfaction, planning homes once per snapshot. */
 export function citizenHousingSatisfaction(state: GameSnapshot, citizenId: number): number | null {
   if (state.housingMode !== "market") return null;
+  return housingSatisfaction(state, citizenHome(state, citizenId));
+}
+
+/** A citizen's planned home index, planning once per snapshot. */
+export function citizenHome(state: GameSnapshot, citizenId: number): number | null {
   let homes = homeCache.get(state);
   if (!homes) {
     const plans = planCitizenAssignments(state);
     homes = new Map(state.citizenIds.map((id, index) => [id, plans[index].home]));
     homeCache.set(state, homes);
   }
-  return housingSatisfaction(state, homes.get(citizenId) ?? null);
+  return homes.get(citizenId) ?? null;
 }
