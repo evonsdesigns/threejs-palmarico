@@ -157,6 +157,14 @@ budgets; Spring Break brings 30% more budget travelers on one-month stays; Mardi
 lets guests fit in a third attraction; Headliner, the Pan-Caribbean Games and the World
 Geographic package raise the tourism rating and so arrivals.
 
+**Register.** The View panel's Register lists every citizen (age, job or school, home,
+cash, wellbeing, respect), building (workers, operating level, income, costs, profit) or
+tourist (class, lodging, money left, satisfaction, months left). Click a heading to
+sort, type in the filter to narrow by any words, and click a name to open that
+citizen, building (the camera moves to it) or tourist. Averages sit under each column,
+recently opened entries are one click away, and the register keeps its list, sort and
+filter while you look at an inspector.
+
 **El Presidente's dossier.** The New island form chooses a background, a rise to power,
 up to two traits and up to two flaws. Each choice has permanent, listed effects:
 faction respect, U.S. and Soviet relations, approval, liberty, crime, tourism, export

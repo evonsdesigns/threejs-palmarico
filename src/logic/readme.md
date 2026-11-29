@@ -174,6 +174,15 @@ of citizens and election support. `HistoryChart` draws one statistic as a single
 with a hover crosshair and readout, min/max and date labels, a midline, a zero line for
 net income and a table view.
 
+## Registers
+
+`registers.ts` builds one row per citizen, building or tourist with typed columns
+(`registerColumns`) and the ID the HUD needs to open an inspector: citizen ID, building
+index or tourist ID. `sortRegister` filters by every word of the text cells and sorts
+by text or number with a stable ID tie-break; `columnAverage` feeds the footer.
+`hud/Register.tsx` only builds rows while it is open and keeps its view in module
+state, so it survives the Almanac unmounting during inspection.
+
 ## Leader dossier
 
 `leader.ts` defines backgrounds, rises to power, traits (up to 2) and flaws (up to 2)

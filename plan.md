@@ -406,8 +406,10 @@ stock is conserved and revenue is credited exactly once.
   service coverage, employment and profitability overlays remain.
 - [ ] Add citizen-rating indicators and selection/filter tools.
   Existing G/C grids are not the full information-overlay system.
-- [ ] Expand the Almanac with sortable citizen/worker/household/tourist/building
+- [x] Expand the Almanac with sortable citizen/worker/household/tourist/building
   lists, hyperlinks and navigation history.
+  The Register sorts and filters citizens (with job and home), buildings and tourists,
+  opens inspectors from names and keeps recently opened entries.
 - [x] Add historical charts for population, happiness, finances, production,
   tourism, education, factions and elections.
   The View panel charts five years of population, happiness, treasury, net income,

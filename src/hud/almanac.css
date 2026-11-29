@@ -36,3 +36,15 @@
 .almanac__chart-readout span { opacity: .7; margin-left: 4px; }
 .almanac__chart-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .almanac__chart-table th, .almanac__chart-table td { padding: 0 6px 0 0; text-align: left; font-weight: normal; }
+
+.almanac__register-toggle { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
+.almanac__register-filter { flex: 1; min-width: 80px; padding: 1px 4px; border: 1px solid #a89978; background: #2b241d; color: #f0dfb6; font: inherit; font-size: 11px; }
+.almanac__register-scroll { max-height: 220px; overflow: auto; margin-top: 3px; }
+.almanac__register-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.almanac__register-table th, .almanac__register-table td { padding: 1px 4px; text-align: left; font-weight: normal; white-space: nowrap; }
+.almanac__register-table thead th { position: sticky; top: 0; background: #3a2f24; }
+.almanac__register-table thead button { padding: 0; border: 0; background: none; color: #e4ce8c; cursor: pointer; font: inherit; font-weight: bold; }
+.almanac__register-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, .04); }
+.almanac__register-table tbody tr:hover { background: rgba(226, 202, 112, .12); }
+.almanac__register-table tfoot th, .almanac__register-table tfoot td { border-top: 1px solid #8b8262; opacity: .85; }
+.almanac__register-number { text-align: right !important; }

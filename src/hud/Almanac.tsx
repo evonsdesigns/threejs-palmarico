@@ -10,6 +10,7 @@ import { personalTourism } from "../logic/tourism";
 import { leaderOptions } from "../logic/leader";
 import { overlayDetails, overlayIds } from "../logic/overlays";
 import HistoryChart from "./HistoryChart";
+import Register from "./Register";
 
 /** Support over the recorded months as a small line chart, with the 50% line. */
 const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
@@ -84,6 +85,7 @@ const Almanac: React.FC = () => {
           </div>
         ))}
       </div>
+      <Register state={state} />
       <HistoryChart history={state.islandHistory} />
       <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
       {personalPolitics(state) && <div className="almanac__section" aria-label="Security">
