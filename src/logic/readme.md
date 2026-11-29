@@ -201,6 +201,10 @@ attraction, and on checkout hotel back to the nearest gateway of the kind they a
 through). Each guest keeps their last ten attraction `visits`. `inspectedTourist` (UI only,
 closed when the guest leaves) drives the bottom-panel `TouristDetails`, opened from lodging
 guest lists or by clicking a walking tourist. Version 20 saves visitors, credit and reputation. Estimates throughout.
+`campaignEffects` applies active campaigns: the ad campaign multiplies arrivals by 1.5,
+budgets by 1.5 and shifts the class roll +0.15; Spring Break multiplies arrivals by 1.3,
+shifts it −0.25 and makes stays one month; Mardi Gras allows three visits a month. With
+individual tourists `tourismIncomeMultiplier` no longer raises prices.
 
 ## Foreign aid and allied bases
 

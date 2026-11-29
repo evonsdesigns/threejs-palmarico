@@ -369,8 +369,9 @@ stock is conserved and revenue is credited exactly once.
   personal beliefs, local liberty, service access and security behavior.
   Book BBQ, Inquisition, Prohibition and Conscription now shift personal beliefs;
   propaganda media and sensitivity effects on security behavior remain.
-- [ ] Make tourism campaigns/events affect real tourist demand, budgets and visits,
+- [x] Make tourism campaigns/events affect real tourist demand, budgets and visits,
   not only aggregate rating/income multipliers.
+  Campaigns now change arrivals, guest wealth, budgets, stay length and visits.
 - [ ] Test interactions and expiry against the underlying systems, including
   save/load, closed buildings, detained/departed citizens and cancellation.
 
