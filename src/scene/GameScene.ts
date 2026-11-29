@@ -30,6 +30,33 @@ import { Freighters } from "./ships";
 import { RebelCamp } from "./rebel-camp";
 
 const FARM_FIELD_REACH = 2;
+
+/** A tall flagpole marking an allied base: stripes for the U.S., plain red for the Soviets. */
+function allyFlag(ally: "us" | "ussr", width: number, depth: number) {
+  const group = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 9, 8), new THREE.MeshStandardMaterial({ color: 0xd9d9d9 }));
+  pole.position.y = 4.5;
+  group.add(pole);
+  const cloth = new THREE.Group();
+  if (ally === "us") {
+    for (let stripe = 0; stripe < 5; stripe++) {
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.3), new THREE.MeshStandardMaterial({ color: stripe % 2 ? 0xffffff : 0xb22234, side: THREE.DoubleSide }));
+      band.position.set(1.2, -stripe * 0.3, 0);
+      cloth.add(band);
+    }
+    const canton = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.9), new THREE.MeshStandardMaterial({ color: 0x3c3b6e, side: THREE.DoubleSide }));
+    canton.position.set(0.5, -0.3, 0.01);
+    cloth.add(canton);
+  } else {
+    const red = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), new THREE.MeshStandardMaterial({ color: 0xcc0000, side: THREE.DoubleSide }));
+    red.position.set(1.2, -0.6, 0);
+    cloth.add(red);
+  }
+  cloth.position.y = 8.8;
+  group.add(cloth);
+  group.position.set(width / 2 - 1, 0, depth / 2 - 1);
+  return group;
+}
 /** Treasury for islands started by the dev server (showcase and ?normal-start). */
 const devStartingMoney = 100000;
 const FARM_FIELD_TILES = 24;
@@ -114,7 +141,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 18, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 19, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -245,6 +272,7 @@ class GameScene {
     game.subscribe(this.syncRotation);
     game.subscribe(this.syncConstruction);
     game.subscribe(this.syncForestry);
+    game.subscribe(this.syncAllyBases);
   }
 
   public load = async () => {
@@ -474,6 +502,7 @@ class GameScene {
     model.userData.buildingIndex = index;
     if ("id" in building) model.userData.buildingId = building.id;
     model.userData.crop = building.crop;
+    if (building.ally) model.add(allyFlag(building.ally, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE));
     if (building.type === "road") model.visible = false;
     return model;
   }
@@ -767,6 +796,26 @@ class GameScene {
       this.trees.splice(index, 1);
     }
   }
+
+  /** Builds the base an alliance has just agreed to, on open land a little away from the palace. */
+  private syncAllyBases = () => {
+    if (this.restoring || !this.ready) return;
+    const pending = game.pendingAllyBases();
+    if (!pending.length) return;
+    const palace = game.getSnapshot().placed.find((building) => building.type === "palace");
+    const definition = buildings.find((item) => item.id === "army-base")!;
+    for (const ally of pending) {
+      const originX = Math.round((palace?.x ?? 0) / GRID_TILE_SIZE) + (ally === "us" ? 24 : -24);
+      const originZ = Math.round((palace?.z ?? 0) / GRID_TILE_SIZE) + 18;
+      try {
+        const site = this.findSite(definition, game.getSnapshot().placed, originX, originZ, 40);
+        this.clearTrees(footprintAt(site.x, site.z, ...definition.tiles));
+        game.placeAllyBase(ally, site.x, site.z, 0);
+      } catch {
+        game.notify("No open land was found for the allied base.");
+      }
+    }
+  };
 
   /** The jungle tile farthest from the palace, clear of buildings: where rebels hide. */
   private findHideout(): THREE.Vector3 | null {

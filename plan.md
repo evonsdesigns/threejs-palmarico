@@ -327,9 +327,12 @@ stock is conserved and revenue is credited exactly once.
   important policy changes and reasons support shifted.
   24 months of support and faction respect, all recent elections, a policy log and a
   three-month explanation of support changes appear in the Almanac.
-- [ ] Deepen foreign aid and delegation rewards, including actual recruited workers
+- [x] Deepen foreign aid and delegation rewards, including actual recruited workers
   and building benefits. Give alliances an on-map base presence and appropriate
   ongoing diplomatic consequences.
+  Aid pays monthly while relations hold and sends real experts; delegations can grant a
+  free building; alliances station a flagged foreign base with soldiers, rival drift and
+  nationalist resentment.
 
 ### 9. Crime, unrest and security
 

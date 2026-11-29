@@ -25,7 +25,8 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog"
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
+  "aidPrograms" | "buildingGrants"
 >;
 
 export interface GameSave {
@@ -79,6 +80,7 @@ export function parseGameSave(value: unknown): GameSave {
     importInputs: optional(booleanValue),
     rent: optional(numberValue(0, 30, true)),
     bankMode: optional(enumValue(bankModes)),
+    ally: optional(enumValue(["us", "ussr"] as const)),
     maintenance: optional(enumValue(maintenanceModes)),
     amenities: optional(trueValue),
     price: optional(numberValue(0, maxServicePrice, true)),
@@ -139,6 +141,8 @@ export function parseGameSave(value: unknown): GameSave {
       policyLog: arrayValue(objectValue({ month: monthIndex, text: stringValue }), 30),
       rebelBand: arrayValue(objectValue({ citizenId: idValue, joinedAt: monthIndex, profile }), 10000),
       unrest: objectValue({ protest: score, coup: score, strikeUntil: nullable(monthIndex) }),
+      aidPrograms: arrayValue(objectValue({ donor: enumValue(["us", "ussr"] as const), until: monthIndex, monthly: numberValue(0, 100000) }), 10),
+      buildingGrants: arrayValue(buildingType, 20),
       crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
@@ -395,4 +399,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
+  "aidPrograms", "buildingGrants",
 ];

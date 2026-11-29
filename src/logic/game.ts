@@ -13,6 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
@@ -245,6 +246,8 @@ export interface PlacedBuilding {
   maintenance?: MaintenanceMode;
   /** Homes only: one-time modern amenities upgrade. */
   amenities?: true;
+  /** A foreign base: an army base staffed by allied soldiers, not islanders. */
+  ally?: Superpower;
   /** Banks only: what the bank does with its staff. */
   bankMode?: BankMode;
   /** Paid services only: price per completed visit. */
@@ -441,6 +444,9 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Running foreign aid programs and buildings a trade delegation has granted for free. */
+  aidPrograms: AidProgram[];
+  buildingGrants: BuildingType[];
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
@@ -574,18 +580,19 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const jobs = defs.reduce((sum, item, index) => sum + (modifiers.closedBuildingTypes.includes(placed[index].type) ? 0
     : assignedStaffing ? placed[index].workerLimit ?? item.jobs : item.jobs), 0);
   const staffing = jobs === 0 ? 0 : Math.min(1, workforce / jobs);
-  const buildingStaffing = assignedStaffing ?? placed.map((building, index) => modifiers.closedBuildingTypes.includes(building.type) ? 0 : defs[index].jobs === 0 ? 1 : staffing);
+  // Allied bases are always fully manned by foreign troops.
+  const buildingStaffing = assignedStaffing ?? placed.map((building, index) => building.ally ? 1 : modifiers.closedBuildingTypes.includes(building.type) ? 0 : defs[index].jobs === 0 ? 1 : staffing);
   const availableShare = population === 0 ? 0 : workforce / population;
   let collegeWorkers = educated.college * availableShare;
   let highSchoolWorkers = educated.highSchool * availableShare;
   placed.forEach((building, index) => {
-    if (assignedStaffing || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "college" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "college" || defs[index].jobs === 0) return;
     const fraction = Math.min(staffing, collegeWorkers / defs[index].jobs);
     buildingStaffing[index] = fraction;
     collegeWorkers = Math.max(0, collegeWorkers - fraction * defs[index].jobs);
   });
   placed.forEach((building, index) => {
-    if (assignedStaffing || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "high-school" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "high-school" || defs[index].jobs === 0) return;
     const available = highSchoolWorkers + collegeWorkers;
     const fraction = Math.min(staffing, available / defs[index].jobs);
     buildingStaffing[index] = fraction;
@@ -755,9 +762,10 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier);
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff;
-  const buildingPayroll = placed.map((building, index) => assignedStaffing ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
+  const buildingPayroll = placed.map((building, index) => assignedStaffing && !building.ally ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
   const upkeepOf = (index: number) => {
     const building = placed[index];
+    if (building.ally) return 0;
     const operation = modifiers.closedBuildingTypes.includes(building.type) ? 0 : legacyBuildings.has(building.type) || defs[index].jobs === 0 ? 1 : buildingStaffing[index];
     return buildingUpkeep(building) * operation * (factoryTypes.includes(building.type) ? modifiers.factoryUpkeepMultiplier : 1);
   };
@@ -857,7 +865,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -1681,10 +1689,29 @@ export class GameState {
     this.update({ inspectedBuilding: index, inspectedCitizen: null, selected: null, targetingEdict: null });
   }
 
+  /** Allied powers whose base has not been built yet (the scene finds a site). */
+  pendingAllyBases(): Superpower[] {
+    return alliances(this.state).filter((power) => !this.state.placed.some((building) => building.ally === power));
+  }
+
+  /** Stations an allied army base at a site the scene chose; free, finished and foreign-staffed. */
+  placeAllyBase(ally: Superpower, x: number, z: number, rotation: Rotation = 0): string | null {
+    if (!this.pendingAllyBases().includes(ally)) return "No alliance is waiting for a base.";
+    const base: WorldBuilding = { id: this.nextBuildingId++, type: "army-base", x, z, rotation, ally };
+    const placed = [...this.state.placed, base];
+    this.update({
+      placed, ...this.simulate(placed),
+      notice: `A ${superpowerNames[ally]} base has opened on the island. Its soldiers count toward your military, but nationalists resent it.`,
+      policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), `${superpowerNames[ally]} base opened`),
+    });
+    return null;
+  }
+
   demolitionUnavailableReason(buildingId: number): string | null {
     const building = this.state.placed.find((item) => item.id === buildingId);
     if (!building) return "This building no longer exists.";
     if (this.state.gameOver) return this.state.gameOver;
+    if (building.ally) return `The ${superpowerNames[building.ally]} base is foreign territory under the alliance.`;
     if (building.type === "palace") return "The palace cannot be demolished.";
     const definition = buildings.find((item) => item.id === building.type)!;
     return definition.landmark ? `The ${definition.name} is a protected historic landmark.` : null;
@@ -2005,6 +2032,8 @@ export class GameState {
     let rngSeed = this.state.rngSeed;
     let election = this.state.election;
     let rewardNotice = "";
+    let aidPrograms = this.state.aidPrograms;
+    let buildingGrants = this.state.buildingGrants;
 
     switch (edict.event) {
       case "bribe": {
@@ -2042,7 +2071,25 @@ export class GameState {
             }
             break;
           case 2: money += 2500; this.note("aid", 2500); break;
-          default: superpowers[edict.event === "trade-us" ? "us" : "ussr"] = Math.min(100, superpowers[edict.event === "trade-us" ? "us" : "ussr"] + 5);
+          default: {
+            const donor = edict.event === "trade-us" ? "us" : "ussr";
+            superpowers[donor] = Math.min(100, superpowers[donor] + 5);
+            buildingGrants = [...buildingGrants, delegationGrants[donor]];
+            rewardNotice = ` The ${superpowerNames[donor]} delegation will pay for your next ${buildings.find((item) => item.id === delegationGrants[donor])!.name}.`;
+          }
+        }
+        break;
+      }
+      case "us-aid":
+      case "ussr-aid": {
+        const donor = edict.event === "us-aid" ? "us" : "ussr";
+        aidPrograms = [...aidPrograms, newAidProgram(donor, monthIndex)];
+        if (this.state.employmentMode === "individual") {
+          const experts = aidExperts[donor];
+          const arrivals = Array.from({ length: experts.count }, () => this.nextCitizenId++);
+          citizenIds = [...citizenIds, ...arrivals];
+          citizenProfiles = { ...citizenProfiles, ...Object.fromEntries(arrivals.map((id) => [id, createImmigrantProfile(id, monthIndex, this.state, experts.education)])) };
+          rewardNotice = ` ${experts.label[0].toUpperCase() + experts.label.slice(1)} arrived; aid payments begin next month.`;
         }
         break;
       }
@@ -2081,6 +2128,7 @@ export class GameState {
     this.update({
       money, slushFund, rebels, prisoners, citizenIds, citizenProfiles, population, superpowers, rngSeed, activeEdicts, issuedOnce, edictCooldowns, election,
       ...(edict.event === "amnesty" ? { rebelBand: [] } : {}),
+      aidPrograms, buildingGrants,
       targetingEdict: null,
       inspectedCitizen: citizenId !== undefined && citizenIds.includes(citizenId) ? citizenId : this.state.inspectedCitizen,
       lastCitizenEdict: citizenId === undefined ? this.state.lastCitizenEdict : { id: edictId, citizenId },
@@ -2271,7 +2319,8 @@ export class GameState {
       this.notify(`The island can only have one ${definition.name}.`);
       return false;
     }
-    const cost = buildingCost(type, this.state);
+    const granted = this.state.buildingGrants.includes(type);
+    const cost = granted ? 0 : buildingCost(type, this.state);
     const skim = Math.floor(cost * this.state.modifiers.swissSkimRate);
     if (this.state.money < cost) {
       this.notify(`Not enough treasury funds for a ${definition.name}.`);
@@ -2292,8 +2341,9 @@ export class GameState {
       buildingId: building.id, cost, ...constructionPoints(type, building.rotation, trees),
       progress: 0, priority: false, placedAt: currentMonthIndex(this.state),
     }] : this.state.constructionSites;
+    const buildingGrants = granted ? this.state.buildingGrants.filter((_, index) => index !== this.state.buildingGrants.indexOf(type)) : this.state.buildingGrants;
     this.update({
-      placed, constructionSites,
+      placed, constructionSites, buildingGrants,
       money: this.state.money - cost,
       slushFund: this.state.slushFund + skim,
       ...this.simulate(placed, this.state.population, this.state.money - cost),
@@ -2409,9 +2459,16 @@ export class GameState {
       superpowers[power] = clamp(superpowers[power] + delta + this.state.modifiers.superpowerAdjustments[power] + (power === "us" && current.tourists > 0 ? 0.1 : 0));
     }
     let notice = "";
+    // Alliances cool relations with the rival superpower every month.
+    for (const ally of alliances(this.state)) {
+      const rival = ally === "us" ? "ussr" : "us";
+      superpowers[rival] = clamp(superpowers[rival] - rivalDrift);
+    }
+    const aid = aidPayments(this.state.aidPrograms, this.state.superpowers, currentMonthIndex(this.state));
+    if (aid.paid) this.note("aid", aid.paid);
     // Inventory economies stock goods and earn export income only from freighter sales.
     const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
-    const monthlyBalance = current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
+    const monthlyBalance = aid.paid + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
       - (this.state.paidServices ? current.serviceIncomeEstimate : 0);
     const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
     if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
@@ -2471,6 +2528,7 @@ export class GameState {
     this.update({
       money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
+      aidPrograms: aid.remaining,
       ...(migration ? {
         immigrationCredit: migration.credit,
         lastMigration: { month: currentMonthIndex(this.state), attractiveness: migration.attractiveness, capacity: migration.capacity, arrivals: migration.arrivals, departures: 0 },

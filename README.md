@@ -128,6 +128,15 @@ the Inquisition strengthens religious and weakens intellectual beliefs; Prohibit
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
 
+**Foreign aid and alliances.** U.S. or Soviet Development Aid now also pays $250 a
+month for a year (paused in any month relations with the donor drop below 35) and sends
+experts who settle: two American-trained engineers or four Soviet laborers. A trade
+delegation may pay for your next clinic (U.S.) or high school (Soviet). An alliance
+builds a foreign army base on the island, flying the ally's flag: 15 foreign soldiers
+count toward your military at no wage or upkeep, it pays rent and protects against the
+rival's invasion, but nationalists resent it, relations with the rival cool by 1 each
+month, and it cannot be demolished.
+
 **Banks have operating modes.** Each bank can earn treasury interest (1% a month per
 staffed bank, up to $300 in all), run Urban Development (10% off construction per
 staffed bank, up to 20%) or offer Offshore Banking (tourists deposit $3 each a month).

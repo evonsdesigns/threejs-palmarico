@@ -98,7 +98,9 @@ const BuildingDetails: React.FC = () => {
       </header>
       <div className="inspection-body">
         <div className="inspection-column">
-          <p className="inspection-description">{definition.description}</p>
+          <p className="inspection-description">{building.ally
+            ? `An allied ${building.ally === "us" ? "U.S." : "Soviet"} base staffed by 15 foreign soldiers. It counts toward your military and pays rent through the alliance, protects against invasion by the rival power, angers nationalists and cools relations with the rival each month. It cannot be demolished.`
+            : definition.description}</p>
           {site && crews && (() => {
             const fraction = constructionFraction(site);
             const phase = constructionPhase(site);

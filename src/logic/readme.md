@@ -166,6 +166,20 @@ college-, the second high-school-educated) with needs, jobs and couples. Stabili
 base approval (±10) and rebel (∓0.02) modifier. The developer showcase now needs
 `?showcase`.
 
+## Foreign aid and allied bases
+
+`diplomacy.ts`: aid edicts start an `aidProgram` ($250 a month for 12 months, booked as
+aid, skipped in a month when donor relations are below 35) and, with individual
+employment, bring settlers (two college-educated for U.S. aid, four uneducated for
+Soviet aid). A trade delegation's fourth outcome adds relations and a `buildingGrants`
+entry (clinic or high school) that makes the next placement of that type free. Alliance
+edicts add nationalist −10; each month the rival superpower loses 1 relation.
+`pendingAllyBases` lists alliances without a base; the scene finds open land near the
+palace and calls `placeAllyBase`, which adds a finished `army-base` with `ally` set. Allied
+bases are always fully staffed by foreign troops (15 soldiers), take no islander jobs,
+wages or upkeep, show the ally's flag and cannot be demolished. Version 19 saves aid
+programs, grants and the base's ally. Amounts are estimates.
+
 ## Banks
 
 Each bank's `bankMode` is `interest` (default; staffed interest banks share
