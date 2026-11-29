@@ -125,23 +125,17 @@ test("clinic care, worship and entertainment require their own completed visits 
   assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, before.citizenNeeds[id].levels.food);
 });
 
-test("staffed monthly capacity is enforced across citizens and resets at the next month", () => {
+test("services have seats, not monthly caps: completed visits are counted but never refused for volume", () => {
   const game = island();
   advance(game, 10);
   const state = game.getSnapshot();
   const market = indexOf(state, "market");
-  const capacity = citizenServiceCapacity(state, market);
-  assert.ok(capacity > 0 && capacity < state.population);
-  for (const id of state.citizenIds.slice(0, capacity)) {
-    assert.equal(game.completeCitizenService(id, market, "food"), null);
-  }
-  const full = game.getSnapshot();
-  assert.equal(full.citizenServiceUsage[market], capacity);
-  const waiting = state.citizenIds[capacity];
-  assert.match(game.completeCitizenService(waiting, market, "food"), /monthly capacity/i);
-  assert.equal(game.getSnapshot(), full);
+  const seats = citizenServiceCapacity(state, market);
+  assert.ok(seats > 0);
+  for (const id of state.citizenIds) assert.equal(game.completeCitizenService(id, market, "food"), null);
+  assert.equal(game.getSnapshot().citizenServiceUsage[market], state.population, "every visit is recorded");
   game.advanceMonth();
-  assert.equal(game.completeCitizenService(waiting, market, "food"), null);
+  assert.equal(game.getSnapshot().citizenServiceUsage[market], undefined, "the visit count resets monthly");
 });
 
 test("closed, unpowered, foodless, inappropriate and ineligible services never grant benefits", () => {
@@ -172,7 +166,7 @@ test("closed, unpowered, foodless, inappropriate and ineligible services never g
   assert.equal(citizenServiceBlock({ ...eligible, citizenIds: [id, ...state.citizenIds.slice(0, -1)] }, id, pub, "entertainment"), null);
 });
 
-test("routing prioritizes useful care and nearby food, and excludes cash crops, blocked routes and exhausted capacity", () => {
+test("routing prioritizes useful care and nearby food, and excludes cash crops and blocked or full services", () => {
   const game = island();
   const state = game.getSnapshot();
   const id = state.citizenIds[0];
@@ -187,8 +181,6 @@ test("routing prioritizes useful care and nearby food, and excludes cash crops, 
   assert.notEqual(chooseCitizenService(hungry, id, origin, new Set([market])), market);
   const cashCrop = { ...hungry, placed: state.placed.map((building, index) => index === farm ? { ...building, crop: "coffee" } : building) };
   assert.match(citizenServiceBlock(cashCrop, id, farm, "food"), /cannot meet/i);
-  const full = { ...hungry, citizenServiceUsage: { [market]: citizenServiceCapacity(hungry, market) } };
-  assert.notEqual(chooseCitizenService(full, id, origin), market);
   const satisfied = { ...hungry, citizenNeeds: { ...hungry.citizenNeeds, [id]: { levels: { food: 100, health: 100, religion: 100, entertainment: 100 }, lastVisits: {} } } };
   assert.equal(chooseCitizenService(satisfied, id, origin), null);
   const withoutServices = { ...hungry, buildingOperation: state.placed.map(() => 0) };

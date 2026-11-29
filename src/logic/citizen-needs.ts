@@ -42,8 +42,7 @@ function serviceLookup(state: GameSnapshot) {
       citizenIndices: new Map(state.citizenIds.map((id, index) => [id, index])),
       detained: new Set(state.prisoners.map((entry) => entry.citizenId)),
       providers: state.placed.flatMap((building, index) =>
-        citizenServiceNeeds(building).length && state.buildingOperation[index] > 0
-        && (state.citizenServiceUsage[index] ?? 0) < citizenServiceCapacity(state, index) ? [index] : []),
+        citizenServiceNeeds(building).length && state.buildingOperation[index] > 0 ? [index] : []),
     };
     serviceLookups.set(state, lookup);
   }
@@ -90,6 +89,10 @@ export function citizenServiceQuality(state: GameSnapshot, buildingIndex: number
   return buildingServiceQuality(state, buildingIndex, need === "food" ? state.modifiers.foodQuality : 0);
 }
 
+/**
+ * Seats: how many visitors fit inside at once at current staffing. There are no queues
+ * or monthly caps; a visitor who finds every seat taken goes somewhere else.
+ */
 export function citizenServiceCapacity(state: GameSnapshot, buildingIndex: number): number {
   const building = state.placed[buildingIndex];
   if (!building || !citizenServiceNeeds(building).length) return 0;
@@ -107,7 +110,6 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (need === "food" && state.food <= 0) return "No food is being produced for this service.";
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
-  if ((state.citizenServiceUsage[buildingIndex] ?? 0) >= citizenServiceCapacity(state, buildingIndex)) return "This service has reached its monthly capacity.";
   const price = servicePrice(state, building);
   if (price > (state.citizenProfiles[citizenId]?.wealth ?? 0)) return `This citizen cannot afford the $${price} visit.`;
   const needs = state.citizenNeeds[citizenId];

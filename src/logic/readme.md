@@ -553,11 +553,14 @@ quality; restaurants honor their table setting. Basic food collection quality is
 55, with food-policy quality applied when higher.
 
 `citizenServiceUsage` counts completed visits at each facility this month and resets
-monthly. Capacities reuse building effects; markets allow 40 visits and direct
-food producers 16 before operation scaling. Personal visit capacity rounds up
-after scaling, allowing even a partially staffed facility to complete a visit.
-Each citizen can fulfill a given need only once per month, even across providers.
-Different needs at the same facility share its capacity. Existing estimated
+monthly; it is a statistic, not a limit. `citizenServiceCapacity` is a facility's
+**seats**: how many guests fit inside at once (building-effect capacity; markets 40,
+direct food producers 16), scaled by operation and rounded up. There are no queues or
+reservations: a resident who arrives to find every seat taken by other guests does not
+enter, remembers that facility as full for this outing, and walks to the next best
+service (or home if none remains). The list clears when they get home. Staff and
+residents do not take seats. Each citizen can fulfill a given need only once per
+month, even across providers. Existing estimated
 pub/restaurant receipts are unchanged: actual visits do not add more income.
 Food remains an aggregate production availability check, not a local stockpile.
 

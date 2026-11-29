@@ -3,7 +3,7 @@ import { buildings, type GameSnapshot, planCitizenAssignments, type ResidentPlan
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
-import { chooseCitizenService, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
+import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { SpatialIndex } from "../logic/spatial-index";
 import { buildingIndexRemap } from "../logic/building-identity";
@@ -26,6 +26,8 @@ interface Resident {
   stride: number;
   path: GridTile[] | null;
   unreachable: Set<number>;
+  /** Services found full on this outing; skipped until the citizen gets home. */
+  full: Set<number>;
   hat: THREE.Group;
   clothing: THREE.Mesh[];
   speed: number;
@@ -430,6 +432,11 @@ export class Residents {
     return counts;
   }
 
+  /** Visitors currently inside a building (staff and residents do not take seats). */
+  guestsInside(buildingIndex: number): number {
+    return this.people.reduce((count, person) => count + (person.inside === buildingIndex && person.insideRole === "guest" ? 1 : 0), 0);
+  }
+
   occupantsOf(buildingIndex: number): BuildingOccupant[] {
     return this.people.flatMap((person) => {
       if (person.inside !== buildingIndex) return [];
@@ -464,7 +471,7 @@ export class Residents {
         return;
       }
       if (person.path === null && person.step === 3) {
-        person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, person.unreachable);
+        person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
       }
       const { service } = person.plan;
       const site = person.plan.site ?? null;
@@ -600,6 +607,17 @@ export class Residents {
             const schoolVisit = person.step === 1 && school !== null;
             const workVisit = person.step === 1 && school === null && work !== null;
             const siteShift = workVisit && site !== null && arrivedAt === site;
+            if (arrivedAt === home) person.full.clear();
+            // No queues: if every seat is taken, try the next best service, or head home.
+            if (serviceVisit && canEnter && this.guestsInside(arrivedAt) >= citizenServiceCapacity(state, arrivedAt)) {
+              person.full.add(arrivedAt);
+              const next = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
+              person.plan.service = next;
+              person.step = next === null ? 0 : 3;
+              person.avoiding = false;
+              person.wait = 0.3;
+              return;
+            }
             person.step = (person.step + 1) % route.length;
             person.avoiding = false;
             if (siteShift) {
@@ -1006,7 +1024,7 @@ export class Residents {
       model.add(pivot);
       limbs.push(pivot);
     }
-    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), hat, clothing: clothingMeshes,
+    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
       speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag };
   }
 }

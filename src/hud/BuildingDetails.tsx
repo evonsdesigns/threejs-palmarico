@@ -142,7 +142,8 @@ const BuildingDetails: React.FC = () => {
             </>}
             {services.length > 0 ? (
               <>
-                <div><dt>Visits this month</dt><dd>{state.citizenServiceUsage[index] ?? 0} / {citizenServiceCapacity(state, index)}</dd></div>
+                <div title="Visitors inside now. There is no queue: when every seat is taken, arrivals go to another service."><dt>Guests / seats</dt><dd>{guests.length} / {citizenServiceCapacity(state, index)}</dd></div>
+                <div><dt>Visits this month</dt><dd>{state.citizenServiceUsage[index] ?? 0}</dd></div>
                 {services.map((need) => <div key={need} title={state.employmentMode === "individual" ? "Includes an estimated quality bonus from assigned workers' experience in this profession." : undefined}><dt>{citizenNeedLabels[need]} quality</dt><dd>{citizenServiceQuality(state, index, need)}</dd></div>)}
               </>
             ) : effect.capacity !== undefined && (

@@ -286,11 +286,12 @@ stock is conserved and revenue is credited exactly once.
   political respect and temporary policy effects.
 - [ ] Implement local food stocks and household food access; connect prolonged
   deprivation and poor health to life-cycle consequences.
-- [ ] Add paid service eligibility, actual visitor charges and capacity/queue
+- [x] Add paid service eligibility, actual visitor charges and capacity/queue
   reservations. Replace estimated pub/restaurant receipts with actual attendance
   without charging visitors twice.
   Entertainment and restaurants charge settable per-visit prices paid from citizens'
-  cash on completed visits; the estimated receipts are dropped. Queue reservations remain.
+  cash on completed visits; the estimated receipts are dropped. Services have seats
+  instead of monthly caps: with no queues, a visitor who finds them full goes elsewhere.
 - [x] Add citizen thoughts/reasons explaining unmet needs, inaccessible services,
   unaffordable housing and job decisions.
   Citizen details list up to six thoughts covering low needs and missing services,

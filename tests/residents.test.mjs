@@ -524,6 +524,28 @@ test("needs improve only after walking to a useful service and completing the in
   assert.deepEqual(residents.occupantsOf(market), []);
 });
 
+test("a full service is not queued for: the visitor tries the next best service and forgets it once home", () => {
+  const { game, residents, person, market, id } = serviceFixture();
+  const realGuests = residents.guestsInside.bind(residents);
+  residents.guestsInside = (index) => index === market ? 999 : realGuests(index);
+  assert.equal(residents.update(0.1, game.getSnapshot()).length, 0);
+  assert.equal(person.plan.service, market);
+  let steps = 0;
+  while (!person.full.has(market) && steps++ < 300) residents.update(0.1, game.getSnapshot());
+  assert.ok(person.full.has(market), "the citizen reached the full market");
+  assert.equal(person.inside, null, "nobody waits inside a full building");
+  assert.notEqual(person.plan.service, market, "another service is chosen");
+  assert.equal(game.getSnapshot().citizenNeeds[id].lastVisits.food, undefined, "no benefit from the full market");
+  if (person.plan.service !== null) assert.equal(person.step, 3, "still heading out to a service");
+  residents.guestsInside = realGuests;
+  person.full.add(market);
+  person.step = 0;
+  person.path = null;
+  person.model.position.set(-55, 2, 3);
+  for (let step = 0; step < 300 && person.full.size; step++) residents.update(0.1, game.getSnapshot());
+  assert.equal(person.full.size, 0, "arriving home clears the list of full services");
+});
+
 test("work and home arrivals retain the citizen identity and distinguish staff from guests", () => {
   const { game, residents, person, id } = serviceFixture();
   person.step = 1;
