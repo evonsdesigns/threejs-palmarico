@@ -126,6 +126,12 @@ the Inquisition strengthens religious and weakens intellectual beliefs; Prohibit
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
 
+**Banks have operating modes.** Each bank can earn treasury interest (1% a month per
+staffed bank, up to $300 in all), run Urban Development (10% off construction per
+staffed bank, up to 20%) or offer Offshore Banking (tourists deposit $3 each a month).
+With a staffed bank you can also wire treasury money to your Swiss account from the
+bank's panel; transfers are irreversible and appear in the ledger and policy log.
+
 **Street crime happens to people.** Residents of high-crime neighborhoods may be
 robbed (up to a 25% monthly chance), usually by a desperate jobless neighbor, losing
 $2–$10 of their cash. A staffed police station solves up to 60% of cases next door,

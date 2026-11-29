@@ -6,17 +6,17 @@
  */
 export const ledgerCategories = [
   "exports", "rent", "services", "tourism", "interest", "grant", "aid", "buildings",
-  "construction", "upkeep", "payroll", "imports", "edicts", "security", "recruitment", "raids", "other",
+  "construction", "upkeep", "payroll", "imports", "edicts", "security", "recruitment", "raids", "swiss", "other",
 ] as const;
 export type LedgerCategory = typeof ledgerCategories[number];
 export type LedgerEntries = Partial<Record<LedgerCategory, number>>;
 
 export const ledgerLabels: Record<LedgerCategory, string> = {
-  exports: "Exports", rent: "Rent", services: "Service visits", tourism: "Tourism", interest: "Bank interest",
+  exports: "Exports", rent: "Rent", services: "Service visits", tourism: "Tourism", interest: "Bank income",
   grant: "Monthly grant", aid: "Aid and trade deals", buildings: "Markets, ranches and other buildings",
   construction: "Construction and upgrades", upkeep: "Building upkeep", payroll: "Wages", imports: "Imports",
   edicts: "Edicts and orders", security: "Policy costs per resident and guard", recruitment: "Overseas recruitment",
-  raids: "Rebel raids", other: "Unexplained",
+  raids: "Rebel raids", swiss: "Transfers to your Swiss account", other: "Unexplained",
 };
 
 export interface LedgerMonth {

@@ -271,8 +271,9 @@ actual attendance and operating output agree; education is not allocated twice.
   in a reconciled financial ledger.
   Every treasury change is booked by category; months close with opening and closing
   balances that reconcile, and the Almanac shows this month and last month.
-- [ ] Complete bank operating modes, including treasury/Swiss-account transfers
+- [x] Complete bank operating modes, including treasury/Swiss-account transfers
   and tourist offshore accounts, without duplicating existing permit skimming.
+  Interest, Urban Development and Offshore Banking modes, plus booked Swiss transfers.
 - [ ] Rebalance the starting grant, prices, expenses and simulation calendar for
   a sustainable but challenging economy; document intentional deviations.
 

@@ -1,4 +1,4 @@
-import { buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
+import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
 import { citizenNeedIds } from "./citizen-needs";
 import { combineEdictModifiers, edictDefinitions } from "./edicts";
@@ -78,6 +78,7 @@ export function parseGameSave(value: unknown): GameSave {
     underConstruction: optional(trueValue),
     importInputs: optional(booleanValue),
     rent: optional(numberValue(0, 30, true)),
+    bankMode: optional(enumValue(bankModes)),
     maintenance: optional(enumValue(maintenanceModes)),
     amenities: optional(trueValue),
     price: optional(numberValue(0, maxServicePrice, true)),

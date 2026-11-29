@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
+import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
 import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
@@ -442,6 +442,28 @@ const BuildingDetails: React.FC = () => {
           {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.</p>}
+          {building.type === "bank" && !building.underConstruction && (() => {
+            const mode = building.bankMode ?? "interest";
+            return <>
+              <label>Operating mode
+                <select value={mode} onChange={(event) => {
+                  const next = bankModes.find((item) => item === event.target.value);
+                  if (!next) throw new Error("Invalid bank mode.");
+                  const error = game.setBankMode(building.id, next);
+                  if (error) game.notify(error);
+                }}>
+                  {bankModes.map((item) => <option key={item} value={item}>{bankModeDetails[item].name}</option>)}
+                </select>
+              </label>
+              <p className="inspection-note">{bankModeDetails[mode].description} Estimated.</p>
+              <p>Swiss account: ${state.slushFund.toLocaleString()}. Wire treasury money abroad (irreversible):</p>
+              <div className="inspection-demolition__actions">
+                {[500, 1000, 5000].map((amount) => <button key={amount} type="button" disabled={operation <= 0 || state.money < amount}
+                  title={operation <= 0 ? "The bank needs staff" : state.money < amount ? "Not enough in the treasury" : `Move $${amount.toLocaleString()} to your Swiss account`}
+                  onClick={() => { const error = game.transferToSwiss(amount); if (error) game.notify(error); }}>Wire ${amount.toLocaleString()}</button>)}
+              </div>
+            </>;
+          })()}
           {building.type === "police-station" && !building.underConstruction && (() => {
             const nearby = state.crimeLog.filter((incident) => incident.month >= currentMonthIndex(state) - 12);
             return <p title="Solving chance falls off over about fifteen tiles and scales with staffing.">

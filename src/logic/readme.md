@@ -155,6 +155,15 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## Banks
+
+Each bank's `bankMode` is `interest` (default; staffed interest banks share
+`min(300, 1% × treasury × their staffing)`), `urban-development` (`buildingCost` adds
+`min(0.2, 0.1 × staffing)` to the construction-office discount) or `offshore`
+(`tourists × $3 × staffing`). Bank income is booked as "Bank income". `transferToSwiss`
+needs a staffed bank, moves whole dollars from the treasury to `slushFund`, books them as
+Swiss transfers and logs the decision; it is separate from the permit skim. Estimates.
+
 ## Street crime
 
 `crime.ts` runs after rent on market-housing islands. Each housed resident with cash is

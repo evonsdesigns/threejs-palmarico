@@ -37,6 +37,18 @@ export type BuildingType = "palace" | "shack" | "house" | "farm" | "market" | "c
   | "small-fountain" | "large-fountain" | "statue" | "road";
 
 export const roadMovementMultiplier = 1.5;
+/**
+ * Bank operating modes (Palmarico estimates): interest on the treasury (1% per staffed
+ * bank, at most $300 a month in all), Urban Development (10% off construction per
+ * staffed bank, at most 20%) or Offshore Banking (tourists deposit $3 each a month).
+ */
+export const bankModes = ["interest", "urban-development", "offshore"] as const;
+export type BankMode = typeof bankModes[number];
+export const bankModeDetails: Record<BankMode, { name: string; description: string }> = {
+  interest: { name: "Treasury interest", description: "Earns 1% a month on the treasury per staffed bank, up to $300 across all banks." },
+  "urban-development": { name: "Urban Development", description: "Cuts construction prices 10% per staffed bank, up to 20%. No interest." },
+  offshore: { name: "Offshore Banking", description: "Visiting tourists bank here: $3 per tourist a month at full staffing. No interest." },
+};
 /** Months after the start before the first freighter calls (estimate). */
 const freighterFirstCall = 3;
 
@@ -233,6 +245,8 @@ export interface PlacedBuilding {
   maintenance?: MaintenanceMode;
   /** Homes only: one-time modern amenities upgrade. */
   amenities?: true;
+  /** Banks only: what the bank does with its staff. */
+  bankMode?: BankMode;
   /** Paid services only: price per completed visit. */
   price?: number;
   /** Factories only: order missing inputs from abroad through the Dock or Airport. */
@@ -726,12 +740,14 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   buildingTourists.forEach((visitors, index) => {
     if (visitors) buildingIncome[index] += visitors * (buildingEffects[placed[index].type].bedRate ?? 0) * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier;
   });
-  const bankInterest = placed.some((building, i) => building.type === "bank" && buildingStaffing[i] > 0)
-    ? Math.round(Math.min(300, Math.max(0, money) * 0.01 * placed.reduce((sum, building, i) => sum + (building.type === "bank" ? buildingStaffing[i] : 0), 0))) : 0;
-  const staffedBanks = placed.reduce((sum, building, i) => sum + (building.type === "bank" ? buildingStaffing[i] : 0), 0);
-  buildingIncome.forEach((_, index) => {
-    if (placed[index].type === "bank" && staffedBanks > 0) buildingIncome[index] += bankInterest * buildingStaffing[index] / staffedBanks;
-  });
+  // Banks earn by mode: shared treasury interest, or tourists' offshore deposits.
+  const interestBanks = placed.reduce((sum, building, i) => sum + (building.type === "bank" && (building.bankMode ?? "interest") === "interest" ? buildingStaffing[i] : 0), 0);
+  const interestTotal = interestBanks > 0 ? Math.round(Math.min(300, Math.max(0, money) * 0.01 * interestBanks)) : 0;
+  const bankShares = placed.map((building, index) => building.type !== "bank" ? 0
+    : (building.bankMode ?? "interest") === "interest" ? (interestBanks > 0 ? interestTotal * buildingStaffing[index] / interestBanks : 0)
+    : building.bankMode === "offshore" ? Math.round(tourists * 3 * buildingStaffing[index]) : 0);
+  const bankInterest = bankShares.reduce((sum, amount) => sum + amount, 0);
+  buildingIncome.forEach((_, index) => { buildingIncome[index] += bankShares[index]; });
   const buildingServiceEstimate = placed.map((building, index) => (building.type === "pub" ? pubVisitors[index] * pubCharge : 0)
     + (building.type === "restaurant" ? restaurantVisitors[index] * restaurantCharge : 0)
     + (entertainmentTypes.includes(building.type) ? Math.min(population, (buildingEffects[building.type].capacity ?? 0) * buildingOperation[index]) * 8 : 0));
@@ -752,7 +768,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
         - (building.type === "pub" ? pubVisitors[index] * pubCharge : 0)
         - (building.type === "restaurant" ? restaurantVisitors[index] * restaurantCharge : 0)
         - roomIncome[index]
-        - (building.type === "bank" && staffedBanks > 0 ? bankInterest * buildingStaffing[index] / staffedBanks : 0)
+        - bankShares[index]
         - upkeep;
     }, 0));
   const exportTotal = buildingExportIncome.reduce((sum, amount) => sum + amount, 0);
@@ -799,7 +815,8 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
   const definition = buildings.find((item) => item.id === type)!;
   const staffing = state.buildingStaffing ?? calculate(state.placed, 8).buildingStaffing;
   const staffedOffices = state.placed.reduce((sum, building, index) => building.type === "construction-office" ? sum + staffing[index] : sum, 0);
-  const discount = Math.min(0.15, staffedOffices * 0.05);
+  const developmentBanks = state.placed.reduce((sum, building, index) => building.type === "bank" && building.bankMode === "urban-development" ? sum + staffing[index] : sum, 0);
+  const discount = Math.min(0.15, staffedOffices * 0.05) + Math.min(0.2, developmentBanks * 0.1);
   const modifiers = state.modifiers ?? defaultIslandModifiers;
   const aidDiscount = modifiers.halfPriceBuildingTypes.includes(type) ? 0.5 : 1;
   return Math.ceil(definition.cost * (1 - discount) * modifiers.costMultiplier * aidDiscount);
@@ -1350,6 +1367,34 @@ export class GameState {
     this.update({
       placed, money, ...this.simulate(placed, this.state.population, money),
       notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
+    });
+    return null;
+  }
+
+  setBankMode(buildingId: number, bankMode: BankMode): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (building.type !== "bank") return "Only banks have operating modes.";
+    if (!bankModes.includes(bankMode)) return "Unknown bank mode.";
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, bankMode } : item);
+    this.update({ placed, ...this.simulate(placed), notice: `Bank now runs ${bankModeDetails[bankMode].name}. ${bankModeDetails[bankMode].description}` });
+    return null;
+  }
+
+  /** Moves treasury money into El Presidente's Swiss account; needs a staffed bank. Irreversible. */
+  transferToSwiss(amount: number): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!this.state.placed.some((building, index) => building.type === "bank" && !building.underConstruction && this.state.buildingOperation[index] > 0)) return "A staffed bank is needed to wire money abroad.";
+    if (!Number.isInteger(amount) || amount <= 0) return "Transfers must be whole dollars.";
+    if (amount > this.state.money) return "The treasury does not hold that much.";
+    const money = this.state.money - amount;
+    this.note("swiss", -amount);
+    this.update({
+      money, slushFund: this.state.slushFund + amount,
+      ...this.simulate(this.state.placed, this.state.population, money),
+      notice: `$${amount.toLocaleString()} wired to your Swiss account.`,
+      policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), `Wired $${amount.toLocaleString()} to a Swiss account`),
     });
     return null;
   }
