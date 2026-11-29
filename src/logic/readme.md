@@ -155,6 +155,17 @@ from `baseFactions`, so blending never compounds; loading re-derives too. `voter
 adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
 Weights are Palmarico estimates.
 
+## New-game setup
+
+`setup.ts` reads `seed`, `difficulty`, `population`, `stability` and `sandbox` from the
+page URL (invalid values fall back to seed 1959, normal, 8 citizens, normal stability).
+The scene generates terrain from the seed, starts with `startingMoney` (difficulty,
+sandbox $1,000,000, or the development $100,000 when no difficulty is chosen) and passes
+`population` to `initializeIsland`, which then creates that many founders (the first
+college-, the second high-school-educated) with needs, jobs and couples. Stability adds a
+base approval (±10) and rebel (∓0.02) modifier. The developer showcase now needs
+`?showcase`.
+
 ## Banks
 
 Each bank's `bankMode` is `interest` (default; staffed interest banks share

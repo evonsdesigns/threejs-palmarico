@@ -1,0 +1,72 @@
+/**
+ * New-game setup: map seed, economic difficulty, starting population, political
+ * stability and sandbox. Choices travel in the page URL so a new island can be started
+ * by reloading. Amounts are Palmarico estimates.
+ */
+export const difficulties = ["easy", "normal", "hard"] as const;
+export type Difficulty = typeof difficulties[number];
+export const stabilities = ["stable", "normal", "unstable"] as const;
+export type Stability = typeof stabilities[number];
+export const startingPopulations = [4, 8, 12, 16] as const;
+
+export interface IslandSetup {
+  seed: number;
+  difficulty: Difficulty;
+  population: number;
+  stability: Stability;
+  sandbox: boolean;
+  /** Whether the URL chose a difficulty (development builds otherwise start rich for testing). */
+  explicitDifficulty: boolean;
+}
+
+export const defaultSeed = 1959;
+export const difficultyMoney: Record<Difficulty, number> = { easy: 10000, normal: 3000, hard: 1000 };
+export const sandboxMoney = 1_000_000;
+export const difficultyDetails: Record<Difficulty, string> = {
+  easy: "$10,000 to start",
+  normal: "$3,000 to start",
+  hard: "$1,000 to start",
+};
+export const stabilityDetails: Record<Stability, { label: string; approval: number; rebels: number }> = {
+  stable: { label: "Stable: +10 approval, fewer rebels", approval: 10, rebels: -0.02 },
+  normal: { label: "Normal", approval: 0, rebels: 0 },
+  unstable: { label: "Unstable: −10 approval, more rebels", approval: -10, rebels: 0.02 },
+};
+
+const pick = <T extends string>(values: readonly T[], value: string | null, fallback: T): T =>
+  values.find((item) => item === value) ?? fallback;
+
+export function parseSetup(params: URLSearchParams): IslandSetup {
+  const seed = Number(params.get("seed"));
+  const population = Number(params.get("population"));
+  return {
+    seed: Number.isInteger(seed) && seed > 0 && seed < 2 ** 31 ? seed : defaultSeed,
+    difficulty: pick(difficulties, params.get("difficulty"), "normal"),
+    population: startingPopulations.some((value) => value === population) ? population : 8,
+    stability: pick(stabilities, params.get("stability"), "normal"),
+    sandbox: params.has("sandbox"),
+    explicitDifficulty: params.has("difficulty"),
+  };
+}
+
+/** URL parameters for a normal island with these choices. */
+export function setupParams(setup: Omit<IslandSetup, "explicitDifficulty">): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set("normal-start", "");
+  params.set("seed", String(setup.seed));
+  params.set("difficulty", setup.difficulty);
+  params.set("population", String(setup.population));
+  params.set("stability", setup.stability);
+  if (setup.sandbox) params.set("sandbox", "");
+  return params;
+}
+
+export function startingMoney(setup: IslandSetup, development: boolean, developmentMoney: number): number {
+  if (setup.sandbox) return sandboxMoney;
+  if (development && !setup.explicitDifficulty) return developmentMoney;
+  return difficultyMoney[setup.difficulty];
+}
+
+export function randomSeed(): number {
+  return 1 + Math.floor(Math.random() * 999_999);
+}

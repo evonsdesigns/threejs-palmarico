@@ -16,3 +16,8 @@
 .game-menu__files input { max-width: 100%; font: inherit; }
 .game-menu__files input[type="file"] { width: 100%; min-width: 0; box-sizing: border-box; }
 .game-menu__error { color: #ffb0a0; }
+
+.game-menu__setup label { display: grid; gap: 2px; margin: 4px 0; }
+.game-menu__setup .game-menu__check { display: flex; align-items: center; gap: 6px; }
+.game-menu__seed { display: flex; gap: 4px; }
+.game-menu__seed input { flex: 1; min-width: 0; }

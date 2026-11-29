@@ -3,6 +3,7 @@ import { game } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
+import { difficulties, difficultyDetails, parseSetup, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, type Difficulty, type Stability } from "../logic/setup";
 import "./game-menu.css";
 
 const GameMenu: React.FC<{
@@ -17,6 +18,11 @@ const GameMenu: React.FC<{
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
+  // New-island choices start from the current island's setup.
+  const [setup, setSetup] = useState(() => {
+    const current = parseSetup(new URLSearchParams(window.location.search));
+    return { seed: current.seed, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
+  });
   const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | "housing" | null>(null);
   useEffect(() => {
     let active = true;
@@ -176,16 +182,48 @@ const GameMenu: React.FC<{
           }}>Confirm housing market</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel housing conversion</button>
         </div>}
-        {newIsland && <div className="game-menu__confirmation" role="status">
-          <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>
-          <button type="button" onClick={() => {
-            if (newIsland === "restart") window.location.reload();
-            else {
+        {newIsland === "new" && <div className="game-menu__confirmation game-menu__setup" role="group" aria-label="New island setup">
+          <p>Start a new island with a palace, farm and dock. Unsaved progress will be lost; browser save slots are kept.</p>
+          <label>Map seed
+            <span className="game-menu__seed">
+              <input type="number" min={1} max={999999} value={setup.seed}
+                onChange={(event) => setSetup({ ...setup, seed: Math.max(1, Math.floor(Number(event.target.value) || 1)) })} />
+              <button type="button" onClick={() => setSetup({ ...setup, seed: randomSeed() })}>Random</button>
+            </span>
+          </label>
+          <label>Difficulty
+            <select value={setup.difficulty} disabled={setup.sandbox} onChange={(event) => setSetup({ ...setup, difficulty: event.target.value as Difficulty })}>
+              {difficulties.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)} ({difficultyDetails[value]})</option>)}
+            </select>
+          </label>
+          <label>Starting population
+            <select value={setup.population} onChange={(event) => setSetup({ ...setup, population: Number(event.target.value) })}>
+              {startingPopulations.map((value) => <option key={value} value={value}>{value} citizens</option>)}
+            </select>
+          </label>
+          <label>Political stability
+            <select value={setup.stability} onChange={(event) => setSetup({ ...setup, stability: event.target.value as Stability })}>
+              {stabilities.map((value) => <option key={value} value={value}>{stabilityDetails[value].label}</option>)}
+            </select>
+          </label>
+          <label className="game-menu__check"><input type="checkbox" checked={setup.sandbox} onChange={(event) => setSetup({ ...setup, sandbox: event.target.checked })} /> Sandbox ($1,000,000 treasury)</label>
+          <div>
+            <button type="button" onClick={() => {
               const url = new URL(window.location.href);
-              url.searchParams.set("normal-start", "");
+              url.search = setupParams(setup).toString().replace(/=(&|$)/g, "$1");
               window.location.assign(url.href);
-            }
-          }}>Confirm {newIsland === "new" ? "new island" : "restart"}</button>
+            }}>Start new island</button>
+            <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
+            {import.meta.env.DEV && <button type="button" onClick={() => {
+              const url = new URL(window.location.href);
+              url.search = "?showcase";
+              window.location.assign(url.href);
+            }}>Developer showcase</button>}
+          </div>
+        </div>}
+        {newIsland === "restart" && <div className="game-menu__confirmation" role="status">
+          <p>Restart this island's starting setup? Unsaved progress will be lost. Browser save slots are kept.</p>
+          <button type="button" onClick={() => window.location.reload()}>Confirm restart</button>
           <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
         </div>}
         <p>Save slots stay in this browser. Export a file for backups or another computer.</p>

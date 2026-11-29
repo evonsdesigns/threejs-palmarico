@@ -1084,7 +1084,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     const expected = placed.length === starterBuildings.length + 1 ? [...starterBuildings, starterDock] : starterBuildings;
     if (placed.length !== expected.length || placed.some((item, index) => item.type !== expected[index])) {
@@ -1093,21 +1093,32 @@ export class GameState {
     this.initialized = true;
     const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++ }));
     const lifeMode = options.life ?? "families";
-    const citizenProfiles = { ...this.state.citizenProfiles };
-    if (lifeMode === "families") for (const [a, b] of foundingCouples(this.state.citizenIds)) {
+    // A chosen starting population replaces the default eight founders.
+    const population = options.population ?? this.state.population;
+    if (!Number.isInteger(population) || population < 1 || population > 64) throw new Error("Invalid starting population.");
+    const citizenIds = population === this.state.population ? this.state.citizenIds : Array.from({ length: population }, (_, index) => index + 1);
+    if (citizenIds !== this.state.citizenIds) this.nextCitizenId = population + 1;
+    const citizenProfiles: Record<number, CitizenProfile> = citizenIds === this.state.citizenIds ? { ...this.state.citizenProfiles }
+      : Object.fromEntries(citizenIds.map((id) => [id, createCitizenProfile(id, 1950 * 12, "Palmarico", id === 1 ? "college" : id === 2 ? "high-school" : "none")]));
+    if (lifeMode === "families") for (const [a, b] of foundingCouples(citizenIds)) {
       citizenProfiles[a] = { ...citizenProfiles[a], spouseId: b };
       citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };
     }
     const money = options.money ?? this.state.money;
     this.openingBooks = true;
     this.update({
-      placed: worldPlaced, money,
+      placed: worldPlaced, money, citizenIds, population,
+      ...(citizenIds !== this.state.citizenIds ? {
+        citizenNeeds: Object.fromEntries(citizenIds.map((id) => [id, createCitizenNeeds()])),
+        citizenWorkplaces: Object.fromEntries(citizenIds.map((id) => [id, null])),
+        citizenSchools: Object.fromEntries(citizenIds.map((id) => [id, null])),
+      } : {}),
       lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
       employmentMode: "individual",
       workExperienceMode: "attendance",
       schoolingMode: "attendance",
       constructionMode: options.construction ?? "sites",
-      ...this.simulate(worldPlaced, this.state.population, money),
+      ...this.simulate(worldPlaced, population, money),
       notice: "Your palace and farm are ready. Residents will build shacks if they need shelter.",
     });
     this.openingBooks = false;

@@ -408,16 +408,19 @@ stock is conserved and revenue is credited exactly once.
 
 - [ ] Expose the existing terrain generator through island seed/size/terrain
   controls and richer resource distributions.
-- [ ] Add starting population, economic difficulty, political stability and
+  The New island form chooses the map seed; size and terrain style remain fixed.
+- [x] Add starting population, economic difficulty, political stability and
   scenario modifiers, including explicit sandbox options.
+  Difficulty, 4–16 founders, stability and a sandbox treasury, kept in the URL.
 - [ ] Implement leader backgrounds, rise-to-power choices, traits and flaws with
   documented effects on citizens, economy and diplomacy.
 - [ ] Add an original playable tutorial introducing the existing bottom HUD and
   progressively teaching the completed management systems.
 - [ ] Add original scenarios/objectives, time limits, victory evaluation, scoring
   and end-of-reign summaries; support open-ended play.
-- [ ] Make developer showcase versus normal play an explicit development option
+- [x] Make developer showcase versus normal play an explicit development option
   rather than the player's default gameplay experience.
+  Normal play is the default; the showcase needs `?showcase` or the menu button.
 
 ## P4: Polish and release readiness
 

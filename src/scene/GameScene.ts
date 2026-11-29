@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
+import { parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
 import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -49,7 +50,9 @@ class GameScene {
   private readonly nightAmbient = new THREE.Color(0x9caec9);
   private readonly dayGround = new THREE.Color(0x4c6650);
   private readonly nightGround = new THREE.Color(0x536273);
-  private readonly terrain = Terrain.generate();
+  /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
+  private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
+  private readonly terrain = Terrain.generate(this.setup.seed);
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -588,7 +591,8 @@ class GameScene {
   }
 
   private createStartingSettlement() {
-    if (import.meta.env.DEV && !new URLSearchParams(window.location.search).has("normal-start")) {
+    // The developer showcase is an explicit option: add ?showcase in development builds.
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("showcase")) {
       this.createShowcase();
       return;
     }
@@ -608,8 +612,10 @@ class GameScene {
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, dock.site);
     }
-    // Development builds start with a large treasury for testing; production uses the normal $3,000.
-    game.initializeIsland(placed, import.meta.env.DEV ? { money: devStartingMoney } : {});
+    // Development builds start rich for testing unless the setup chose a difficulty.
+    game.initializeIsland(placed, { money: startingMoney(this.setup, import.meta.env.DEV, devStartingMoney), population: this.setup.population });
+    const stability = stabilityDetails[this.setup.stability];
+    if (stability.approval || stability.rebels) game.setSimulationModifiers({ approvalModifier: stability.approval, rebelsModifier: stability.rebels });
   }
 
   // Lays out one of every building in packed rows; coastal buildings go on the eastern shore, facing the sea.

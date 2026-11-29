@@ -21,11 +21,13 @@ Building footprints and grid rules follow the Tropico 1 reference in
 
 ## Play
 
-When running the development server (`npm run dev`), the island starts as a
-developer showcase with one of every implemented building laid out in a grid
-for quick inspection. Open `http://127.0.0.1:5173/?normal-start` (or your dev
-URL with `?normal-start`) for the regular start described below; production
-builds always use the regular start.
+The game starts a normal island. Open the **Game menu → New island** to choose a map
+seed (or a random one), difficulty ($10,000 easy, $3,000 normal, $1,000 hard), starting
+population (4–16), political stability (stable gives +10 approval and fewer rebels,
+unstable the reverse) or a $1,000,000 sandbox. The choices are kept in the page URL, so
+a link reproduces the same start. Development builds start with $100,000 unless a
+difficulty is chosen; the developer showcase with one of every building is an explicit
+option (`?showcase`, or **Developer showcase** in the New island form).
 
 Each new island starts with a palace, a farm and a Dock on the nearest shore. Residents without housing
 automatically build shacks that shelter two people each, so the eight starting
