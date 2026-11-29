@@ -8,6 +8,7 @@ import { electionTally, factionName, personalPolitics } from "../logic/politics"
 import { supportShift } from "../logic/history";
 import { personalTourism } from "../logic/tourism";
 import { overlayDetails, overlayIds } from "../logic/overlays";
+import HistoryChart from "./HistoryChart";
 
 /** Support over the recorded months as a small line chart, with the 50% line. */
 const Sparkline: React.FC<{ values: number[] }> = ({ values }) => {
@@ -82,6 +83,7 @@ const Almanac: React.FC = () => {
           </div>
         ))}
       </div>
+      <HistoryChart history={state.islandHistory} />
       <Treasury current={state.ledger.entries} last={state.ledgerHistory.at(-1)} opening={state.ledger.opening} balance={state.money} />
       {personalPolitics(state) && <div className="almanac__section" aria-label="Security">
         <strong>Security</strong>

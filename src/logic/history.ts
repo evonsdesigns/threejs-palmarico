@@ -16,6 +16,37 @@ export interface PolicyEntry {
 }
 
 export const politicalHistoryMonths = 24;
+export const islandHistoryMonths = 60;
+
+/** One month's island statistics for the Almanac's history charts. */
+export interface IslandMonth {
+  month: number;
+  population: number;
+  approval: number;
+  treasury: number;
+  net: number;
+  harvested: number;
+  tourists: number;
+  educated: number;
+  support: number;
+}
+
+export const historyMetrics = ["population", "approval", "treasury", "net", "harvested", "tourists", "educated", "support"] as const;
+export type HistoryMetric = typeof historyMetrics[number];
+export const historyMetricDetails: Record<HistoryMetric, { label: string; format: (value: number) => string }> = {
+  population: { label: "Population", format: (value) => `${Math.round(value)} citizens` },
+  approval: { label: "Happiness", format: (value) => `${Math.round(value)}% approval` },
+  treasury: { label: "Treasury", format: (value) => `$${Math.round(value).toLocaleString()}` },
+  net: { label: "Monthly net", format: (value) => `${value < 0 ? "−" : ""}$${Math.abs(Math.round(value)).toLocaleString()}` },
+  harvested: { label: "Production", format: (value) => `${value.toFixed(1)} loads harvested` },
+  tourists: { label: "Tourists", format: (value) => `${Math.round(value)} on the island` },
+  educated: { label: "Education", format: (value) => `${Math.round(value)}% schooled` },
+  support: { label: "Support", format: (value) => `${Math.round(value)}% would vote for you` },
+};
+
+export function recordIslandMonth(history: readonly IslandMonth[], entry: IslandMonth): IslandMonth[] {
+  return [...history, entry].slice(-islandHistoryMonths);
+}
 export const policyLogEntries = 30;
 
 export function recordPoliticalMonth(history: readonly PoliticalMonth[], month: number, support: number, factions: FactionStateMap): PoliticalMonth[] {

@@ -26,7 +26,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
-  "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation"
+  "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory"
 >;
 
 export interface GameSave {
@@ -149,6 +149,10 @@ export function parseGameSave(value: unknown): GameSave {
         spent: numberValue(0, 1e9), satisfaction: score, visits: optional(arrayValue(idValue, 10)),
       }), 10000),
       tourismCredit: numberValue(0, 1000),
+      islandHistory: arrayValue(objectValue({
+        month: monthIndex, population: count, approval: score, treasury: number, net: number,
+        harvested: numberValue(0, 1e9), tourists: count, educated: score, support: score,
+      }), 60),
       tourismReputation: score,
       crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
       lastMigration: nullable(objectValue({
@@ -408,5 +412,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
-  "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation",
+  "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
 ];

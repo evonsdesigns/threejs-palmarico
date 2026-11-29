@@ -407,8 +407,10 @@ stock is conserved and revenue is credited exactly once.
   Existing G/C grids are not the full information-overlay system.
 - [ ] Expand the Almanac with sortable citizen/worker/household/tourist/building
   lists, hyperlinks and navigation history.
-- [ ] Add historical charts for population, happiness, finances, production,
+- [x] Add historical charts for population, happiness, finances, production,
   tourism, education, factions and elections.
+  The View panel charts five years of population, happiness, treasury, net income,
+  production, tourists, education and support; faction trends are in Political history.
 - [ ] Expand building inspection with wages, rents/fees, upgrades, inventories,
   transport/construction progress and a consistent explanation of inactive states.
 - [ ] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.

@@ -166,6 +166,14 @@ college-, the second high-school-educated) with needs, jobs and couples. Stabili
 base approval (±10) and rebel (∓0.02) modifier. The developer showcase now needs
 `?showcase`.
 
+## Island history
+
+At each month close `islandHistory` (60 months, version 21) records population,
+approval, treasury, the month's ledger net, goods harvested, tourists, the schooled share
+of citizens and election support. `HistoryChart` draws one statistic as a single 2px line
+with a hover crosshair and readout, min/max and date labels, a midline, a zero line for
+net income and a table view.
+
 ## Info overlays
 
 `overlays.ts` scores any spot 0–1 (good = 1): crime `1 − crime/15`, pollution
@@ -389,13 +397,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 20 of the complete JSON island format, including
+`world-save.ts` defines version 21 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 20: profiles receive
+Version-1 files explicitly migrate to version 21: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,

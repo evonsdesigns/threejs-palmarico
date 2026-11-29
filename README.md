@@ -128,6 +128,10 @@ the Inquisition strengthens religious and weakens intellectual beliefs; Prohibit
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
 
+**History charts.** The View panel's History chart shows the last five years of
+population, happiness, treasury, monthly net income, production, tourists, education
+or election support, one at a time. Hover for any month's value; a table lists them all.
+
 **Map overlays.** The View panel's Map overlay buttons colour the whole island from red
 (poor) through yellow to green (good) for crime, pollution, beauty, liberty, police
 coverage, soil for the farm crop selected in the build menu, or ore. They update as you
@@ -361,7 +365,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 20 without replaying historical
+save/load. Version-1/2 saves migrate to version 21 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

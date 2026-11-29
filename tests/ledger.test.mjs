@@ -77,3 +77,20 @@ test("history keeps twelve months and survives saving", () => {
   assert.deepEqual(loaded.getSnapshot().ledger, state.ledger);
   assert.ok(buildings.length > 0);
 });
+
+test("island history records one row per month for the charts and survives saving", async () => {
+  const { islandHistoryMonths, recordIslandMonth } = await import("../src/logic/history.ts");
+  const game = island();
+  for (let month = 0; month < 3; month++) game.advanceMonth();
+  const state = game.getSnapshot();
+  assert.equal(state.islandHistory.length, 3);
+  const last = state.islandHistory.at(-1);
+  assert.equal(last.treasury, Math.round(state.money));
+  assert.equal(last.net, Math.round(state.ledgerHistory.at(-1).closing - state.ledgerHistory.at(-1).opening));
+  assert.equal(last.population, state.population);
+  let capped = state.islandHistory;
+  for (let month = 0; month < islandHistoryMonths + 5; month++) capped = recordIslandMonth(capped, { ...last, month: last.month + month + 1 });
+  assert.equal(capped.length, islandHistoryMonths, "five years are kept");
+  const save = game.createSave();
+  assert.deepEqual(parseGameSave(structuredClone(save)).state.islandHistory, save.state.islandHistory);
+});

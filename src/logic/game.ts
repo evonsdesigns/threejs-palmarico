@@ -11,7 +11,7 @@ import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
-import { recordPolicy, recordPoliticalMonth, type PolicyEntry, type PoliticalMonth } from "./history";
+import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
 import type { OverlayId } from "./overlays";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
@@ -468,6 +468,8 @@ export interface GameSnapshot {
   unrest: Unrest;
   /** Monthly support and faction respect (24 months), every election held, and recent policy decisions. */
   politicalHistory: PoliticalMonth[];
+  /** Monthly island statistics for history charts (60 months). */
+  islandHistory: IslandMonth[];
   electionHistory: ElectionResult[];
   policyLog: PolicyEntry[];
   /** Faction standings from island policy alone, before blending in members' own views. */
@@ -877,7 +879,7 @@ export class GameState {
     constructionMode: "instant", constructionSites: [], lifeMode: "adults", housingMode: "capacity", lastRent: 0,
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
-    immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [],
+    immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1098,6 +1100,13 @@ export class GameState {
     this.state = {
       ...this.state,
       politicalHistory: recordPoliticalMonth(this.state.politicalHistory, this.state.ledger.month, electionSupport(this.state), this.state.factions),
+      islandHistory: recordIslandMonth(this.state.islandHistory, {
+        month: this.state.ledger.month, population: this.state.population, approval: this.state.approval, treasury: Math.round(this.state.money),
+        net: Math.round(closed.closing - closed.opening), harvested: Math.round(this.state.goodsFlow.harvested * 10) / 10,
+        tourists: personalTourism(this.state) ? this.state.visitors.length : this.state.tourists,
+        educated: Math.round((this.state.educated.highSchool + this.state.educated.college) / Math.max(1, this.state.population) * 100),
+        support: electionSupport(this.state),
+      }),
       ledger: { month: currentMonthIndex(this.state), opening: this.state.money, entries: {} },
       ledgerHistory: [...this.state.ledgerHistory, closed].slice(-ledgerHistoryMonths),
     };
