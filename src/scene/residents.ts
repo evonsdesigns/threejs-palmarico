@@ -53,6 +53,8 @@ export class Residents {
   private lastWorkplaces: GameSnapshot["citizenWorkplaces"] | null = null;
   private lastSchools: GameSnapshot["citizenSchools"] | null = null;
   private lastWorkExperienceMode: GameSnapshot["workExperienceMode"] | null = null;
+  private lastConstructionSites: GameSnapshot["constructionSites"] | null = null;
+  private lastCrewKey = "";
   private readonly officers = new Map<number, { person: Resident; retry: number }>();
   private inspectedCitizen: number | null = null;
   private readonly tagGeometry = new THREE.OctahedronGeometry(0.23);
@@ -125,7 +127,8 @@ export class Residents {
         citizenId: person.model.userData.citizenId, x: person.model.position.x, z: person.model.position.z,
         step: person.step, wait: Math.max(0, person.wait), stride: person.stride, speed: person.speed,
         insideId: idAt(person.inside), insideRole: person.insideRole, serviceId: idAt(person.plan.service),
-        visit: person.visit ? person.visit.type === "school"
+        // An outdoor site shift is interrupted by saving; only indoor visits carry over.
+        visit: person.visit && person.inside !== null ? person.visit.type === "school"
           ? { buildingId: state.placed[person.visit.buildingIndex].id, course: schoolCourse(state.placed[person.visit.buildingIndex].type)! }
           : person.visit.type === "work" ? { buildingId: state.placed[person.visit.buildingIndex].id, profession: state.placed[person.visit.buildingIndex].type }
           : { buildingId: state.placed[person.visit.buildingIndex].id, need: person.visit.need } : null,
@@ -213,7 +216,8 @@ export class Residents {
     if (this.lastPlaced === state.placed && this.lastPopulation === state.population
       && this.lastCitizenIds === state.citizenIds && this.lastPrisoners === state.prisoners && this.lastEdicts === state.activeEdicts && this.lastOrders === state.citizenOrders
       && this.lastWorkplaces === state.citizenWorkplaces && this.lastSchools === state.citizenSchools
-      && this.lastWorkExperienceMode === state.workExperienceMode) return;
+      && this.lastWorkExperienceMode === state.workExperienceMode
+      && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)) return;
     const changedBuildings = this.lastPlaced !== state.placed;
     if (changedBuildings) {
       if (this.lastPlaced) {
@@ -262,6 +266,8 @@ export class Residents {
     this.lastWorkplaces = state.citizenWorkplaces;
     this.lastSchools = state.citizenSchools;
     this.lastWorkExperienceMode = state.workExperienceMode;
+    this.lastConstructionSites = state.constructionSites;
+    this.lastCrewKey = this.crewKey(state);
     for (const [id, officer] of this.officers) {
       if (!state.citizenOrders.some((order) => order.id === id)) {
         this.scene.remove(officer.person.model);
@@ -293,7 +299,8 @@ export class Residents {
       person.model.userData.citizenId = citizenId;
       const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
       const routeChanged = changedBuildings || person.detained !== Boolean(prisoner)
-        || person.plan.home !== plan.home || person.plan.work !== plan.work || person.plan.school !== plan.school;
+        || person.plan.home !== plan.home || person.plan.work !== plan.work || person.plan.school !== plan.school
+        || (person.plan.site ?? null) !== (plan.site ?? null);
       if (state.employmentMode === "individual" && person.insideRole === "staff" && person.inside !== plan.work) { person.wait = 0; person.visit = null; }
       if (person.insideRole === "student" && person.inside !== plan.school) { person.wait = 0; person.visit = null; }
       person.detained = Boolean(prisoner);
@@ -334,6 +341,11 @@ export class Residents {
       this.indexPerson(person);
     });
     this.syncSelection();
+  }
+
+  /** Crew membership only changes with queue order, not with each progress update. */
+  private crewKey(state: GameSnapshot) {
+    return state.constructionSites.map((site) => `${site.buildingId}${site.priority ? "!" : ""}`).join(",");
   }
 
   positionOf(citizenId: number): THREE.Vector3 | null {
@@ -421,7 +433,8 @@ export class Residents {
         person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, person.unreachable);
       }
       const { service } = person.plan;
-      const route = [home, school ?? work ?? home, home, service ?? home];
+      const site = person.plan.site ?? null;
+      const route = [home, school ?? site ?? work ?? home, home, service ?? home];
       if (person.path === null) {
         const buildingIndex = route[person.step];
         const roaming = (person.step === 1 && work === null && school === null) || (person.step === 3 && service === null);
@@ -552,9 +565,16 @@ export class Residents {
             const serviceVisit = person.step === 3 && !roaming;
             const schoolVisit = person.step === 1 && school !== null;
             const workVisit = person.step === 1 && school === null && work !== null;
+            const siteShift = workVisit && site !== null && arrivedAt === site;
             person.step = (person.step + 1) % route.length;
             person.avoiding = false;
-            if (!canEnter) {
+            if (siteShift) {
+              // Laborers work outdoors on the site; a completed dwell counts as a shift for their office.
+              person.wait = 5 + this.random() * 4;
+              if (workAttendanceBlock(state, person.model.userData.citizenId, work) === null) {
+                person.visit = { type: "work", citizenId: person.model.userData.citizenId, buildingIndex: work };
+              }
+            } else if (!canEnter) {
               person.wait = 0.6 + this.random() * 1.4;
             } else {
               person.inside = arrivedAt;

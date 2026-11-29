@@ -34,7 +34,7 @@ export function reconcileSchools(state: GameSnapshot): Record<number, number | n
       const workplace = state.citizenWorkplaces[id];
       if (workplace !== null) employees.set(workplace, (employees.get(workplace) ?? 0) + 1);
     }
-    const prospects = state.placed.filter((site) => !state.modifiers.closedBuildingTypes.includes(site.type)
+    const prospects = state.placed.filter((site) => !site.underConstruction && !state.modifiers.closedBuildingTypes.includes(site.type)
       && buildingEffects[site.type].education
       && (employees.get(site.id) ?? 0) + state.recruitmentOrders.filter((order) => order.buildingId === site.id).length
         < (site.workerLimit ?? buildings.find((definition) => definition.id === site.type)!.jobs));

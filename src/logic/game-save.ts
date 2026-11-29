@@ -8,6 +8,7 @@ import { buildingEffects } from "./building-effects";
 import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
+import { constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
 export type SavedGameState = Pick<GameSnapshot,
@@ -15,7 +16,8 @@ export type SavedGameState = Pick<GameSnapshot,
   "citizenIds" | "citizenProfiles" | "citizenNeeds" | "citizenServiceUsage" | "touristGuests" | "educated" | "superpowers" |
   "employmentMode" | "workExperienceMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" |
   "rebels" | "rngSeed" | "nextElectionAt" | "election" | "lastElectionResult" | "electionRefusals" |
-  "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders"
+  "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
+  "constructionMode" | "constructionSites"
 >;
 
 export interface GameSave {
@@ -65,6 +67,7 @@ export function parseGameSave(value: unknown): GameSave {
     immigrationOption: optional(enumValue(immigrationOptions)),
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),
+    underConstruction: optional(trueValue),
   });
   const score = numberValue(0, 100);
   const needs = objectValue({
@@ -123,6 +126,12 @@ export function parseGameSave(value: unknown): GameSave {
         source: count, destination: nullable(count), cost: numberValue(0), skim: numberValue(0),
         status: enumValue(Object.keys(citizenOrderStatusLabels) as (keyof typeof citizenOrderStatusLabels)[]),
       })),
+      constructionMode: enumValue(constructionModes),
+      constructionSites: arrayValue(objectValue({
+        buildingId: idValue, cost: numberValue(0, Number.MAX_SAFE_INTEGER, true),
+        clearing: numberValue(0, 1e9), preparation: numberValue(0, 1e9), structure: numberValue(1, 1e9),
+        progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex,
+      }), 10000),
     }),
     elapsed: numberValue(0, 5), warnedRelations: booleanValue, nextCitizenId: idValue,
     nextTouristId: idValue, nextCitizenOrderId: idValue, nextBuildingId: idValue, baseModifiers: modifiersParser(buildingType),
@@ -186,12 +195,26 @@ export function parseGameSave(value: unknown): GameSave {
       || (building.z - GRID_TILE_SIZE / 2) % GRID_TILE_SIZE !== 0)) invalidSave("game.state.placed", "road tiles must be centered on the grid");
     if (building.workerLimit !== undefined && building.workerLimit > buildings.find((definition) => definition.id === building.type)!.jobs) invalidSave("game.state.placed", "vacancy limit exceeds job capacity");
   }
+  uniqueIds(state.constructionSites.map((site) => site.buildingId), "game.state.constructionSites");
+  if (state.constructionMode === "instant" && state.constructionSites.length) invalidSave("game.state.constructionSites", "instant construction cannot have pending sites");
+  const sites = new Map(state.constructionSites.map((site) => [site.buildingId, site]));
+  for (const building of state.placed) {
+    if (Boolean(building.underConstruction) !== sites.has(building.id)) invalidSave("game.state.constructionSites", "construction sites and unfinished buildings disagree");
+    if (building.underConstruction && instantConstruction(building.type)) invalidSave("game.state.constructionSites", "this building type is never a construction site");
+  }
+  for (const site of state.constructionSites) {
+    if (!workplaces.has(site.buildingId) || site.progress >= constructionTotal(site) || site.placedAt > currentMonth) invalidSave("game.state.constructionSites", "invalid construction site or progress");
+  }
+  const unfinished = (index: number) => Boolean(buildingAt(index).underConstruction);
+  if (state.prisoners.some((entry) => unfinished(entry.buildingIndex))
+    || state.citizenOrders.some((order) => unfinished(order.source) || (order.destination !== null && unfinished(order.destination)))
+    || state.recruitmentOrders.some((order) => workplaces.get(order.buildingId)?.underConstruction)) invalidSave("game.state.constructionSites", "an unfinished building cannot hold prisoners or orders");
   const employees = new Map<number, number>();
   for (const id of state.citizenIds) {
     const workplace = state.citizenWorkplaces[id];
     if (workplace === null) continue;
     const building = workplaces.get(workplace);
-    if (state.employmentMode !== "individual" || !building || state.prisoners.some((prisoner) => prisoner.citizenId === id)
+    if (state.employmentMode !== "individual" || !building || building.underConstruction || state.prisoners.some((prisoner) => prisoner.citizenId === id)
       || !qualifiedForBuilding(state.citizenProfiles[id], building)
       || state.employmentDismissals.some((entry) => entry.citizenId === id && entry.buildingId === workplace)
       || save.baseModifiers.closedBuildingTypes.includes(building.type)
@@ -270,4 +293,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "employmentMode", "workExperienceMode", "citizenWorkplaces", "educationProgress", "employmentDismissals", "recruitmentOrders", "overseasHires", "schoolingMode", "citizenSchools",
   "rebels", "rngSeed", "nextElectionAt", "election", "lastElectionResult", "electionRefusals",
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
+  "constructionMode", "constructionSites",
 ];

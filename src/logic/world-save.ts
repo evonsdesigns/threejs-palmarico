@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 7;
+  version: 8;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -71,6 +71,16 @@ export function parseWorldSave(value: unknown): WorldSave {
     if (Array.isArray(residents.people)) residents.people.forEach((value) => {
       const person = recordValue(value, "save.residents.people");
       if (person.visit && recordValue(person.visit, "save.residents.people.visit").profession !== undefined) invalidSave("save.residents.people", "pending work shifts are not part of this legacy format");
+    });
+  }
+  const legacyConstruction = [1, 2, 3, 4, 5, 6, 7].some((version) => source.version === version);
+  if (legacyConstruction) {
+    const state = recordValue(recordValue(source.game, "save.game").state, "save.game.state");
+    for (const key of ["constructionMode", "constructionSites"]) {
+      if (state[key] !== undefined) invalidSave(`save.game.state.${key}`, "construction sites are not part of this legacy format");
+    }
+    if (Array.isArray(state.placed)) state.placed.forEach((item, index) => {
+      if (recordValue(item, `save.game.state.placed[${index}]`).underConstruction !== undefined) invalidSave(`save.game.state.placed[${index}].underConstruction`, "construction sites are not part of this legacy format");
     });
   }
   const legacySchooling = [1, 2, 3, 4, 5].some((version) => source.version === version);
@@ -159,6 +169,13 @@ export function parseWorldSave(value: unknown): WorldSave {
     const state = recordValue(game.state, "save.game.state");
     value = { ...migrated, version: 7, game: { ...game, state: { ...state, workExperienceMode: "assigned" } } };
   }
+  if (legacyConstruction) {
+    // Existing islands keep instant placement until the player converts them in the game menu.
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 8, game: { ...game, state: { ...state, constructionMode: "instant", constructionSites: [] } } };
+  }
   const coordinate = numberValue(-100000, 100000);
   const profession = enumValue(buildings.map((building) => building.id));
   const nonnegative = numberValue(0);
@@ -166,7 +183,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([7] as const), savedAt: stringValue,
+    version: enumValue([8] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
@@ -241,6 +258,7 @@ export function parseWorldSave(value: unknown): WorldSave {
       } else if (person.insideRole !== "guest" || !citizenServiceNeeds(building).includes(person.visit.need)) invalidSave("save.residents", "invalid pending service reward");
     }
     const indoor = person.insideId === null ? undefined : buildingIds.get(person.insideId);
+    if (indoor?.underConstruction) invalidSave("save.residents", "unfinished buildings cannot be entered");
     if (indoor?.type === "road" || (person.serviceId !== null && buildingIds.get(person.serviceId)?.type === "road")) invalidSave("save.residents", "roads are outdoor travel surfaces, not indoor destinations");
     if (person.insideRole === "student" && (!indoor || !schoolCourse(indoor.type))) invalidSave("save.residents", "student is inside a non-school building");
     if (person.path?.some((tile) => !onIsland((tile.x + 0.5) * 2, (tile.z + 0.5) * 2))) invalidSave("save.residents", "route leaves the island");

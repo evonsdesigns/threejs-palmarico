@@ -1,0 +1,185 @@
+import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
+import { rotatedTiles } from "./grid";
+
+/**
+ * Construction sites and laborer crews.
+ *
+ * All point values and rates here are Palmarico estimates. The strategy guide only says
+ * that buildings list "construction points", that experienced builders work several
+ * times faster than novices and that leveling ground runs at the same rate for everyone.
+ */
+export interface ConstructionSite {
+  buildingId: number;
+  /** Treasury price actually paid, used for cancellation refunds. */
+  cost: number;
+  /** Points needed to fell trees standing on the footprint. */
+  clearing: number;
+  /** Points needed to level the pad. */
+  preparation: number;
+  /** Points needed for the structure itself. */
+  structure: number;
+  /** Completed points across all phases. */
+  progress: number;
+  priority: boolean;
+  placedAt: number;
+}
+
+export type ConstructionPhase = "clearing" | "preparing" | "building";
+export const constructionPhaseLabels: Record<ConstructionPhase, string> = {
+  clearing: "Clearing trees", preparing: "Preparing ground", building: "Building",
+};
+export const constructionModes = ["instant", "sites"] as const;
+export type ConstructionMode = typeof constructionModes[number];
+
+/** Laborers allowed on one site; more offices let several sites rise at once. */
+export const constructionCrewLimit = 8;
+/** Construction points one novice laborer completes per month. */
+export const laborerPointsPerMonth = 40;
+/** Laborer-equivalents the palace staff provide when no construction office is working. */
+export const palaceCrewLaborers = 2;
+export const treeClearingPoints = 40;
+export const preparationPointsPerTile = 15;
+
+/** Buildings that are placed directly rather than raised by construction crews. */
+export function instantConstruction(type: BuildingType): boolean {
+  return type === "road" || type === "shack" || type === "palace" || !!buildings.find((item) => item.id === type)!.landmark;
+}
+
+export function isBuilt(building: Pick<PlacedBuilding, "underConstruction">): boolean {
+  return !building.underConstruction;
+}
+
+export function constructionPoints(type: BuildingType, rotation: PlacedBuilding["rotation"] = 0, trees = 0) {
+  const definition = buildings.find((item) => item.id === type)!;
+  const [sizeX, sizeZ] = rotatedTiles(definition.tiles, rotation ?? 0);
+  const tiles = sizeX * sizeZ;
+  return {
+    clearing: Math.max(0, Math.floor(trees)) * treeClearingPoints,
+    preparation: tiles * preparationPointsPerTile,
+    structure: Math.round(150 + tiles * 25 + Math.sqrt(definition.cost) * 12),
+  };
+}
+
+export function constructionTotal(site: Pick<ConstructionSite, "clearing" | "preparation" | "structure">): number {
+  return site.clearing + site.preparation + site.structure;
+}
+
+export function constructionFraction(site: ConstructionSite): number {
+  const total = constructionTotal(site);
+  return total <= 0 ? 1 : Math.max(0, Math.min(1, site.progress / total));
+}
+
+/** Fraction of the structure phase itself, used for the rising model. */
+export function structureFraction(site: ConstructionSite): number {
+  return site.structure <= 0 ? 1 : Math.max(0, Math.min(1, (site.progress - site.clearing - site.preparation) / site.structure));
+}
+
+export function constructionPhase(site: ConstructionSite): ConstructionPhase {
+  if (site.progress < site.clearing) return "clearing";
+  if (site.progress < site.clearing + site.preparation) return "preparing";
+  return "building";
+}
+
+/** Unspent share of the price; work already done is not recovered (estimate). */
+export function constructionRefund(site: ConstructionSite): number {
+  return Math.floor(site.cost * (1 - constructionFraction(site)));
+}
+
+/** Priority sites first, then placement order. */
+export function constructionQueue(sites: readonly ConstructionSite[]): ConstructionSite[] {
+  return sites.map((site, order) => ({ site, order }))
+    .sort((a, b) => Number(b.site.priority) - Number(a.site.priority) || a.order - b.order)
+    .map((entry) => entry.site);
+}
+
+export interface ConstructionCrews {
+  /** Laborers (or laborer-equivalents) working on each site, by building ID. */
+  laborers: Map<number, number>;
+  /** Construction points each site completes per month while building. */
+  rates: Map<number, number>;
+  /** Base points per month for clearing and grading, which skill does not speed up. */
+  baseRates: Map<number, number>;
+  /** Individual laborers dispatched to a site: citizen ID to building ID. */
+  assignments: Map<number, number>;
+  /** Site the palace crew is working on, if no office crew is available. */
+  palaceCrewSite: number | null;
+}
+
+type CrewState = Pick<GameSnapshot, "placed" | "constructionSites" | "employmentMode" | "citizenIds"
+  | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners">;
+
+/** Estimated building-phase speed from the office's retained laborer experience (max 2.5x). */
+export function laborerSkillMultiplier(skill: number): number {
+  return 1 + Math.max(0, skill) / 10;
+}
+
+export function constructionCrews(state: CrewState): ConstructionCrews {
+  const crews: ConstructionCrews = {
+    laborers: new Map(), rates: new Map(), baseRates: new Map(), assignments: new Map(), palaceCrewSite: null,
+  };
+  const queue = constructionQueue(state.constructionSites);
+  if (!queue.length) return crews;
+  const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
+    && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);
+  const workforce: { citizenId: number | null; multiplier: number }[] = [];
+  if (state.employmentMode === "individual") {
+    const officeIndices = new Map(offices.map((index) => [state.placed[index].id, index]));
+    const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
+    for (const id of [...state.citizenIds].sort((a, b) => a - b)) {
+      const office = officeIndices.get(state.citizenWorkplaces[id] ?? -1);
+      if (office === undefined || detained.has(id)) continue;
+      workforce.push({ citizenId: id, multiplier: laborerSkillMultiplier(state.buildingSkill[office] ?? 0) });
+    }
+  } else {
+    for (const index of offices) {
+      const count = Math.round(state.buildingOperation[index] * constructionCrewLimit);
+      for (let i = 0; i < count; i++) workforce.push({ citizenId: null, multiplier: 1 });
+    }
+  }
+  if (!workforce.length) {
+    if (!state.placed.some((building) => building.type === "palace")) return crews;
+    const site = queue[0];
+    crews.palaceCrewSite = site.buildingId;
+    crews.laborers.set(site.buildingId, palaceCrewLaborers);
+    crews.rates.set(site.buildingId, palaceCrewLaborers * laborerPointsPerMonth);
+    crews.baseRates.set(site.buildingId, palaceCrewLaborers * laborerPointsPerMonth);
+    return crews;
+  }
+  let next = 0;
+  for (const site of queue) {
+    let count = 0;
+    while (count < constructionCrewLimit && next < workforce.length) {
+      const laborer = workforce[next++];
+      count++;
+      crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * laborerPointsPerMonth);
+      crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + laborerPointsPerMonth);
+      if (laborer.citizenId !== null) crews.assignments.set(laborer.citizenId, site.buildingId);
+    }
+    if (count) crews.laborers.set(site.buildingId, count);
+    if (next >= workforce.length) break;
+  }
+  return crews;
+}
+
+/** Advances one site by `months` of crew time, applying base speed before the structure phase. */
+export function advanceSite(site: ConstructionSite, rate: number, baseRate: number, months: number): ConstructionSite {
+  let remaining = months;
+  let progress = site.progress;
+  const groundwork = site.clearing + site.preparation;
+  if (progress < groundwork && baseRate > 0) {
+    const needed = (groundwork - progress) / baseRate;
+    const used = Math.min(remaining, needed);
+    progress += used * baseRate;
+    remaining -= used;
+  }
+  if (remaining > 0 && progress >= groundwork && rate > 0) progress += remaining * rate;
+  return { ...site, progress: Math.min(constructionTotal(site), progress) };
+}
+
+/** Estimated months until completion at the current crew rate, or null if nobody is working. */
+export function constructionEta(site: ConstructionSite, rate: number, baseRate: number): number | null {
+  if (rate <= 0 || baseRate <= 0) return null;
+  const groundwork = Math.max(0, site.clearing + site.preparation - site.progress);
+  const structure = Math.max(0, constructionTotal(site) - Math.max(site.progress, site.clearing + site.preparation));
+  return groundwork / baseRate + structure / rate;
+}

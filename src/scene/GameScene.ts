@@ -20,6 +20,8 @@ import { BuildingLights } from "./building-lights";
 import { buildingOccupants } from "../logic/building-occupants";
 import type { WorldBuilding } from "../logic/game";
 import { parseWorldSave, type WorldSave } from "../logic/world-save";
+import { constructionPhase, structureFraction } from "../logic/construction";
+import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 
 const FARM_FIELD_REACH = 2;
 const FARM_FIELD_TILES = 24;
@@ -78,13 +80,15 @@ class GameScene {
   private dayElapsed = 0;
   private shadowElapsed = 0;
   private restoring = false;
+  /** Sites whose trees the crew has already felled. */
+  private readonly clearedSites = new Set<number>();
 
   public createSave(): WorldSave {
     if (!this.ready) throw new Error("Wait until the island has finished loading before saving.");
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 7, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 8, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -151,9 +155,10 @@ class GameScene {
       models.forEach((model, index) => {
         this.scene.add(model);
         const building = save.game.state.placed[index];
-        this.buildingLights.add(model, buildings.find((item) => item.id === building.type)!.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
+        if (!building.underConstruction) this.buildingLights.add(model, buildings.find((item) => item.id === building.type)!.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
       });
       game.restoreSave(save.game);
+      this.clearedSites.clear();
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
       this.lastFieldPlaced = null;
@@ -171,6 +176,7 @@ class GameScene {
     }
     this.syncGhost();
     this.syncCropFields();
+    this.syncConstruction(true);
     this.updateDaylight(0);
     this.renderer.shadowMap.needsUpdate = true;
     buildingOccupants.update(null, []);
@@ -207,6 +213,7 @@ class GameScene {
     game.subscribe(this.syncCropFields);
     game.subscribe(this.syncShacks);
     game.subscribe(this.syncRotation);
+    game.subscribe(this.syncConstruction);
   }
 
   public load = async () => {
@@ -241,6 +248,7 @@ class GameScene {
         if (error) game.notify(error);
       }
     }
+    for (const model of this.placedModels) animateConstruction(model, delta);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.controls.update();
@@ -410,7 +418,9 @@ class GameScene {
   }
 
   private makePlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
-    const model = createBuilding(building.type, false, building.crop);
+    const definition = buildings.find((item) => item.id === building.type)!;
+    const finished = createBuilding(building.type, false, building.crop);
+    const model = building.underConstruction ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true;
@@ -432,7 +442,8 @@ class GameScene {
     this.placedModels[index] = model;
     this.scene.add(model);
     const definition = buildings.find((item) => item.id === building.type)!;
-    this.buildingLights.add(model, definition.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
+    // Unfinished sites have no lit windows; lights are added when the finished model replaces them.
+    if (!building.underConstruction) this.buildingLights.add(model, definition.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
   }
 
   private syncPlacedModels = () => {
@@ -467,7 +478,8 @@ class GameScene {
     this.placedModels.length = 0;
     placed.forEach((building, index) => {
       const model = models.get(building.id);
-      if (model && (building.type !== "farm" || model.userData.crop === building.crop)) {
+      if (model && (building.type !== "farm" || model.userData.crop === building.crop)
+        && Boolean(model.userData.underConstruction) === Boolean(building.underConstruction)) {
         this.placedModels[index] = model;
       } else {
         const definition = buildings.find((item) => item.id === building.type)!;
@@ -486,6 +498,32 @@ class GameScene {
     });
     this.lastModelPlaced = placed;
     this.syncRoadSurface();
+    this.syncConstruction(true);
+  };
+
+  /** Fells trees once a site's clearing phase ends and raises each structure with its progress. */
+  private syncConstruction = (immediate: boolean | unknown = false) => {
+    if (this.restoring || !this.ready) return;
+    const { placed, constructionSites } = game.getSnapshot();
+    if (!constructionSites.length) {
+      this.clearedSites.clear();
+      return;
+    }
+    const indices = new Map(placed.map((building, index) => [building.id, index]));
+    const active = new Set<number>();
+    for (const site of constructionSites) {
+      const index = indices.get(site.buildingId);
+      const model = index === undefined ? undefined : this.placedModels[index];
+      if (index === undefined || !model) continue;
+      active.add(site.buildingId);
+      const phase = constructionPhase(site);
+      if (phase !== "clearing" && !this.clearedSites.has(site.buildingId)) {
+        this.clearTrees(buildingFootprint(placed[index]));
+        this.clearedSites.add(site.buildingId);
+      }
+      setConstructionProgress(model, phase, structureFraction(site), immediate === true);
+    }
+    for (const id of this.clearedSites) if (!active.has(id)) this.clearedSites.delete(id);
   };
 
   private syncRoadSurface() {
@@ -896,8 +934,12 @@ class GameScene {
       game.notify(invalid);
       return;
     }
-    if (game.place(type, this.placement.x, this.placement.z)) {
-      this.clearTrees(footprintAt(this.placement.x, this.placement.z, ...rotatedTiles(definition.tiles, game.getSnapshot().placementRotation)));
+    const footprint = footprintAt(this.placement.x, this.placement.z, ...rotatedTiles(definition.tiles, game.getSnapshot().placementRotation));
+    const trees = this.trees.filter((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2)).length;
+    if (game.place(type, this.placement.x, this.placement.z, trees)) {
+      // Construction crews fell trees during the clearing phase; instant placement clears them now.
+      const placed = game.getSnapshot().placed;
+      if (!placed[placed.length - 1]?.underConstruction) this.clearTrees(footprint);
       this.onPointerMove(event);
     }
   };

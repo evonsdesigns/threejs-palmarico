@@ -37,7 +37,7 @@ function world(game, residents) {
   terrain.types.fill(2);
   for (const building of game.getSnapshot().placed) terrain.grade(buildingFootprint(building), 3);
   return parseWorldSave({
-    version: 7, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
+    version: 8, savedAt: "2026-11-27T20:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
     trees: [], residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 70, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 1 },
   });
@@ -57,7 +57,14 @@ function removeSchooling(save) {
   for (const profile of Object.values(save.game.state.citizenProfiles)) delete profile.learning;
 }
 
+function removeConstruction(save) {
+  delete save.game.state.constructionMode;
+  delete save.game.state.constructionSites;
+  for (const building of save.game.state.placed) delete building.underConstruction;
+}
+
 function removeWorkAttendance(save) {
+  removeConstruction(save);
   delete save.game.state.workExperienceMode;
   for (const profile of Object.values(save.game.state.citizenProfiles)) delete profile.lastWorkedAt;
 }
@@ -135,7 +142,7 @@ test("world files preserve terrain locks and routes and reject broken dimensions
   assert.equal(redraws, 1);
   assert.deepEqual(restoredTerrain.createSave(), save.terrain);
   for (const corrupt of [
-    (save) => { save.version = 8; },
+    (save) => { save.version = 9; },
     (save) => { save.terrain.heights.pop(); },
     (save) => { save.residents.people[0].insideId = 999999; save.residents.people[0].insideRole = "guest"; },
     (save) => { save.residents.people[0].x = 99999; },
@@ -213,7 +220,7 @@ test("version-1 islands migrate profiles once without replaying historical bribe
   delete legacy.game.state.educationProgress;
   delete legacy.game.state.employmentDismissals;
   const migrated = decodeWorldSave(JSON.stringify(legacy));
-  assert.equal(migrated.version, 7);
+  assert.equal(migrated.version, 8);
   assert.equal(migrated.game.state.citizenProfiles[1].wealth, 0);
   assert.equal(legacy.version, 1);
   assert.equal(legacy.game.state.citizenProfiles, undefined);
@@ -238,7 +245,7 @@ test("version-2 profile saves retain names, ages and cash while preserving the o
     delete profile.experience;
   }
   const migrated = parseWorldSave(legacy);
-  assert.equal(migrated.version, 7);
+  assert.equal(migrated.version, 8);
   assert.equal(migrated.game.state.employmentMode, "pooled");
   const loaded = new GameState();
   loaded.restoreSave(migrated.game);
@@ -290,7 +297,7 @@ test("version-4 dismissal saves migrate with their restrictions intact and no in
 
 test("whole-island files retain a paid recruit in transit and preserve routines without charging or arriving on load", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }]);
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("church", 100, 0), true);
@@ -345,7 +352,7 @@ test("version-5 recruitment saves retain legacy education until explicit attenda
 
 test("version-6 schooling saves preserve enrollment and learning while retaining assigned-month experience until conversion", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }]);
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant" });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("high-school", 60, 0), true);
