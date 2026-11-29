@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
-import { fishingQuality, mineralDeposit, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
@@ -64,6 +64,18 @@ class GameScene {
   private ghostRotation: Rotation = 0;
   private lastPointer: { clientX: number; clientY: number } | null = null;
   private lastSurveyKey = "";
+  /** Red/yellow/green squares showing land quality around a farm or mine being placed. */
+  private readonly qualityTiles = (() => {
+    const geometry = new THREE.PlaneGeometry(GRID_TILE_SIZE * 0.9, GRID_TILE_SIZE * 0.9);
+    geometry.rotateX(-Math.PI / 2);
+    const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false });
+    const mesh = new THREE.InstancedMesh(geometry, material, 256);
+    mesh.count = 0;
+    mesh.visible = false;
+    mesh.renderOrder = 1;
+    mesh.frustumCulled = false;
+    return mesh;
+  })();
   private readonly cropFields: THREE.Group[] = [];
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
@@ -212,6 +224,7 @@ class GameScene {
     this.footprintOutline.visible = false;
     this.footprintOutline.renderOrder = 1;
     this.scene.add(this.footprintOutline);
+    this.scene.add(this.qualityTiles);
 
     window.addEventListener("resize", this.resize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -379,10 +392,13 @@ class GameScene {
     this.ghostCrop = crop;
     this.placement = null;
     this.footprintOutline.visible = false;
+    this.hideQualityTiles();
     if (selected) {
       this.ghost = createBuilding(selected, true, farmCrop);
       this.ghost.visible = false;
       this.scene.add(this.ghost);
+      // Redraw the preview (and its land-quality tiles) at once, e.g. after switching crops.
+      if (this.lastPointer) this.updatePlacement(this.lastPointer);
     }
   };
 
@@ -805,6 +821,43 @@ class GameScene {
     }
   }
 
+  /**
+   * Colors each surveyed tile around a farm (for the selected crop) or mine (for ore):
+   * green is good, yellow fair, red poor. Other buildings hide the overlay.
+   */
+  private showQualityTiles(definition: BuildingDefinition, footprint: GridFootprint) {
+    const reach = definition.id === "farm" ? FARM_FIELD_REACH : definition.id === "mine" ? 4 : -1;
+    if (reach < 0) {
+      this.hideQualityTiles();
+      return;
+    }
+    const crop = game.getSnapshot().farmCrop;
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    let count = 0;
+    for (let x = footprint.minX - reach; x < footprint.minX + footprint.sizeX + reach; x++) {
+      for (let z = footprint.minZ - reach; z < footprint.minZ + footprint.sizeZ + reach; z++) {
+        const sample = this.tileSamples(x, z, 1, 1)[0];
+        if (!sample || count >= this.qualityTiles.instanceMatrix.count) continue;
+        const score = definition.id === "farm" ? cropTileScore(sample, crop) : oreTileScore(sample);
+        color.set(score >= 0.7 ? 0x4fc35a : score >= 0.4 ? 0xe8c547 : 0xe0523f);
+        matrix.makeTranslation((x + 0.5) * GRID_TILE_SIZE, Math.max(0, sample.height) + 0.2, (z + 0.5) * GRID_TILE_SIZE);
+        this.qualityTiles.setMatrixAt(count, matrix);
+        this.qualityTiles.setColorAt(count, color);
+        count++;
+      }
+    }
+    this.qualityTiles.count = count;
+    this.qualityTiles.instanceMatrix.needsUpdate = true;
+    if (this.qualityTiles.instanceColor) this.qualityTiles.instanceColor.needsUpdate = true;
+    this.qualityTiles.visible = count > 0;
+  }
+
+  private hideQualityTiles() {
+    this.qualityTiles.visible = false;
+    this.lastSurveyKey = "";
+  }
+
   /** One-line summary of a survey for the status bar while placing. */
   private surveyText(survey: SiteSurvey): string | null {
     if (survey.soil) {
@@ -1022,6 +1075,7 @@ class GameScene {
       this.ghost.visible = false;
       this.placement = null;
       this.footprintOutline.visible = false;
+      this.hideQualityTiles();
       return;
     }
     const definition = buildings.find((item) => item.id === this.ghostType)!;
@@ -1034,6 +1088,7 @@ class GameScene {
       this.ghost.visible = false;
       this.placement = null;
       this.footprintOutline.visible = false;
+      this.hideQualityTiles();
       return;
     }
     this.placement = new THREE.Vector3(center.x, height, center.z);
@@ -1043,10 +1098,11 @@ class GameScene {
     const invalid = this.ghostType === "road" && this.roadStroke && this.removingRoads
       ? null : this.validate(this.placement, definition, rotation);
     this.showFootprint(footprint, invalid !== null);
-    const surveyKey = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}`;
+    const surveyKey = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}:${game.getSnapshot().farmCrop}`;
     if (surveyKey !== this.lastSurveyKey) {
       this.lastSurveyKey = surveyKey;
       game.setPlacementSurvey(this.surveyText(this.surveySite(definition, footprint, rotation)));
+      this.showQualityTiles(definition, footprint);
     }
     this.ghost.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
@@ -1163,6 +1219,7 @@ class GameScene {
     this.placement = null;
     if (this.ghost) this.ghost.visible = false;
     this.footprintOutline.visible = false;
+    this.hideQualityTiles();
   };
 }
 

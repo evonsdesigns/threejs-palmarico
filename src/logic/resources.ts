@@ -42,18 +42,24 @@ const cropTerrain: Record<FarmCrop, Partial<Record<TerrainType, number>>> = {
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-/** Suitability 0–1 of the surveyed land for each crop; coffee prefers hills, others lowland. */
+/** How well one tile suits a crop, 0–1: terrain preference, with coffee liking hills and others lowland. */
+export function cropTileScore(tile: TileSample, crop: FarmCrop): number {
+  if (tile.type === "water" || tile.type === "rock" || tile.height <= 0.6) return 0;
+  const base = cropTerrain[crop][tile.type] ?? 0;
+  const altitude = crop === "coffee" ? 0.3 * clamp01((tile.height - 4) / 8) : -0.2 * clamp01((tile.height - 6) / 8);
+  return clamp01(base + altitude);
+}
+
+/** How promising one tile is for mining, 0–1: rock and altitude. */
+export function oreTileScore(tile: TileSample): number {
+  if (tile.type === "water") return 0;
+  return clamp01((tile.type === "rock" ? 0.6 : 0.1) + clamp01(tile.height / 12) * 0.4);
+}
+
+/** Suitability 0–1 of the surveyed land for each crop: the average tile score, unusable tiles counting as zero. */
 export function soilSuitability(tiles: readonly TileSample[]): Record<FarmCrop, number> {
-  const usable = tiles.filter((tile) => tile.type !== "water" && tile.type !== "rock" && tile.height > 0.6);
-  return Object.fromEntries(farmCrops.map((crop) => {
-    if (!usable.length) return [crop, 0];
-    const score = usable.reduce((sum, tile) => {
-      const base = cropTerrain[crop][tile.type] ?? 0;
-      const altitude = crop === "coffee" ? 0.3 * clamp01((tile.height - 4) / 8) : -0.2 * clamp01((tile.height - 6) / 8);
-      return sum + clamp01(base + altitude);
-    }, 0) / tiles.length;
-    return [crop, round2(score)];
-  })) as Record<FarmCrop, number>;
+  return Object.fromEntries(farmCrops.map((crop) => [crop,
+    tiles.length ? round2(tiles.reduce((sum, tile) => sum + cropTileScore(tile, crop), 0) / tiles.length) : 0])) as Record<FarmCrop, number>;
 }
 
 /** Deterministic 0–1 noise for a position and salt. */

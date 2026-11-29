@@ -147,7 +147,9 @@ whose adults all have very low respect and who lack a job or a proper home may
 emigrate, up to two households a month. Weights and rates are Palmarico estimates.
 
 **Land and resources** matter. When you place a farm, mine, logging camp or wharf,
-the status bar shows a survey of the site. Farms record how well the land suits each
+the status bar shows a survey of the site, and for farms and mines coloured squares
+around the footprint show each tile's quality (green good, yellow fair, red poor) for
+the selected crop or for ore. Farms record how well the land suits each
 crop (bananas and sugar like jungle, corn and tobacco open grass, coffee hills) and
 yield from half to one and a half times the base harvest accordingly; changing crops
 means replanting, with no harvest for 3 months. Mines record finite reserves of gold

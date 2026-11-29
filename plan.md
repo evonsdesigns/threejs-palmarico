@@ -398,7 +398,8 @@ stock is conserved and revenue is credited exactly once.
 - [ ] Expand building inspection with wages, rents/fees, upgrades, inventories,
   transport/construction progress and a consistent explanation of inactive states.
 - [ ] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.
-  Placing a farm, mine, logging camp or wharf shows its site survey in the status bar.
+  Placing a farm, mine, logging camp or wharf shows its site survey in the status bar;
+  farms and mines also color each surrounding tile green, yellow or red by quality.
 
 ### 13. New-game setup, leader creation and scenarios
 
