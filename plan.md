@@ -224,15 +224,23 @@ actual attendance and operating output agree; education is not allocated twice.
 
 ### 5. Agriculture, resources and production
 
-- [ ] Add crop suitability, soil moisture/rainfall and location-dependent yields.
+- [x] Add crop suitability, soil moisture/rainfall and location-dependent yields.
   Make usable field area matter; current crop tiles are visual only.
-- [ ] Implement planting, growing and harvesting cycles, including meaningful
+  Farms survey terrain type and altitude over the footprint and field ring; yields run
+  0.5–1.5× by crop, and water or rock in the field area lowers suitability. Rainfall is
+  not modelled separately (jungle stands in for wet land).
+- [x] Implement planting, growing and harvesting cycles, including meaningful
   delays when changing crops.
-- [ ] Generate mineral deposits and connect ore selection, mining yield and
+  Replanting a surveyed farm stops its harvest for 3 months. Seasonal cycles are not modelled.
+- [x] Generate mineral deposits and connect ore selection, mining yield and
   depletion to the actual deposit under/near a mine.
-- [ ] Make logging consume nearby trees and support appropriate regrowth/replanting.
+  Mines record finite gold, iron and bauxite reserves surveyed from rock and altitude.
+- [x] Make logging consume nearby trees and support appropriate regrowth/replanting.
   Make fishing depend on suitable fishing grounds.
-- [ ] Add ranch livestock counts, breeding and production rather than flat output.
+  Logging camps fell visible trees (2 per load) that slowly regrow; wharves yield by
+  the water in front of them.
+- [x] Add ranch livestock counts, breeding and production rather than flat output.
+  Herds start at 6, grow 15% a month while staffed to 20, and scale ranch output.
 - [x] Track persistent raw/processed inventories, factory input requirements,
   throughput, storage limits and pauses when inputs or workers are unavailable.
   Inventory islands (version 10) stock harvests per building, process inputs one-for-one
@@ -371,6 +379,7 @@ stock is conserved and revenue is credited exactly once.
 - [ ] Expand building inspection with wages, rents/fees, upgrades, inventories,
   transport/construction progress and a consistent explanation of inactive states.
 - [ ] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.
+  Placing a farm, mine, logging camp or wharf shows its site survey in the status bar.
 
 ### 13. New-game setup, leader creation and scenarios
 

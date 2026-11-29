@@ -140,6 +140,28 @@ estimated visitor receipts (`serviceIncomeEstimate`) so the monthly balance drop
 Thoughts mention neighborhood crime, pollution, police presence or beauty, and services
 the citizen cannot afford. All values are Palmarico estimates.
 
+## Land and resources
+
+`resources.ts` turns a placement survey into stored site data. The scene samples tiles
+(type and average corner height) before grading and calls `place(…, trees, survey)`:
+farms get `soil` suitability per crop over the footprint and its field ring (terrain
+preference table, coffee rewarded for altitude, other crops penalized above ~6 units,
+water and rock unusable); mines get `deposit` reserves in loads from rock share and
+altitude with deterministic positional noise (gold squared, so rarer); logging camps get
+`timber` (trees within 40 units, excluding the footprint); wharves get `fishing` 0.5–1.5
+from water share and depth in front; ranches start with 6 `livestock`.
+
+`siteYield` multiplies production in `calculate()`: farms `0.5 + soil[crop]` (zero before
+`cropReadyAt`), mines 1 while the chosen ore remains, logging `min(1, timber / 2)`, wharves
+their fishing quality, ranches `min(1.5, livestock / 12)`. Buildings without survey data
+(showcase, tests) keep the base rate. Changing a surveyed farm's crop sets `cropReadyAt`
+3 months ahead. `advanceResources` runs each month: mines subtract last month's output
+from the chosen reserve (with a notice when exhausted), logging camps fell 2 trees per
+load and regrow 0.5 a month up to `timberCapacity`, and staffed ranches grow herds 15% (at
+least one animal) up to 20. The scene's `syncForestry` keeps the visible trees within
+reach of each camp equal to its timber, removing the nearest when felled and planting at
+deterministic free tiles when regrown. All values are Palmarico estimates.
+
 ## Treasury ledger
 
 `ledger.ts` defines the categories. `GameState.note(category, amount)` records each
@@ -222,13 +244,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 13 of the complete JSON island format, including
+`world-save.ts` defines version 14 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 13: profiles receive
+Version-1 files explicitly migrate to version 14: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
@@ -256,6 +278,8 @@ each site's paid cost, phase points, progress, priority and placement month, and
 family links. Version 9 persists the life mode and validates mutual, living, adult
 marriages, parent identities and that children exist only on family islands.
 Versions 1–9 migrate with `economyMode: "aggregate"`, no stock and no trade history.
+Version 14 adds farm soil and replanting dates, mine reserves, logging timber,
+fishing grounds and ranch herds to buildings.
 Version 13 adds the treasury ledger and its twelve-month history; older files open
 fresh books at their saved treasury.
 Version 12 adds home maintenance and amenities, visit prices, the paid-services flag

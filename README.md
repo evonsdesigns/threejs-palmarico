@@ -103,6 +103,18 @@ what is wrong: hunger and other unmet needs (and missing services), rent they
 cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
 **Enable rent and housing choice** is chosen in the Game menu.
 
+**Land and resources** matter. When you place a farm, mine, logging camp or wharf,
+the status bar shows a survey of the site. Farms record how well the land suits each
+crop (bananas and sugar like jungle, corn and tobacco open grass, coffee hills) and
+yield from half to one and a half times the base harvest accordingly; changing crops
+means replanting, with no harvest for 3 months. Mines record finite reserves of gold
+(rare), iron and bauxite, richer on rocky high ground, and stop when the chosen ore
+runs out. Logging camps fell 2 nearby trees per load and you can watch the forest
+thin; about one tree regrows every two months, up to the original stand. Wharves
+catch more over open, deep water. Ranches start with 6 animals and the herd grows to
+20 while staffed, raising output. Inspect these buildings to see soil, reserves,
+timber, fishing grounds or herd size. All of these values are Palmarico estimates.
+
 The Almanac's **Treasury** table is a reconciled ledger: opening balance, income and
 spending by category (exports, imports, rent, service visits, tourism, interest, the
 monthly grant, aid, construction and upgrades, upkeep, wages, edicts, policy costs,
@@ -259,7 +271,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 13 without replaying historical
+save/load. Version-1/2 saves migrate to version 14 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

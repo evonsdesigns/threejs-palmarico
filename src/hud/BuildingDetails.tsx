@@ -10,6 +10,7 @@ import { constructionCrewLimit, constructionCrews, constructionEta, construction
 import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
+import { herdCapacity, siteYield, treesPerLoad } from "../logic/resources";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import CitizenSilhouette from "./CitizenSilhouette";
@@ -429,9 +430,18 @@ const BuildingDetails: React.FC = () => {
                 </select>
               </label>
               <p>At full staffing: 1 load/month, ${mineResourcePrices[building.mineResource ?? "gold"]}/load before bonuses and upkeep. Gold can be processed into jewelry.</p>
-              <p>Resource selection and prices are provisional; terrain deposits are not yet simulated.</p>
+              {building.deposit ? <>
+                <dl className="inspection-metrics" aria-label="Remaining reserves">
+                  {mineResources.map((resource) => <div key={resource}><dt>{resource[0].toUpperCase() + resource.slice(1)} reserves</dt><dd>{(building.deposit![resource] ?? 0).toFixed(1)} loads</dd></div>)}
+                </dl>
+                {(building.deposit[building.mineResource ?? "gold"] ?? 0) <= 0 && <p role="status">This deposit is exhausted. Switch to another resource or demolish the mine.</p>}
+                <p className="inspection-note">Reserves were surveyed from the rock and altitude around the mine; each load mined uses one. Estimates.</p>
+              </> : <p className="inspection-note">No deposit survey; this mine produces at the base rate.</p>}
             </>
           )}
+          {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
+          {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
+          {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.</p>}
           {building.type === "immigration-office" && (
             <label>
               Immigration policy
@@ -457,7 +467,14 @@ const BuildingDetails: React.FC = () => {
                   {farmCrops.map((crop) => <option value={crop} key={crop}>{crop[0].toUpperCase() + crop.slice(1)}</option>)}
                 </select>
               </label>
-              <p>At full staffing: {farmCropProduction[building.crop ?? "corn"].food} food, ${farmCropProduction[building.crop ?? "corn"].revenue}/month before upkeep.</p>
+              <p>At full staffing: {farmCropProduction[building.crop ?? "corn"].food} food, ${farmCropProduction[building.crop ?? "corn"].revenue}/month before upkeep{building.soil ? `, ×${(0.5 + (building.soil[building.crop ?? "corn"] ?? 0)).toFixed(2)} for this soil` : ""}.</p>
+              {building.cropReadyAt !== undefined && building.cropReadyAt > currentMonthIndex(state) && <p role="status">Newly planted: first harvest in {building.cropReadyAt - currentMonthIndex(state)} month(s).</p>}
+              {building.soil && <dl className="inspection-metrics" aria-label="Soil suitability" title="Surveyed when the farm was placed; estimated from terrain type and altitude.">
+                {farmCrops.slice().sort((a, b) => (building.soil![b] ?? 0) - (building.soil![a] ?? 0)).map((crop) => (
+                  <div key={crop}><dt>{crop[0].toUpperCase() + crop.slice(1)} soil</dt><dd>{Math.round((building.soil![crop] ?? 0) * 100)}%</dd></div>
+                ))}
+              </dl>}
+              {building.soil && <p className="inspection-note">Changing crops means replanting: no harvest for 3 months.</p>}
             </>
           )}
           {building.type === "pub" && (

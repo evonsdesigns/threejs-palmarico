@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
-import { Terrain } from "../logic/terrain";
+import { frontDirection, Terrain } from "../logic/terrain";
+import { fishingQuality, mineralDeposit, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
 import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
@@ -60,6 +62,7 @@ class GameScene {
   private ghostCrop: string | null = null;
   private ghostRotation: Rotation = 0;
   private lastPointer: { clientX: number; clientY: number } | null = null;
+  private lastSurveyKey = "";
   private readonly cropFields: THREE.Group[] = [];
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
@@ -94,7 +97,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 13, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 14, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -222,6 +225,7 @@ class GameScene {
     game.subscribe(this.syncShacks);
     game.subscribe(this.syncRotation);
     game.subscribe(this.syncConstruction);
+    game.subscribe(this.syncForestry);
   }
 
   public load = async () => {
@@ -573,7 +577,7 @@ class GameScene {
       const definition = buildings.find((item) => item.id === type)!;
       const site = this.findSite(definition, placed);
       const building: PlacedBuilding = type === "farm"
-        ? { type, x: site.x, z: site.z, crop: "corn" }
+        ? { type, x: site.x, z: site.z, crop: "corn", soil: this.surveySite(definition, footprintAt(site.x, site.z, ...definition.tiles), 0).soil }
         : { type, x: site.x, z: site.z };
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, site);
@@ -738,6 +742,141 @@ class GameScene {
     }
   }
 
+  /** Terrain under and around a footprint, one sample per tile. */
+  private tileSamples(minX: number, minZ: number, sizeX: number, sizeZ: number): TileSample[] {
+    const samples: TileSample[] = [];
+    for (let x = minX; x < minX + sizeX; x++) {
+      for (let z = minZ; z < minZ + sizeZ; z++) {
+        const type = this.terrain.tileType(x, z);
+        if (!type) continue;
+        const corners = this.terrain.tileCorners(x, z);
+        samples.push({ type, height: corners.reduce((sum, height) => sum + height, 0) / 4 });
+      }
+    }
+    return samples;
+  }
+
+  /** Resource survey for a building about to be placed, taken before the pad is graded. */
+  private surveySite(definition: BuildingDefinition, footprint: GridFootprint, rotation: Rotation): SiteSurvey {
+    const { minX, minZ, sizeX, sizeZ } = footprint;
+    switch (definition.id) {
+      case "farm": return { soil: soilSuitability(this.tileSamples(minX - FARM_FIELD_REACH, minZ - FARM_FIELD_REACH, sizeX + FARM_FIELD_REACH * 2, sizeZ + FARM_FIELD_REACH * 2)) };
+      case "mine": {
+        const center = footprintCenter(footprint);
+        return { deposit: mineralDeposit(this.tileSamples(minX - 4, minZ - 4, sizeX + 8, sizeZ + 8), Math.round(center.x), Math.round(center.z)) };
+      }
+      case "logging-camp": {
+        const center = footprintCenter(footprint);
+        return { timber: this.trees.filter((tree) => Math.hypot(tree.x - center.x, tree.y - center.z) <= timberRadius
+          && !footprintIntersectsCircle(footprint, tree.x, tree.y, 2)).length };
+      }
+      case "fishermans-wharf": {
+        const [dx, dz] = frontDirection(rotation);
+        const reach = 8;
+        const x0 = dx > 0 ? minX + sizeX : dx < 0 ? minX - reach : minX;
+        const z0 = dz > 0 ? minZ + sizeZ : dz < 0 ? minZ - reach : minZ;
+        return { fishing: fishingQuality(this.tileSamples(x0, z0, dx ? reach : sizeX, dz ? reach : sizeZ)) };
+      }
+      default: return {};
+    }
+  }
+
+  /** One-line summary of a survey for the status bar while placing. */
+  private surveyText(survey: SiteSurvey): string | null {
+    if (survey.soil) {
+      const ranked = farmCrops.map((crop) => [crop, survey.soil![crop] ?? 0] as const).sort((a, b) => b[1] - a[1]);
+      return `Soil: ${ranked.slice(0, 3).map(([crop, value]) => `${crop} ${Math.round(value * 100)}%`).join(" · ")}`;
+    }
+    if (survey.deposit) return `Ore: ${Object.entries(survey.deposit).map(([resource, loads]) => `${resource} ${loads} loads`).join(" · ")}`;
+    if (survey.timber !== undefined) return `Timber: ${survey.timber} trees within reach`;
+    if (survey.fishing !== undefined) return `Fishing grounds: ${Math.round(survey.fishing * 100)}%`;
+    return null;
+  }
+
+  /** Keeps the trees around each logging camp in step with its remaining timber: felled trees vanish, regrowth replants. */
+  private lastForestryPlaced: WorldBuilding[] | null = null;
+  private syncForestry = () => {
+    if (this.restoring || !this.ready) return;
+    const { placed } = game.getSnapshot();
+    if (placed === this.lastForestryPlaced) return;
+    this.lastForestryPlaced = placed;
+    let replanted = false;
+    for (const camp of placed) {
+      if (camp.type !== "logging-camp" || camp.underConstruction || camp.timber === undefined) continue;
+      const footprint = buildingFootprint(camp);
+      const center = footprintCenter(footprint);
+      const near = this.trees.filter((tree) => Math.hypot(tree.x - center.x, tree.y - center.z) <= timberRadius)
+        .sort((a, b) => Math.hypot(a.x - center.x, a.y - center.z) - Math.hypot(b.x - center.x, b.y - center.z));
+      const target = Math.floor(camp.timber);
+      for (const tree of near.slice(0, Math.max(0, near.length - target))) this.removeTree(tree);
+      if (near.length < target) replanted = this.replant(camp.id, center, target - near.length, placed) || replanted;
+    }
+    if (replanted) this.rebuildGrove();
+  };
+
+  private removeTree(tree: THREE.Vector2) {
+    const index = this.trees.indexOf(tree);
+    if (index < 0) return;
+    const slot = this.treeSlots.get(tree)!;
+    if (this.treeGrove) this.treeGrove.remove(slot.instance);
+    this.terrain.unlockTile(slot.tileX, slot.tileZ);
+    this.trees.splice(index, 1);
+  }
+
+  /** Plants saplings on free tiles near a camp, at deterministic positions. */
+  private replant(campId: number, center: { x: number; z: number }, count: number, placed: readonly PlacedBuilding[]) {
+    const footprints = placed.map(buildingFootprint);
+    const occupied = new Set(this.trees.map((tree) => `${Math.floor(tree.x / GRID_TILE_SIZE)},${Math.floor(tree.y / GRID_TILE_SIZE)}`));
+    const radius = Math.floor(timberRadius / GRID_TILE_SIZE);
+    const cx = Math.floor(center.x / GRID_TILE_SIZE);
+    const cz = Math.floor(center.z / GRID_TILE_SIZE);
+    const candidates: { tx: number; tz: number; order: number }[] = [];
+    for (let tx = cx - radius; tx <= cx + radius; tx++) {
+      for (let tz = cz - radius; tz <= cz + radius; tz++) {
+        if (Math.hypot(tx - cx, tz - cz) > radius - 1) continue;
+        const order = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233 + campId * 3.7) * 43758.5453) % 1;
+        candidates.push({ tx, tz, order });
+      }
+    }
+    candidates.sort((a, b) => a.order - b.order);
+    let planted = 0;
+    for (const { tx, tz, order } of candidates) {
+      if (planted >= count) break;
+      const type = this.terrain.tileType(tx, tz);
+      if (type !== "grass" && type !== "jungle" && type !== "sand") continue;
+      if (occupied.has(`${tx},${tz}`) || this.fieldTiles.has(`${tx},${tz}`)) continue;
+      const px = (tx + 0.3 + order * 0.4) * GRID_TILE_SIZE;
+      const pz = (tz + 0.3 + (1 - order) * 0.4) * GRID_TILE_SIZE;
+      if (footprints.some((footprint) => footprintIntersectsCircle(footprint, px, pz, 3))) continue;
+      const height = this.terrainHeight(px, pz);
+      if (height === null || height < 1.2) continue;
+      const tree = new THREE.Vector2(px, pz);
+      this.treeSlots.set(tree, { instance: -1, tileX: tx, tileZ: tz });
+      this.treeDescriptions.set(tree, { x: px, y: height, z: pz, seed: order, kind: treeKindForTerrain(type, order) });
+      this.terrain.lockTile(tx, tz);
+      this.trees.push(tree);
+      occupied.add(`${tx},${tz}`);
+      planted++;
+    }
+    return planted > 0;
+  }
+
+  /** Recreates the instanced tree meshes from the current tree list. */
+  private rebuildGrove() {
+    const descriptions = this.trees.map((tree, instance) => {
+      const slot = this.treeSlots.get(tree)!;
+      slot.instance = instance;
+      return this.treeDescriptions.get(tree)!;
+    });
+    if (this.treeGrove) {
+      this.scene.remove(this.treeGrove.group);
+      this.disposeBuilding(this.treeGrove.group);
+    }
+    this.treeGrove = createTreeGrove(descriptions);
+    this.scene.add(this.treeGrove.group);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   private validate(point: THREE.Vector3, definition: BuildingDefinition, rotation: Rotation, placedBuildings: PlacedBuilding[] = game.getSnapshot().placed, avoidFields = false, free = false): string | null {
     const footprint = footprintAt(point.x, point.z, ...rotatedTiles(definition.tiles, rotation));
     const site = this.terrain.evaluate(footprint, rotation, !!definition.coastal);
@@ -880,6 +1019,11 @@ class GameScene {
     const invalid = this.ghostType === "road" && this.roadStroke && this.removingRoads
       ? null : this.validate(this.placement, definition, rotation);
     this.showFootprint(footprint, invalid !== null);
+    const surveyKey = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}`;
+    if (surveyKey !== this.lastSurveyKey) {
+      this.lastSurveyKey = surveyKey;
+      game.setPlacementSurvey(this.surveyText(this.surveySite(definition, footprint, rotation)));
+    }
     this.ghost.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
         child.material.color.set(invalid ? 0xe45a45 : 0x8be4b0);
@@ -980,7 +1124,8 @@ class GameScene {
     }
     const footprint = footprintAt(this.placement.x, this.placement.z, ...rotatedTiles(definition.tiles, game.getSnapshot().placementRotation));
     const trees = this.trees.filter((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2)).length;
-    if (game.place(type, this.placement.x, this.placement.z, trees)) {
+    const survey = this.surveySite(definition, footprint, game.getSnapshot().placementRotation);
+    if (game.place(type, this.placement.x, this.placement.z, trees, survey)) {
       // Construction crews fell trees during the clearing phase; instant placement clears them now.
       const placed = game.getSnapshot().placed;
       if (!placed[placed.length - 1]?.underConstruction) this.clearTrees(footprint);

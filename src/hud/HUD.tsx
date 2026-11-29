@@ -47,7 +47,7 @@ const HUD: React.FC = () => {
     });
     return () => { active = false; unsubscribe(); };
   }, [autosaveEnabled]);
-  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, placed, gameOver } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
   useEffect(() => {
     if (gameOver) {
       game.inspectBuilding(null);
@@ -67,7 +67,7 @@ const HUD: React.FC = () => {
       <div className="hud-foundation" aria-hidden="true" />
       <Box component="div" className="hud-status" role="status" aria-label="Building selection">
         {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
-          : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${building.id === "road" ? "Drag to pave, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
+          : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to pave, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
           : inspectedName ? `${inspectedName} · Building details · Esc to close`
           : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
           : "Select a building to build"}

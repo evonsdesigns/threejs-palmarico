@@ -10,6 +10,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
+import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
@@ -208,6 +209,19 @@ export interface PlacedBuilding {
   immigrationOption?: ImmigrationOption;
   wage?: number;
   workerLimit?: number;
+  /** Farms: surveyed suitability 0–1 of the land for each crop. */
+  soil?: Partial<Record<FarmCrop, number>>;
+  /** Farms: month the newly planted crop starts producing. */
+  cropReadyAt?: number;
+  /** Mines: remaining reserves in loads for each resource. */
+  deposit?: Partial<Record<MineResource, number>>;
+  /** Logging camps: trees standing nearby, and the original stand they regrow toward. */
+  timber?: number;
+  timberCapacity?: number;
+  /** Fisherman's wharves: fishing ground quality 0.5–1.5. */
+  fishing?: number;
+  /** Ranches: animals in the herd. */
+  livestock?: number;
   /** Homes only: monthly rent per household (market housing). */
   rent?: number;
   /** Homes only: upkeep level, trading upkeep for quality. */
@@ -397,6 +411,8 @@ export interface GameSnapshot {
   prisoners: Prisoner[];
   citizenOrders: CitizenOrder[];
   placementRotation: Rotation;
+  /** Survey of the land under the building being placed (UI only). */
+  placementSurvey: string | null;
   /** Remembered placement rotation for each building type in the build menu. */
   placementRotations: Partial<Record<BuildingType, Rotation>>;
   /** "sites" raises new buildings with laborer crews; "instant" keeps the legacy behavior. */
@@ -548,8 +564,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const { powered, power } = calculatePower(placed, buildingStaffing, powerMonth);
   const buildingOperation = buildingStaffing.map((staff, index) =>
     buildingEffects[placed[index].type].powerDemand && !powered[index] ? 0 : staff);
-  const buildingProductivity = buildingOperation.map((operation, index) =>
-    operation * (1 + (buildingHasProduction(placed[index]) ? buildingSkill[index] / 100 : 0)));
+  const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
+    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) : operation);
 
   const goods = Object.fromEntries(goodNames.map((good) => [good, { produced: 0, processed: 0 }])) as Record<Good, { produced: number; processed: number }>;
   placed.forEach((building, index) => {
@@ -787,7 +803,7 @@ export class GameState {
   private state: GameSnapshot = {
     touristGuests: [],
     money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
-    selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placed: [],
+    selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placementSurvey: null, placed: [],
     targetingEdict: null, inspectedCitizen: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
@@ -1470,7 +1486,7 @@ export class GameState {
   }
 
   select(type: BuildingType | null) {
-    this.update({ selected: type, placementRotation: type ? this.state.placementRotations[type] ?? 0 : this.state.placementRotation, inspectedBuilding: null, inspectedCitizen: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
+    this.update({ selected: type, placementSurvey: null, placementRotation: type ? this.state.placementRotations[type] ?? 0 : this.state.placementRotation, inspectedBuilding: null, inspectedCitizen: null, targetingEdict: null, notice: type ? `Place a ${buildings.find((item) => item.id === type)!.name} on level land. Esc cancels.` : "Placement cancelled." });
   }
 
   inspectBuilding(index: number | null) {
@@ -1551,8 +1567,14 @@ export class GameState {
   setBuildingCrop(index: number, crop: FarmCrop) {
     const building = this.state.placed[index];
     if (!building || building.type !== "farm") throw new Error("Cannot set a crop on a non-farm building.");
-    const placed = this.state.placed.map((item, i) => i === index ? { ...item, crop } : item);
-    this.update({ placed, ...this.simulate(placed, this.state.population), notice: `Farm crop changed to ${crop}.` });
+    // Surveyed farms must replant: the new crop produces nothing for a few months.
+    const replant = building.soil !== undefined && building.crop !== crop;
+    const readyAt = currentMonthIndex(this.state) + cropChangeMonths;
+    const placed = this.state.placed.map((item, i) => i === index ? { ...item, crop, ...(replant ? { cropReadyAt: readyAt } : {}) } : item);
+    this.update({
+      placed, ...this.simulate(placed, this.state.population),
+      notice: replant ? `Farm replanted with ${crop}; the first harvest comes in ${cropChangeMonths} months. Soil suits it ${Math.round((building.soil?.[crop] ?? 0) * 100)}%.` : `Farm crop changed to ${crop}.`,
+    });
   }
 
   setBuildingMineResource(index: number, resource: MineResource) {
@@ -2014,7 +2036,12 @@ export class GameState {
   }
 
   /** `trees` is how many trees stand on the footprint; crews must fell them first. */
-  place(type: BuildingType, x: number, z: number, trees = 0): boolean {
+  /** Resource survey text for the building being placed, shown in the status bar. */
+  setPlacementSurvey(text: string | null) {
+    if (text !== this.state.placementSurvey) this.update({ placementSurvey: text });
+  }
+
+  place(type: BuildingType, x: number, z: number, trees = 0, survey?: SiteSurvey): boolean {
     if (type === "road") {
       const error = this.placeRoadTiles([{ x: Math.floor(x / GRID_TILE_SIZE), z: Math.floor(z / GRID_TILE_SIZE) }]);
       if (error) this.notify(error);
@@ -2045,6 +2072,7 @@ export class GameState {
       return false;
     }
     const building: WorldBuilding = { id: this.nextBuildingId++, type, x, z, rotation: this.state.placementRotation };
+    Object.assign(building, surveyFields(type, survey));
     const site = this.state.constructionMode === "sites" && !instantConstruction(type);
     if (site) building.underConstruction = true;
     if (type === "farm") building.crop = this.state.farmCrop;
@@ -2252,6 +2280,13 @@ export class GameState {
       notice: notice || this.state.notice,
       ...calculate(placed, nextPopulation, nextEducated, modifiers, this.state.money + monthlyBalance - raided, superpowers, nextMonthIndex, nextPopulation - prisoners.length),
     });
+    const resources = advanceResources(this.state.placed, current.buildingProductivity, current.buildingOperation);
+    if (resources.placed !== this.state.placed && !this.state.gameOver) {
+      this.update({
+        placed: resources.placed, ...this.simulate(resources.placed),
+        ...(resources.notices.length ? { notice: resources.notices.join(" ") } : {}),
+      });
+    }
     this.collectRent();
     this.advanceLifeMonth();
     this.advanceElectionMonth();

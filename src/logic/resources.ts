@@ -1,0 +1,159 @@
+import { farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
+import type { TerrainType } from "./terrain";
+
+/**
+ * Natural resources behind production: soil suited to each crop, mineral reserves that
+ * run out, nearby timber that is felled and regrows, fishing grounds and ranch herds.
+ * Preferences, reserves and rates are Palmarico estimates; the strategy guide only
+ * says crops suit different land, mines depend on deposits and logging uses trees.
+ */
+export interface TileSample { type: TerrainType; height: number }
+
+/** Survey taken when a resource building is placed; stored on the building. */
+export interface SiteSurvey {
+  soil?: Partial<Record<FarmCrop, number>>;
+  deposit?: Partial<Record<MineResource, number>>;
+  timber?: number;
+  fishing?: number;
+}
+
+/** Months a farm produces nothing after its crop changes. */
+export const cropChangeMonths = 3;
+/** Trees felled per load of logs. */
+export const treesPerLoad = 2;
+/** Trees that regrow around a logging camp each month, up to the original stand. */
+export const timberRegrowth = 0.5;
+export const timberRadius = 40;
+export const startingLivestock = 6;
+export const herdCapacity = 20;
+/** Monthly herd growth while the ranch is staffed. */
+export const herdGrowth = 0.15;
+
+const cropTerrain: Record<FarmCrop, Partial<Record<TerrainType, number>>> = {
+  corn: { grass: 1, dirt: 0.8, jungle: 0.6, sand: 0.3 },
+  pineapple: { sand: 0.9, grass: 0.8, jungle: 0.5, dirt: 0.5 },
+  coffee: { jungle: 0.8, grass: 0.7, dirt: 0.5, sand: 0.2 },
+  sugar: { jungle: 0.9, grass: 0.8, dirt: 0.5, sand: 0.4 },
+  tobacco: { grass: 0.9, dirt: 0.8, jungle: 0.5, sand: 0.3 },
+  papaya: { jungle: 0.9, grass: 0.7, sand: 0.5, dirt: 0.4 },
+  bananas: { jungle: 1, grass: 0.7, sand: 0.4, dirt: 0.4 },
+};
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Suitability 0–1 of the surveyed land for each crop; coffee prefers hills, others lowland. */
+export function soilSuitability(tiles: readonly TileSample[]): Record<FarmCrop, number> {
+  const usable = tiles.filter((tile) => tile.type !== "water" && tile.type !== "rock" && tile.height > 0.6);
+  return Object.fromEntries(farmCrops.map((crop) => {
+    if (!usable.length) return [crop, 0];
+    const score = usable.reduce((sum, tile) => {
+      const base = cropTerrain[crop][tile.type] ?? 0;
+      const altitude = crop === "coffee" ? 0.3 * clamp01((tile.height - 4) / 8) : -0.2 * clamp01((tile.height - 6) / 8);
+      return sum + clamp01(base + altitude);
+    }, 0) / tiles.length;
+    return [crop, round2(score)];
+  })) as Record<FarmCrop, number>;
+}
+
+/** Deterministic 0–1 noise for a position and salt. */
+function noise(x: number, z: number, salt: number) {
+  const value = Math.sin(x * 12.9898 + z * 78.233 + salt * 37.719) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+/** Mineral reserves in loads, richer on rocky high ground. Gold is the rarest. */
+export function mineralDeposit(tiles: readonly TileSample[], x: number, z: number): Record<MineResource, number> {
+  const rock = tiles.filter((tile) => tile.type === "rock").length / Math.max(1, tiles.length);
+  const height = clamp01(tiles.reduce((sum, tile) => sum + tile.height, 0) / Math.max(1, tiles.length) / 12);
+  const richness = clamp01(0.15 + rock * 0.55 + height * 0.3);
+  const scale: Record<MineResource, number> = { gold: 50, iron: 100, bauxite: 90 };
+  return Object.fromEntries(mineResources.map((resource, salt) => {
+    const chance = noise(x, z, salt + 1);
+    return [resource, Math.round(scale[resource] * richness * (resource === "gold" ? chance * chance : 0.4 + chance * 0.6))];
+  })) as Record<MineResource, number>;
+}
+
+/** Fishing ground quality 0.5–1.5 from the share and depth of water in front of a wharf. */
+export function fishingQuality(tiles: readonly TileSample[]): number {
+  const water = tiles.filter((tile) => tile.height < 0);
+  if (!tiles.length) return 1;
+  const depth = water.reduce((sum, tile) => sum + Math.min(6, -tile.height), 0) / Math.max(1, water.length) / 6;
+  return round2(0.5 + water.length / tiles.length * 0.6 + depth * 0.4);
+}
+
+/**
+ * Production multiplier from a building's site: soil for its crop (0.5–1.5) and any
+ * crop-change delay, remaining ore, remaining timber, fishing grounds, herd size.
+ * Buildings without a survey (developer showcase, tests) produce at the base rate.
+ */
+export function siteYield(building: PlacedBuilding, month: number): number {
+  switch (building.type) {
+    case "farm":
+      if (building.cropReadyAt !== undefined && month < building.cropReadyAt) return 0;
+      return building.soil ? 0.5 + (building.soil[building.crop ?? "corn"] ?? 0) : 1;
+    case "mine":
+      return !building.deposit ? 1 : (building.deposit[building.mineResource ?? "gold"] ?? 0) > 0 ? 1 : 0;
+    case "logging-camp":
+      return building.timber === undefined ? 1 : Math.min(1, building.timber / treesPerLoad);
+    case "fishermans-wharf":
+      return building.fishing ?? 1;
+    case "ranch":
+      return building.livestock === undefined ? 1 : Math.min(1.5, building.livestock / 12);
+    default:
+      return 1;
+  }
+}
+
+export interface ResourceMonth<T extends PlacedBuilding> {
+  placed: T[];
+  notices: string[];
+}
+
+/**
+ * Monthly resource changes: mines draw down ore, logging camps fell trees which slowly
+ * regrow, and staffed ranches grow their herds. `productivity` is last month's output.
+ */
+export function advanceResources<T extends PlacedBuilding>(placed: readonly T[], productivity: readonly number[], operation: readonly number[]): ResourceMonth<T> {
+  const notices: string[] = [];
+  let changed = false;
+  const next = placed.map((building, index): T => {
+    if (building.underConstruction) return building;
+    const output = productivity[index] ?? 0;
+    if (building.type === "mine" && building.deposit && output > 0) {
+      const resource = building.mineResource ?? "gold";
+      const remaining = building.deposit[resource] ?? 0;
+      if (remaining <= 0) return building;
+      const left = Math.max(0, round2(remaining - output));
+      if (left <= 0) notices.push(`A mine has exhausted its ${resource}. Switch resources or demolish it.`);
+      changed = true;
+      return { ...building, deposit: { ...building.deposit, [resource]: left } };
+    }
+    if (building.type === "logging-camp" && building.timber !== undefined) {
+      const felled = Math.min(building.timber, output * treesPerLoad);
+      const timber = round2(Math.min(building.timberCapacity ?? building.timber, building.timber - felled + timberRegrowth));
+      if (timber === building.timber) return building;
+      changed = true;
+      return { ...building, timber };
+    }
+    if (building.type === "ranch" && building.livestock !== undefined && (operation[index] ?? 0) > 0 && building.livestock < herdCapacity) {
+      changed = true;
+      return { ...building, livestock: Math.min(herdCapacity, building.livestock + Math.max(1, Math.round(building.livestock * herdGrowth))) };
+    }
+    return building;
+  });
+  return { placed: changed ? next : placed as T[], notices };
+}
+
+/** Building fields recorded from a placement survey. */
+export function surveyFields(type: PlacedBuilding["type"], survey: SiteSurvey | undefined): Partial<PlacedBuilding> {
+  if (!survey) return {};
+  switch (type) {
+    case "farm": return survey.soil ? { soil: survey.soil } : {};
+    case "mine": return survey.deposit ? { deposit: survey.deposit } : {};
+    case "logging-camp": return survey.timber !== undefined ? { timber: survey.timber, timberCapacity: survey.timber } : {};
+    case "fishermans-wharf": return survey.fishing !== undefined ? { fishing: survey.fishing } : {};
+    case "ranch": return { livestock: startingLivestock };
+    default: return {};
+  }
+}

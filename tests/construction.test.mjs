@@ -205,7 +205,7 @@ test("version-7 world files migrate to instant construction with no invented sit
   });
   residents.sync(game.getSnapshot());
   const current = {
-    version: 13, savedAt: "2026-11-28T10:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
+    version: 14, savedAt: "2026-11-28T10:00:00.000Z", game: game.createSave(), terrain: terrain.createSave(),
     trees: [], residents: residents.createSave(game.getSnapshot()),
     view: { dayElapsed: 0, camera: { x: 80, y: 100, z: 80 }, target: { x: 0, y: 3, z: 0 }, zoom: 1, grid: 0 },
   };
@@ -216,7 +216,7 @@ test("version-7 world files migrate to instant construction with no invented sit
   delete legacy.game.state.constructionMode;
   delete legacy.game.state.constructionSites;
   const migrated = parseWorldSave(legacy);
-  assert.equal(migrated.version, 13);
+  assert.equal(migrated.version, 14);
   assert.equal(migrated.game.state.constructionMode, "instant");
   assert.deepEqual(migrated.game.state.constructionSites, []);
   const smuggled = structuredClone(legacy);

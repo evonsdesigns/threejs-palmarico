@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 13;
+  version: 14;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -232,6 +232,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     const state = recordValue(game.state, "save.game.state");
     value = { ...migrated, version: 12, game: { ...game, state: { ...state, paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0 } } };
   }
+  if (source.version === 13) value = { ...recordValue(value, "save"), version: 14 };
   if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].some((version) => source.version === version)) {
     // Older islands open fresh books at their current treasury.
     const migrated = recordValue(value, "save");
@@ -240,7 +241,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     const year = numberValue(1950, 50000, true)(state.year, "save.game.state.year");
     const month = numberValue(1, 12, true)(state.month, "save.game.state.month");
     const money = numberValue()(state.money, "save.game.state.money");
-    value = { ...migrated, version: 13, game: { ...game, state: {
+    value = { ...migrated, version: 14, game: { ...game, state: {
       ...state, ledger: state.ledger ?? { month: year * 12 + month - 1, opening: money, entries: {} }, ledgerHistory: state.ledgerHistory ?? [],
     } } };
   }
@@ -251,7 +252,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([13] as const), savedAt: stringValue,
+    version: enumValue([14] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),

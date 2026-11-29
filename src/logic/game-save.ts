@@ -80,6 +80,13 @@ export function parseGameSave(value: unknown): GameSave {
     maintenance: optional(enumValue(maintenanceModes)),
     amenities: optional(trueValue),
     price: optional(numberValue(0, maxServicePrice, true)),
+    soil: optional(dictionaryValue(numberValue(0, 1), (key) => farmCrops.some((crop) => crop === key))),
+    cropReadyAt: optional(monthIndex),
+    deposit: optional(dictionaryValue(numberValue(0, 100000), (key) => mineResources.some((resource) => resource === key))),
+    timber: optional(numberValue(0, 100000)),
+    timberCapacity: optional(numberValue(0, 100000)),
+    fishing: optional(numberValue(0, 2)),
+    livestock: optional(numberValue(0, 1000, true)),
   });
   const score = numberValue(0, 100);
   const needs = objectValue({
