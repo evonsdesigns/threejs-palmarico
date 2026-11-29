@@ -14,3 +14,5 @@
 .almanac__ledger tbody tr:first-child th, .almanac__ledger tbody tr:nth-last-child(-n+2) th { font-weight: bold; }
 .almanac__ledger-warning { color: #f1bd86; }
 .almanac__note { font-size: 10px; opacity: .8; }
+
+.almanac__link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

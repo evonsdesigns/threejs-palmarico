@@ -4,6 +4,7 @@ import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
 import { electionDate, electionVote } from "../logic/elections";
+import { electionTally, personalPolitics } from "../logic/politics";
 import { ledgerCategories, ledgerLabels, ledgerTotal, type LedgerEntries } from "../logic/ledger";
 
 const money = (amount: number) => `${amount < 0 ? "−" : ""}$${Math.abs(Math.round(amount)).toLocaleString()}`;
@@ -65,9 +66,17 @@ const Almanac: React.FC = () => {
         <div>Last month: {state.lastMigration.arrivals} arrived, {state.lastMigration.departures} left · gateways can bring up to {state.lastMigration.capacity} a month{state.lastMigration.capacity === 0 ? " (staff a Dock or Airport, or open immigration)" : ""}</div>
       </div>}
       <div className="almanac__section"><strong>Factions</strong>
+        {personalPolitics(state) && (() => {
+          const tally = electionTally(state);
+          return <div title="Each adult votes for El Presidente when personal respect blended with their factions' respect reaches 50.">If voting were held today: {tally.supporters} of {tally.voters} adults ({tally.support}%) back El Presidente.</div>;
+        })()}
         {factionIds.map((id) => {
           const faction = state.factions[id];
-          return <div key={id}>{id}: {Math.round(faction.respect)} ({relationLabel(faction.respect)}) · {faction.leader}</div>;
+          return <div key={id}>{id}: {Math.round(faction.respect)} ({relationLabel(faction.respect)}) · {faction.members !== undefined ? `${faction.members} member(s) · ` : ""}
+            {faction.members === 0 ? "no leader"
+              : faction.leaderId !== undefined && state.citizenIds.includes(faction.leaderId)
+              ? <button type="button" className="almanac__link" onClick={() => game.inspectCitizen(faction.leaderId!)}>{faction.leader}</button>
+              : faction.leader}</div>;
         })}
       </div>
       <div className="almanac__section">

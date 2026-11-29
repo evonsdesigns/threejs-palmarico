@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GameState } from "../src/logic/game.ts";
+import { electionSupport } from "../src/logic/elections.ts";
+import { factionIds } from "../src/logic/island.ts";
+import { citizenBeliefs, electionTally, factionMembers, membershipThreshold, voterLean } from "../src/logic/politics.ts";
+
+function island(life = "adults") {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", life });
+  game.setSimulationModifiers({ approvalModifier: 20, populationGrowthMultiplier: 0 });
+  return game;
+}
+
+function edited(game, edit) {
+  const save = game.createSave();
+  edit(save.state, save);
+  const loaded = new GameState();
+  loaded.restoreSave(save);
+  return loaded;
+}
+
+test("beliefs follow a citizen's situation: poverty leans communist, wealth capitalist, schooling intellectual", () => {
+  const game = island();
+  const ids = game.getSnapshot().citizenIds;
+  const rich = ids.find((id) => game.getSnapshot().citizenProfiles[id].education === "college");
+  const poor = ids.find((id) => game.getSnapshot().citizenProfiles[id].education === "none");
+  const loaded = edited(game, (state) => {
+    state.citizenProfiles[poor].wealth = 0;
+    state.citizenWorkplaces[poor] = null;
+    state.citizenProfiles[rich].wealth = 300;
+  });
+  const state = loaded.getSnapshot();
+  const a = citizenBeliefs(state, poor);
+  const b = citizenBeliefs(state, rich);
+  assert.ok(a.communists > b.communists);
+  assert.ok(b.capitalists > a.capitalists);
+  assert.ok(b.intellectuals >= 0.5, "a college graduate is at least sympathetic to the intellectuals");
+  for (const value of Object.values(a)) assert.ok(value >= 0 && value <= 1);
+});
+
+test("factions are made of members with the strongest believer as leader; shares sum to one", () => {
+  const state = island().getSnapshot();
+  const members = factionMembers(state);
+  const total = factionIds.reduce((sum, id) => sum + members[id].length, 0);
+  assert.ok(total > 0);
+  assert.ok(Math.abs(factionIds.reduce((sum, id) => sum + state.factions[id].share, 0) - 1) < 1e-9);
+  for (const id of factionIds) {
+    assert.equal(state.factions[id].members, members[id].length);
+    if (members[id].length) {
+      assert.equal(state.factions[id].leaderId, members[id][0].citizenId);
+      assert.equal(state.factions[id].leader, state.citizenProfiles[members[id][0].citizenId].name);
+      assert.ok(members[id].every((member) => member.strength >= membershipThreshold));
+    }
+  }
+});
+
+test("blending members' views never compounds across updates and survives loading", () => {
+  const game = island();
+  const before = game.getSnapshot().factions;
+  game.notify("nothing changed");
+  game.notify("still nothing");
+  assert.deepEqual(game.getSnapshot().factions, before);
+  for (const id of factionIds) {
+    const base = game.getSnapshot().baseFactions[id].respect;
+    assert.ok(Math.abs(before[id].respect - base) <= 50, "respect stays a blend of policy and members");
+  }
+  const loaded = new GameState();
+  loaded.restoreSave(game.createSave());
+  assert.deepEqual(loaded.getSnapshot().factions, before);
+});
+
+test("elections count individual adult votes; children do not vote", () => {
+  const game = island("families");
+  const state = game.getSnapshot();
+  const tally = electionTally(state);
+  assert.equal(tally.voters, state.citizenIds.length, "all founders are adults");
+  assert.equal(tally.supporters, state.citizenIds.filter((id) => voterLean(state, id) >= 50).length);
+  assert.equal(electionSupport(state), tally.support);
+  const [father, mother] = state.citizenIds;
+  const withChild = edited(game, (saved, save) => {
+    const id = 999;
+    save.nextCitizenId = 1000;
+    saved.citizenIds.push(id);
+    saved.population++;
+    saved.citizenProfiles[id] = { name: "Pia Test", bornAt: saved.year * 12 - 60, arrivedAt: saved.year * 12 - 60, birthplace: "Palmarico", wealth: 0, education: "none", experience: {}, parentIds: [mother, father] };
+    saved.citizenNeeds[id] = structuredClone(saved.citizenNeeds[father]);
+    saved.citizenWorkplaces[id] = null;
+    saved.citizenSchools[id] = null;
+  });
+  assert.equal(electionTally(withChild.getSnapshot()).voters, tally.voters, "the child is not a voter");
+});

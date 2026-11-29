@@ -312,10 +312,14 @@ stock is conserved and revenue is credited exactly once.
 
 ### 8. Factions, elections and diplomacy
 
-- [ ] Give citizens actual faction memberships, strength of belief and democratic
+- [x] Give citizens actual faction memberships, strength of belief and democratic
   expectations; faction leaders should be selectable people.
-- [ ] Derive faction membership/respect and electoral support from those people
+  Beliefs follow each adult's situation plus a disposition; members and the strongest
+  believer as leader are shown and clickable. Separate democratic expectations remain.
+- [x] Derive faction membership/respect and electoral support from those people
   rather than fixed shares and island-wide approximations alone.
+  Shares come from membership, respect blends policy with members' views, and support
+  is the share of adult voters who back El Presidente.
 - [ ] Refine the existing election system with eligible voters, personal decisions,
   candidate leadership and meaningful fraud/democratic expectations.
 - [ ] Preserve a longer political history: election results, faction sentiment,

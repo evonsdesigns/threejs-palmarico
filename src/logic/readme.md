@@ -140,6 +140,21 @@ estimated visitor receipts (`serviceIncomeEstimate`) so the monthly balance drop
 Thoughts mention neighborhood crime, pollution, police presence or beauty, and services
 the citizen cannot afford. All values are Palmarico estimates.
 
+## Factions of people and per-voter elections
+
+On market-housing islands `politics.ts` derives each adult's belief strength 0–1 per
+faction from their situation (unemployment, wage, cash, shack or homelessness, schooling,
+security job, birthplace, home pollution, age, overall respect) plus a stable hashed
+disposition. Strength ≥ 0.5 is membership. `deriveFactions` sets each faction's share to
+its members over all memberships, its respect to half the policy-based standing from
+`calculateIsland` (kept in `baseFactions`) and half the strength-weighted personal respect
+of its members, and its leader to the strongest member (`leaderId`, `members`). `update`
+re-derives after recalculation or when citizens, profiles, jobs or the month change, always
+from `baseFactions`, so blending never compounds; loading re-derives too. `voterLean` is
+60% personal respect and 40% the respect of the voter's factions; `electionTally` counts
+adults not in prison whose lean is at least 50, and `electionSupport` returns that share.
+Weights are Palmarico estimates.
+
 ## Immigration and emigration
 
 On market-housing islands `migration.ts` replaces the old approval threshold.

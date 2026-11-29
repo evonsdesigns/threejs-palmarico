@@ -1,6 +1,7 @@
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { isAdult } from "./households";
+import { electionTally, personalPolitics } from "./politics";
 
 export type ElectionConduct = "fair" | "rigged";
 export type ElectionResponse = "hold" | "refuse" | "fair" | "rig";
@@ -42,6 +43,8 @@ export function createElectionCampaign(state: GameSnapshot, monthIndex: number):
 }
 
 export function electionSupport(state: GameSnapshot): number {
+  // With personal politics, each adult decides; support is the share who back El Presidente.
+  if (personalPolitics(state)) return electionTally(state).support;
   const respect = Object.values(state.factions).reduce((sum, faction) => sum + faction.respect * faction.share, 0);
   // Only adults vote; children do not sway the personal component of support.
   const voters = state.citizenIds.filter((id) => isAdult(state, id));

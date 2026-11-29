@@ -10,6 +10,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
+import { deriveFactions, personalPolitics } from "./politics";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
@@ -423,6 +424,8 @@ export interface GameSnapshot {
   housingMode: HousingMode;
   /** Rent collected last month. */
   lastRent: number;
+  /** Faction standings from island policy alone, before blending in members' own views. */
+  baseFactions: FactionStateMap;
   /** Fractional immigrants carried between months on islands with migration decisions. */
   immigrationCredit: number;
   /** Last month's migration: attractiveness, arrivals and departures. */
@@ -824,6 +827,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null,
+    baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
     ...calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000),
@@ -874,6 +878,8 @@ export class GameState {
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
       notice: "Island loaded.",
     };
+    this.state.baseFactions = calculated.factions;
+    if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
     this.listeners.forEach((listener) => listener());
   }
 
@@ -1000,6 +1006,16 @@ export class GameState {
         return previous.length === count ? previous
           : Array.from({ length: count }, (_, slot) => previous[slot] ?? this.nextTouristId++);
       });
+    }
+    // Factions made of people: blend policy standings with members' views, keeping the
+    // policy-only standings so repeated updates never compound the blend.
+    if (personalPolitics(next)) {
+      const recalculated = next.factions !== this.state.factions;
+      if (recalculated) next.baseFactions = next.factions;
+      if (recalculated || next.citizenIds !== this.state.citizenIds || next.month !== this.state.month
+        || next.citizenProfiles !== this.state.citizenProfiles || next.citizenWorkplaces !== this.state.citizenWorkplaces) {
+        next.factions = deriveFactions(next, next.baseFactions);
+      }
     }
     // Fold this action's noted treasury changes into the month's books; anything
     // unexplained is kept visible as "other" rather than silently absorbed.

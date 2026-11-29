@@ -8,6 +8,8 @@ import { citizenAge } from "../logic/citizen-profiles";
 import { buildingWage } from "../logic/employment";
 import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "../logic/households";
 import { citizenThoughts } from "../logic/thoughts";
+import { citizenBeliefs, factionName, membershipThreshold, personalPolitics, strengthLabel, voterLean } from "../logic/politics";
+import { factionIds } from "../logic/island";
 import "./building-details.css";
 
 const CitizenDetails: React.FC = () => {
@@ -95,6 +97,19 @@ const CitizenDetails: React.FC = () => {
           </p>}
           <p>Wellbeing: {status.wellbeing}% ({status.wellbeingAdjustment >= 0 ? "+" : ""}{Math.round(status.wellbeingAdjustment)} respect).</p>
           {state.election?.opponentId === id && <p>Opposition candidate in the current election.</p>}
+          {personalPolitics(state) && stage !== "child" && (() => {
+            const beliefs = citizenBeliefs(state, id);
+            const joined = factionIds.filter((faction) => beliefs[faction] >= membershipThreshold).sort((a, b) => beliefs[b] - beliefs[a]);
+            const leads = factionIds.filter((faction) => state.factions[faction].leaderId === id);
+            const lean = Math.round(voterLean(state, id));
+            return <>
+              <p title="Beliefs follow this citizen's situation (pay, wealth, schooling, job, birthplace, home) plus a personal disposition.">
+                Factions: {joined.length ? joined.map((faction) => `${factionName(faction)} (${strengthLabel(beliefs[faction])})`).join(", ") : "none"}
+                {leads.length ? <> · <b>Leader of the {leads.map(factionName).join(" and ")}</b></> : null}
+              </p>
+              <p title="Personal respect blended with the respect of their factions; 50 or more votes for El Presidente.">Would vote: {lean >= 50 ? "for" : "against"} El Presidente ({lean}).</p>
+            </>;
+          })()}
         </div>
         <div className="inspection-column">
           <nav className="citizen-details__navigation" aria-label="Browse citizens">

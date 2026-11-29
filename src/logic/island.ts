@@ -5,7 +5,14 @@ export const factionIds = ["communists", "capitalists", "religious", "intellectu
 export type FactionId = typeof factionIds[number];
 export type RelationLabel = "Hostile" | "Cold" | "Cool" | "Neutral" | "Cordial" | "Close" | "Allied";
 export type IslandRatings = Record<"health" | "religion" | "entertainment" | "education" | "crime" | "liberty" | "environment" | "tourism" | "military" | "media", number>;
-export interface FactionState { respect: number; share: number; leader: string }
+export interface FactionState {
+  respect: number;
+  share: number;
+  leader: string;
+  /** On islands with personal politics: the strongest believer, and how many adults belong. */
+  leaderId?: number;
+  members?: number;
+}
 export type FactionStateMap = Record<FactionId, FactionState>;
 export interface IslandModifiers {
   approvalModifier: number;

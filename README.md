@@ -103,6 +103,18 @@ what is wrong: hunger and other unmet needs (and missing services), rent they
 cannot afford, unemployment or low pay. Older saves keep capacity-only housing until
 **Enable rent and housing choice** is chosen in the Game menu.
 
+**Factions are made of people.** Every adult has beliefs that follow their life:
+being jobless, poorly paid or living in a shack pushes them toward the communists;
+wealth and good pay toward the capitalists; schooling toward the intellectuals; police
+and army jobs toward the militarists; island birth toward the nationalists; pollution
+at home toward the environmentalists; and a personal disposition adds the rest.
+Citizens belong to every faction they believe in strongly enough, each faction's
+strongest believer is its leader (click their name in the Almanac), and faction
+respect blends the island's record with how its members feel about you. At election
+time each adult votes for El Presidente when their own respect, blended with their
+factions' respect, reaches 50; the Almanac shows how a vote held today would go and
+citizen details show each person's factions and voting intention.
+
 **Immigration and emigration** follow how the island looks to outsiders. Each month
 prospective immigrants rate its attractiveness from open jobs, average pay, homes with
 room, residents' wellbeing and approval (shown in the Almanac's Migration section).
