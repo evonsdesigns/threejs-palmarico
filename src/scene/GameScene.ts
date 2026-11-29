@@ -3,6 +3,7 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
 import { parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
+import { parseLeader } from "../logic/leader";
 import { overlayColor, overlayScore } from "../logic/overlays";
 import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
@@ -147,7 +148,7 @@ class GameScene {
     const state = game.getSnapshot();
     this.residents.sync(state);
     return parseWorldSave({
-      version: 22, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
+      version: 23, savedAt: new Date().toISOString(), game: game.createSave(), terrain: this.terrain.createSave(),
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
@@ -656,6 +657,8 @@ class GameScene {
     game.initializeIsland(placed, { money: startingMoney(this.setup, import.meta.env.DEV, devStartingMoney), population: this.setup.population });
     const stability = stabilityDetails[this.setup.stability];
     if (stability.approval || stability.rebels) game.setSimulationModifiers({ approvalModifier: stability.approval, rebelsModifier: stability.rebels });
+    const leader = parseLeader(new URLSearchParams(window.location.search));
+    if (leader) game.setLeader(leader);
   }
 
   // Lays out one of every building in packed rows; coastal buildings go on the eastern shore, facing the sea.

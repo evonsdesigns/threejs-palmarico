@@ -49,6 +49,8 @@ export interface IslandModifiers {
   halfPriceBuildingTypes: BuildingType[];
   protectedSuperpowers: ("us" | "ussr")[];
   factionShareMultipliers: Partial<Record<FactionId, number>>;
+  /** Output multipliers for particular production buildings (leader background). */
+  outputMultipliers?: Partial<Record<BuildingType, number>>;
 }
 
 export const defaultIslandModifiers: IslandModifiers = {
@@ -86,6 +88,7 @@ export const defaultIslandModifiers: IslandModifiers = {
   halfPriceBuildingTypes: [],
   protectedSuperpowers: [],
   factionShareMultipliers: {},
+  outputMultipliers: {},
 };
 
 const clamp = (value: number, min = 0, max = 100) => Math.max(min, Math.min(max, value));

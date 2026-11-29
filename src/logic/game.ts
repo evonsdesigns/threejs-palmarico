@@ -13,6 +13,7 @@ import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import { applyLeader, flawFunding, leaderProblem, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
@@ -466,6 +467,8 @@ export interface GameSnapshot {
   /** Meals eaten so far this month, and last month's food report. */
   mealsEaten: number;
   foodReport: FoodReport;
+  /** El Presidente's dossier, chosen at setup. */
+  leader: Leader | null;
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
@@ -628,7 +631,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const buildingOperation = buildingStaffing.map((staff, index) =>
     buildingEffects[placed[index].type].powerDemand && !powered[index] ? 0 : staff);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
-    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) : operation);
+    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) : operation);
 
   const goods = Object.fromEntries(goodNames.map((good) => [good, { produced: 0, processed: 0 }])) as Record<Good, { produced: number; processed: number }>;
   placed.forEach((building, index) => {
@@ -887,7 +890,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport,
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -2028,6 +2031,19 @@ export class GameState {
       ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
       notice: gameOver ?? `Election won with ${vote}% of the vote.${rigged ? " Fraud damaged liberty, intellectual respect and U.S. relations." : " A fair election strengthened democracy."}`,
     });
+  }
+
+  /** Applies El Presidente's dossier once, at the start of a reign. */
+  setLeader(leader: Leader): string | null {
+    const problem = leaderProblem(leader);
+    if (problem) return problem;
+    if (this.state.leader) return "El Presidente's dossier is already set.";
+    this.baseModifiers = applyLeader(this.baseModifiers, leader);
+    const modifiers = this.effectiveModifiers();
+    const money = this.state.money + leader.flaws.length * flawFunding;
+    if (leader.flaws.length) this.note("other", leader.flaws.length * flawFunding);
+    this.update({ leader, money, ...this.simulate(this.state.placed, this.state.population, money, this.state.educated, modifiers) });
+    return null;
   }
 
   setSimulationModifiers(patch: Partial<IslandModifiers>) {

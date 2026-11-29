@@ -21,3 +21,10 @@
 .game-menu__setup .game-menu__check { display: flex; align-items: center; gap: 6px; }
 .game-menu__seed { display: flex; gap: 4px; }
 .game-menu__seed input { flex: 1; min-width: 0; }
+.game-menu__dossier { border: 1px solid #92795b; margin: 6px 0; padding: 4px 6px; }
+.game-menu__dossier legend { font: bold 12px Georgia, serif; padding: 0 4px; }
+.game-menu__dossier [role="group"] { margin: 4px 0; }
+.game-menu__dossier [role="group"] > span { display: block; font-weight: bold; }
+.game-menu__setup .game-menu__dossier .game-menu__check { align-items: baseline; margin: 2px 0; }
+.game-menu__dossier small { color: #c8b897; }
+.game-menu__hint { color: #c8b897; margin: 0 0 4px; }

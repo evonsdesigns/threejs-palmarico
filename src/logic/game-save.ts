@@ -14,6 +14,7 @@ import { housingModes, isHome, maintenanceModes } from "./housing";
 import { chargesForVisits, maxServicePrice } from "./services";
 import { ledgerCategories, ledgerHistoryMonths } from "./ledger";
 import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
+import { backgroundIds, flawIds, maxFlaws, maxTraits, riseIds, traitIds } from "./leader";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
 
 export type SavedGameState = Pick<GameSnapshot,
@@ -27,7 +28,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
-  "foodStocks" | "mealsEaten" | "foodReport"
+  "foodStocks" | "mealsEaten" | "foodReport" | "leader"
 >;
 
 export interface GameSave {
@@ -60,6 +61,7 @@ function modifiersParser(buildingType: Parser<GameSnapshot["placed"][number]["ty
     cancelElections: booleanValue, closedBuildingTypes: arrayValue(buildingType),
     halfPriceBuildingTypes: arrayValue(buildingType), protectedSuperpowers: arrayValue(enumValue(["us", "ussr"] as const)),
     factionShareMultipliers: dictionaryValue(nonnegative, (key) => factionIds.some((id) => id === key)),
+    outputMultipliers: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
   });
 }
 
@@ -153,6 +155,10 @@ export function parseGameSave(value: unknown): GameSave {
       tourismCredit: numberValue(0, 1000),
       foodStocks: dictionaryValue(numberValue(-1, 1000), numericKey),
       mealsEaten: count,
+      leader: nullable(objectValue({
+        background: enumValue(backgroundIds), rise: enumValue(riseIds),
+        traits: arrayValue(enumValue(traitIds), maxTraits), flaws: arrayValue(enumValue(flawIds), maxFlaws),
+      })),
       foodReport: objectValue({ produced: numberValue(0, 1e9), eaten: count, stored: numberValue(0, 1e9), hungry: count, starved: count }),
       islandHistory: arrayValue(objectValue({
         month: monthIndex, population: count, approval: score, treasury: number, net: number,
@@ -418,5 +424,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
-  "foodStocks", "mealsEaten", "foodReport",
+  "foodStocks", "mealsEaten", "foodReport", "leader",
 ];

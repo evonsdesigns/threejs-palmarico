@@ -4,6 +4,8 @@ import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type S
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
 import { difficulties, difficultyDetails, parseSetup, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, type Difficulty, type Stability } from "../logic/setup";
+import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
+import { factionName } from "../logic/politics";
 import "./game-menu.css";
 
 const GameMenu: React.FC<{
@@ -23,6 +25,9 @@ const GameMenu: React.FC<{
     const current = parseSetup(new URLSearchParams(window.location.search));
     return { seed: current.seed, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
   });
+  const [leader, setLeader] = useState<Leader>(() => parseLeader(new URLSearchParams(window.location.search)) ?? { background: "planter", rise: "landslide", traits: [], flaws: [] });
+  const toggle = <T extends string>(list: T[], id: T, limit: number) => list.includes(id) ? list.filter((item) => item !== id) : list.length < limit ? [...list, id] : list;
+  const factionTotals = Object.entries(leaderFactionTotals(leader)).filter(([, value]) => value);
   const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | "housing" | null>(null);
   useEffect(() => {
     let active = true;
@@ -206,11 +211,41 @@ const GameMenu: React.FC<{
               {stabilities.map((value) => <option key={value} value={value}>{stabilityDetails[value].label}</option>)}
             </select>
           </label>
+          <fieldset className="game-menu__dossier">
+            <legend>El Presidente's dossier</legend>
+            <label>Background
+              <select value={leader.background} onChange={(event) => setLeader({ ...leader, background: event.target.value as BackgroundId })}>
+                {backgroundIds.map((id) => <option key={id} value={id}>{backgrounds[id].label}</option>)}
+              </select>
+            </label>
+            <p className="game-menu__hint">{backgrounds[leader.background].summary}</p>
+            <label>Rise to power
+              <select value={leader.rise} onChange={(event) => setLeader({ ...leader, rise: event.target.value as RiseId })}>
+                {riseIds.map((id) => <option key={id} value={id}>{rises[id].label}</option>)}
+              </select>
+            </label>
+            <p className="game-menu__hint">{rises[leader.rise].summary}</p>
+            <div role="group" aria-label={`Traits, up to ${maxTraits}`}>
+              <span>Traits (up to {maxTraits})</span>
+              {traitIds.map((id: TraitId) => <label key={id} className="game-menu__check" title={traits[id].summary}>
+                <input type="checkbox" checked={leader.traits.includes(id)} disabled={!leader.traits.includes(id) && leader.traits.length >= maxTraits}
+                  onChange={() => setLeader({ ...leader, traits: toggle(leader.traits, id, maxTraits) })} /> {traits[id].label} <small>{traits[id].summary}</small></label>)}
+            </div>
+            <div role="group" aria-label={`Flaws, up to ${maxFlaws}`}>
+              <span>Flaws (up to {maxFlaws}, +${flawFunding.toLocaleString()} each)</span>
+              {flawIds.map((id: FlawId) => <label key={id} className="game-menu__check" title={flaws[id].summary}>
+                <input type="checkbox" checked={leader.flaws.includes(id)} disabled={!leader.flaws.includes(id) && leader.flaws.length >= maxFlaws}
+                  onChange={() => setLeader({ ...leader, flaws: toggle(leader.flaws, id, maxFlaws) })} /> {flaws[id].label} <small>{flaws[id].summary}</small></label>)}
+            </div>
+            <p className="game-menu__hint">Faction respect: {factionTotals.length ? factionTotals.map(([id, value]) => `${factionName(id as never)} ${value > 0 ? "+" : "−"}${Math.abs(value)}`).join(", ") : "no change"}</p>
+          </fieldset>
           <label className="game-menu__check"><input type="checkbox" checked={setup.sandbox} onChange={(event) => setSetup({ ...setup, sandbox: event.target.checked })} /> Sandbox ($1,000,000 treasury)</label>
           <div>
             <button type="button" onClick={() => {
               const url = new URL(window.location.href);
-              url.search = setupParams(setup).toString().replace(/=(&|$)/g, "$1");
+              const params = setupParams(setup);
+              leaderParams(leader, params);
+              url.search = params.toString().replace(/=(&|$)/g, "$1");
               window.location.assign(url.href);
             }}>Start new island</button>
             <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>

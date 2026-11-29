@@ -157,6 +157,14 @@ budgets; Spring Break brings 30% more budget travelers on one-month stays; Mardi
 lets guests fit in a third attraction; Headliner, the Pan-Caribbean Games and the World
 Geographic package raise the tourism rating and so arrivals.
 
+**El Presidente's dossier.** The New island form chooses a background, a rise to power,
+up to two traits and up to two flaws. Each choice has permanent, listed effects:
+faction respect, U.S. and Soviet relations, approval, liberty, crime, tourism, export
+prices, construction and factory costs, schooling speed, or the output of farms,
+ranches, mines and logging camps. Flaws are pure drawbacks but each adds $1,500 to the
+starting treasury. The form totals faction respect as you choose; the Almanac lists
+the dossier during play, and it travels in the URL so Restart keeps it.
+
 **Food and hunger.** Farms, ranches and wharves stock meals in their own pantries (up
 to 40) and staffed markets buy from the nearest producers (up to 80). A fifth of stored
 meals spoils each month and every meal eaten takes one, so an island needs steady food
@@ -379,7 +387,7 @@ draw call per tile.
 Citizen details also show a persistent generated name, calendar age, birthplace
 and actual personal cash. Bribe pays its target $1,000 once; Tax Cut pays every
 resident $100 once. Cash survives expiry of the temporary respect effects and
-save/load. Version-1/2 saves migrate to version 22 without replaying historical
+save/load. Version-1/2 saves migrate to version 23 without replaying historical
 edict payments; version 1 receives generated adult profiles and zero initial cash.
 
 New normal islands use individual employment: one qualified job per citizen,

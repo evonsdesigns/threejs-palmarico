@@ -162,6 +162,7 @@ export function combineEdictModifiers(base: SimulationModifiers, activeIds: Edic
     superpowerAdjustments: { ...base.superpowerAdjustments },
     factionAdjustments: { ...base.factionAdjustments },
     factionShareMultipliers: { ...base.factionShareMultipliers },
+    outputMultipliers: { ...base.outputMultipliers },
     closedBuildingTypes: [...base.closedBuildingTypes],
     halfPriceBuildingTypes: [...base.halfPriceBuildingTypes],
     protectedSuperpowers: [...base.protectedSuperpowers],

@@ -7,6 +7,7 @@ import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
 import { supportShift } from "../logic/history";
 import { personalTourism } from "../logic/tourism";
+import { leaderOptions } from "../logic/leader";
 import { overlayDetails, overlayIds } from "../logic/overlays";
 import HistoryChart from "./HistoryChart";
 
@@ -118,6 +119,11 @@ const Almanac: React.FC = () => {
         {state.electionHistory.length > 0 && <div>Elections: {state.electionHistory.slice(-5).map((result) => `${electionDate(result.heldAt)} ${result.won ? "won" : "lost"} ${result.vote}%${result.rigged ? " (rigged)" : ""}`).join(" · ")}</div>}
         {state.policyLog.length > 0 && <div>Recent decisions: {state.policyLog.slice(-5).reverse().map((entry) => `${electionDate(entry.month)} ${entry.text}`).join(" · ")}</div>}
       </div>
+      {state.leader && <div className="almanac__section" aria-label="El Presidente">
+        <strong>El Presidente</strong>
+        {leaderOptions(state.leader).map((option, index) => <div key={index}>
+          <b>{index === 0 ? "Background" : index === 1 ? "Rise to power" : index < 2 + state.leader!.traits.length ? "Trait" : "Flaw"}:</b> {option.label} — {option.summary}</div>)}
+      </div>}
       {state.housingMode === "market" && <div className="almanac__section" aria-label="Food">
         <strong>Food</strong>
         <div>Last month: {state.foodReport.produced.toFixed(0)} meals produced, {state.foodReport.eaten} eaten, {state.foodReport.stored} stored</div>

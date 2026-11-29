@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 22;
+  version: 23;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -232,7 +232,13 @@ export function parseWorldSave(value: unknown): WorldSave {
     const state = recordValue(game.state, "save.game.state");
     value = { ...migrated, version: 12, game: { ...game, state: { ...state, paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0 } } };
   }
-  if ([13, 14, 15, 16, 17, 18, 19, 20, 21].some((version) => source.version === version)) value = { ...recordValue(value, "save"), version: 22 };
+  if ([13, 14, 15, 16, 17, 18, 19, 20, 21, 22].some((version) => source.version === version)) value = { ...recordValue(value, "save"), version: 23 };
+  if (typeof source.version === "number" && source.version < 23) {
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    if (state.leader === undefined) value = { ...migrated, game: { ...game, state: { ...state, leader: null } } };
+  }
   if (typeof source.version === "number" && source.version < 22) {
     const migrated = recordValue(value, "save");
     const game = recordValue(migrated.game, "save.game");
@@ -289,7 +295,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     const year = numberValue(1950, 50000, true)(state.year, "save.game.state.year");
     const month = numberValue(1, 12, true)(state.month, "save.game.state.month");
     const money = numberValue()(state.money, "save.game.state.money");
-    value = { ...migrated, version: 22, game: { ...game, state: {
+    value = { ...migrated, version: 23, game: { ...game, state: {
       ...state, ledger: state.ledger ?? { month: year * 12 + month - 1, opening: money, entries: {} }, ledgerHistory: state.ledgerHistory ?? [],
     } } };
   }
@@ -300,7 +306,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([22] as const), savedAt: stringValue,
+    version: enumValue([23] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),

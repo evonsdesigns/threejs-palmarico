@@ -174,6 +174,18 @@ of citizens and election support. `HistoryChart` draws one statistic as a single
 with a hover crosshair and readout, min/max and date labels, a midline, a zero line for
 net income and a table view.
 
+## Leader dossier
+
+`leader.ts` defines backgrounds, rises to power, traits (up to 2) and flaws (up to 2)
+as `LeaderEffect`s. `applyLeader` folds a dossier into the base modifiers once:
+faction respect, superpower adjustments, approval, liberty, crime, tourism, protest and
+rebel chances and monthly income add; tourism income, export price, cost, education,
+factory upkeep, crime rate and productivity multiply; and `outputMultipliers` scale
+`buildingProductivity` for particular producers (farms and ranches, mines and logging
+camps). `GameState.setLeader` validates with `leaderProblem`, applies it only once, adds
+$1,500 per flaw to the treasury and stores `leader` (saves version 23). The scene reads
+the dossier from the URL (`background`, `rise`, `traits`, `flaws`).
+
 ## Food stocks and hunger
 
 `food.ts` runs on market-housing islands after rent each month. `restockPantries`
@@ -415,13 +427,13 @@ allocators, partial-month time, warning state and permanent policy modifiers.
 `GameState.restoreSave` validates before changing state and recalculates economy,
 staffing, power and political ratings; derived arrays are not trusted input.
 Tourist registrations must match recalculated accommodation counts.
-`world-save.ts` defines version 22 of the complete JSON island format, including
+`world-save.ts` defines version 23 of the complete JSON island format, including
 terrain heights/types/locks, surviving tree appearances, camera/daylight/grid state
 and resident/officer routines. Unknown versions and fields, broken dimensions,
 duplicate IDs, invalid references, overlapping buildings and out-of-bounds routines
 are rejected. Overlap validation indexes occupied tiles rather than comparing
 every pair of buildings, keeping large road networks practical to save.
-Version-1 files explicitly migrate to version 22: profiles receive
+Version-1 files explicitly migrate to version 23: profiles receive
 deterministic adult names/ages, a migration-date arrival record and zero cash.
 Historical bribes/tax cuts are not replayed; version-2 profiles keep their names,
 dates and cash. Both formats preserve pooled operation until explicit conversion,
