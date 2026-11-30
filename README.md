@@ -50,7 +50,9 @@ facing the sea (see `docs/game-info.md`). Press `[` or `]`, or right-click, whil
 placing to rotate the building 90 degrees, which swaps its width and length.
 Move the cursor over dry land and click to mark a construction site; the price is charged once at placement. Green previews indicate valid sites; red previews
 indicate an obstruction (another building or a resident), terrain too steep to grade, rock, water, or insufficient funds. Press
-Escape or click the selected building again to cancel.
+Escape or click the selected building again to cancel. Buildings need **one clear tile on
+every side** (diagonals included) so they never touch; roads, fountains, statues and
+substations are exempt and may stand right beside anything.
 
 On a normal island each new building (except roads and automatic shacks) starts
 as a **construction site** and provides no jobs, housing, services or production

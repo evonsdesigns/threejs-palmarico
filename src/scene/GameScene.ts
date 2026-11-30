@@ -8,8 +8,8 @@ import { overlayColor, overlayScore } from "../logic/overlays";
 import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingCost, buildingFootprint, buildings, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
-import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
+import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
+import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
 import { WaterScene } from "./water";
@@ -1086,8 +1086,8 @@ class GameScene {
     // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
     if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
     if (definition.id !== "road" && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
-    if (placedBuildings.some((placed) => !(definition.id === "road" && placed.type === "road")
-      && footprintsOverlap(footprint, buildingFootprint(placed)))) return "There is another building in the way.";
+    const conflict = placementConflict(definition.id, footprint, placedBuildings);
+    if (conflict) return conflict;
     if (avoidFields) {
       for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {
         for (let z = footprint.minZ; z < footprint.minZ + footprint.sizeZ; z++) {

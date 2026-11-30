@@ -20,6 +20,8 @@ still require implementation or substantial completion.
   Building and citizen inspection must remain in the bottom panel.
 - Keep the documented tile footprints and quarter-turn placement.
   [Footprint reference](docs/game-info.md); the rebuilt church is 2x4 tiles.
+  Buildings keep a one-tile gap from each other (`placementConflict`); roads, fountains,
+  statues and substations are exempt. The gap width is a Palmarico estimate.
 - Use original or appropriately licensed assets. Document balance approximations
   rather than presenting guessed values as recovered original-game formulas.
 

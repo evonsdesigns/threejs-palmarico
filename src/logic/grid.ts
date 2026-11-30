@@ -259,6 +259,11 @@ export function footprintsOverlap(a: GridFootprint, b: GridFootprint): boolean {
     && a.minZ < b.minZ + b.sizeZ && a.minZ + a.sizeZ > b.minZ;
 }
 
+/** Does `b` come within `gap` tiles of `a` (edges touching count as within one tile)? */
+export function footprintsCrowd(a: GridFootprint, b: GridFootprint, gap: number): boolean {
+  return footprintsOverlap({ minX: a.minX - gap, minZ: a.minZ - gap, sizeX: a.sizeX + gap * 2, sizeZ: a.sizeZ + gap * 2 }, b);
+}
+
 export function footprintIntersectsCircle(footprint: GridFootprint, x: number, z: number, radius: number): boolean {
   const minX = footprint.minX * GRID_TILE_SIZE;
   const minZ = footprint.minZ * GRID_TILE_SIZE;

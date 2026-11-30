@@ -1,4 +1,4 @@
-import { footprintAt, footprintsOverlap, GRID_TILE_SIZE, rotatedTiles, type GridFootprint, type GridTile, type Rotation } from "./grid";
+import { footprintAt, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, rotatedTiles, type GridFootprint, type GridTile, type Rotation } from "./grid";
 import { buildingEffects, type Good } from "./building-effects";
 import { calculateIsland, defaultIslandModifiers, type FactionStateMap, type IslandModifiers, type IslandRatings } from "./island";
 import { combineEdictModifiers, currentMonthIndex, citizenOrderSource, detentionSite, edictDefinitions, edictCost, edictUnavailableReason, type EdictId } from "./edicts";
@@ -212,6 +212,27 @@ export function buildingUpkeep(building: PlacedBuilding): number {
 export function buildingFootprint(building: Pick<PlacedBuilding, "type" | "x" | "z" | "rotation">): GridFootprint {
   const [sizeX, sizeZ] = rotatedTiles(buildings.find((item) => item.id === building.type)!.tiles, building.rotation ?? 0);
   return footprintAt(building.x, building.z, sizeX, sizeZ);
+}
+
+/** Clear tiles kept on every side of a building, so walkers can reach doors and buildings never touch. */
+export const buildingGap = 1;
+/** Roads, fountains, statues and substations have no doors and may stand right against other buildings. */
+const gapExempt: ReadonlySet<BuildingType> = new Set(["road", "small-fountain", "large-fountain", "statue", "electric-substation"]);
+
+/**
+ * Why a building cannot go on `footprint` among the placed buildings, or null: it may not
+ * overlap another building, and ordinary buildings need a one-tile gap between them.
+ * Roads may overlap other roads.
+ */
+export function placementConflict(type: BuildingType, footprint: GridFootprint, placed: readonly Pick<PlacedBuilding, "type" | "x" | "z" | "rotation">[]): string | null {
+  let crowded = false;
+  for (const other of placed) {
+    if (type === "road" && other.type === "road") continue;
+    const theirs = buildingFootprint(other);
+    if (footprintsOverlap(footprint, theirs)) return "There is another building in the way.";
+    if (!gapExempt.has(type) && !gapExempt.has(other.type) && footprintsCrowd(footprint, theirs, buildingGap)) crowded = true;
+  }
+  return crowded ? "Buildings need a one-tile gap between them." : null;
 }
 
 export const starterBuildings: readonly BuildingType[] = ["palace", "farm"];
