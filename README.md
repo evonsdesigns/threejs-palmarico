@@ -92,7 +92,10 @@ luxury house 90) and a rent you can set from $0 to $30 per household per month.
 Households can afford rent up to an estimated 30% of their wages plus a twelfth of
 their savings; the richest choose first and take the best home with room for the
 whole household, and anyone who cannot afford a home builds a free shack. Rent is
-paid monthly from residents' cash into the treasury. Home quality sets each
+paid monthly from residents' cash into the treasury. A shack left empty for a year
+falls into rubble that houses nobody and spoils the view until you demolish it, which
+is free, so building better homes and waiting is cheaper than bulldozing occupied
+shacks. Home quality sets each
 citizen's housing satisfaction, which feeds their respect and election support.
 Each rented home also has a **maintenance** level (minimal upkeep −10 quality at half
 upkeep, well kept +10 quality at 1.75× upkeep) and a one-time **modern amenities**
@@ -284,7 +287,8 @@ minimap and island stats; they no longer open side popups. Building inspection
 shows finances, service visits/quality, staffing and available operating options.
 Use **Demolish building** in that same bottom panel, then confirm or keep the
 building. Removal is immediate for now and does not refund construction costs.
-Residents relocate (or build shacks if needed), unfinished visits stop, affected
+Residents are evicted: they move to another home (or build shacks if needed) and
+resent it, losing up to 15 respect that fades over a year. Unfinished visits stop, affected
 security orders refund their reserved funds, and inmates in a removed prison are
 released. The palace and pre-placed historic landmarks are protected.
 Open the small **Game menu** button beside the pause control to save/load three

@@ -11,6 +11,7 @@ import { buildCondominium } from "./models/condominium";
 import { buildLuxuryHouse } from "./models/luxury-house";
 import { buildRanch } from "./models/ranch";
 import { buildShack } from "./models/shack";
+import { buildRubble } from "./models/rubble";
 import { buildPub } from "./models/pub";
 import { buildRestaurant } from "./models/restaurant";
 import { buildFarm } from "./models/farm";
@@ -90,6 +91,7 @@ const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => voi
   "luxury-house": buildLuxuryHouse,
   "ranch": buildRanch,
   "shack": buildShack,
+  "rubble": buildRubble,
   "pub": buildPub,
   "restaurant": buildRestaurant,
   farm: (kit, crop) => buildFarm(kit, crop),

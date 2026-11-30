@@ -26,7 +26,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" |
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
   "foodStocks" | "mealsEaten" | "foodReport" | "leader"
 >;
@@ -90,6 +90,7 @@ export function parseGameSave(value: unknown): GameSave {
     soil: optional(dictionaryValue(numberValue(0, 1), (key) => farmCrops.some((crop) => crop === key))),
     cropReadyAt: optional(monthIndex),
     sownAt: optional(monthIndex),
+    vacantSince: optional(monthIndex),
     deposit: optional(dictionaryValue(numberValue(0, 100000), (key) => mineResources.some((resource) => resource === key))),
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
@@ -167,6 +168,7 @@ export function parseGameSave(value: unknown): GameSave {
       }), 60),
       tourismReputation: score,
       crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
+      evictions: arrayValue(objectValue({ citizenId: idValue, month: monthIndex }), 100000),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
         attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
@@ -424,7 +426,7 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
-  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog",
+  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader",
 ];

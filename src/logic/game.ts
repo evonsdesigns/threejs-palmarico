@@ -29,7 +29,7 @@ import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, empl
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { advanceSite, constructionCrews, constructionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
-export type BuildingType = "palace" | "shack" | "house" | "farm" | "market" | "clinic"
+export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "market" | "clinic"
   | "apartment" | "condominium" | "luxury-house" | "bunkhouse" | "country-house"
   | "bungalow" | "ranch" | "tenement" | "pub" | "restaurant" | "teamsters-office"
   | "jewelry-factory" | "furniture-factory" | "cigar-factory" | "rum-distillery" | "lumber-mill" | "cannery"
@@ -127,6 +127,7 @@ export interface BuildingDefinition {
 export const buildings: BuildingDefinition[] = [
   { id: "palace", name: "Palace", icon: "♜", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [6, 5], description: "The island's seat of government." },
   { id: "shack", name: "Shack", icon: "⌂", cost: 0, upkeep: 0, jobs: 0, housing: 2, food: 0, revenue: 0, tiles: [1, 1], description: "Informal shelter for 2 residents." },
+  { id: "rubble", name: "Shack Rubble", icon: "░", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "An abandoned shack that fell apart. Demolish it to clear the lot for free." },
   { id: "house", name: "House", icon: "⌂", cost: 400, upkeep: 10, jobs: 0, housing: 8, food: 0, revenue: 0, tiles: [2, 3], description: "Homes for 8 residents." },
   { id: "apartment", name: "Apartment", icon: "▦", cost: 1200, upkeep: 40, jobs: 0, housing: 24, food: 0, revenue: 0, tiles: [4, 3], description: "Homes for 24 residents." },
   { id: "tenement", name: "Tenement", icon: "▦", cost: 800, upkeep: 30, jobs: 0, housing: 32, food: 0, revenue: 0, tiles: [4, 3], description: "Inexpensive homes for 32 residents." },
@@ -283,7 +284,21 @@ export interface PlacedBuilding {
   importInputs?: boolean;
   /** Set while construction crews are still raising the building; it provides nothing yet. */
   underConstruction?: true;
+  /** Shacks only: month the last resident left; an abandoned shack collapses into rubble after a year. */
+  vacantSince?: number;
 }
+
+/** A citizen whose home was demolished while they lived there. */
+export interface Eviction {
+  citizenId: number;
+  month: number;
+}
+
+/** Months an empty shack stands before it falls into rubble (the manual says about a year). */
+export const shackCollapseMonths = 12;
+/** Respect lost by a citizen whose home is bulldozed, fading over `evictionMonths`. */
+export const evictionRespect = 15;
+export const evictionMonths = 12;
 
 export interface WorldBuilding extends PlacedBuilding {
   readonly id: number;
@@ -496,6 +511,8 @@ export interface GameSnapshot {
   leader: Leader | null;
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
+  /** Citizens recently evicted when their home was demolished. */
+  evictions: Eviction[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -921,7 +938,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1834,9 +1851,63 @@ export class GameState {
     if (error) return error;
     const building = this.state.placed.find((item) => item.id === buildingId)!;
     if (building.underConstruction) return this.cancelConstruction(buildingId);
+    if (building.type === "rubble") {
+      this.removeBuildings(new Set([buildingId]), "Rubble cleared; the lot is free to build on.");
+      return null;
+    }
     const name = buildings.find((item) => item.id === building.type)!.name;
-    this.removeBuildings(new Set([buildingId]), `${name} demolished. No construction refund.`);
+    const evicted = this.residentsOf(buildingId);
+    const month = currentMonthIndex(this.state);
+    if (evicted.length) this.update({
+      evictions: [...this.state.evictions.filter((entry) => !evicted.includes(entry.citizenId)), ...evicted.map((citizenId) => ({ citizenId, month }))],
+    });
+    this.removeBuildings(new Set([buildingId]), evicted.length
+      ? `${name} demolished; ${evicted.length} resident${evicted.length === 1 ? " was" : "s were"} evicted and will look for another home or build a shack.`
+      : `${name} demolished. No construction refund.`);
     return null;
+  }
+
+  /** Citizens who live in a building now (evicted if it is demolished). */
+  residentsOf(buildingId: number): number[] {
+    const index = this.state.placed.findIndex((item) => item.id === buildingId);
+    if (index < 0 || !isHome(this.state.placed[index].type)) return [];
+    return planCitizenAssignments(this.state).flatMap((plan, resident) => plan.home === index ? [this.state.citizenIds[resident]] : []);
+  }
+
+  /**
+   * Empty shacks are marked vacant; one that stays empty for a year collapses into rubble,
+   * which houses nobody until it is cleared. Old evictions are forgotten.
+   */
+  private advanceShacks() {
+    if (this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const occupied = new Set(planCitizenAssignments(this.state).flatMap((plan) => plan.home === null ? [] : [plan.home]));
+    let collapsed = 0;
+    let changed = false;
+    const placed = this.state.placed.map((building, index): WorldBuilding => {
+      if (building.type !== "shack") return building;
+      if (occupied.has(index)) {
+        if (building.vacantSince === undefined) return building;
+        changed = true;
+        const { vacantSince: _, ...rest } = building;
+        return rest;
+      }
+      if (building.vacantSince === undefined) {
+        changed = true;
+        return { ...building, vacantSince: month };
+      }
+      if (month - building.vacantSince < shackCollapseMonths) return building;
+      changed = true;
+      collapsed++;
+      return { id: building.id, type: "rubble", x: building.x, z: building.z, ...(building.rotation === undefined ? {} : { rotation: building.rotation }) };
+    });
+    const present = new Set(this.state.citizenIds);
+    const evictions = this.state.evictions.filter((entry) => month - entry.month < evictionMonths && present.has(entry.citizenId));
+    this.update({
+      ...(evictions.length !== this.state.evictions.length ? { evictions } : {}),
+      ...(changed ? { placed, ...this.simulate(placed) } : {}),
+      ...(collapsed ? { notice: `${collapsed} abandoned shack${collapsed === 1 ? " has" : "s have"} fallen into rubble. Demolish rubble to clear it for free.` } : {}),
+    });
   }
 
   private removeBuildings(ids: ReadonlySet<number>, notice: string, constructionRefund = 0) {
@@ -2440,7 +2511,7 @@ export class GameState {
       return error === null;
     }
     const definition = buildings.find((item) => item.id === type)!;
-    if (type === "palace" || type === "shack") {
+    if (type === "palace" || type === "shack" || type === "rubble") {
       this.notify(type === "palace" ? "The island already has a palace." : "Residents build shacks themselves when they need shelter.");
       return false;
     }
@@ -2730,6 +2801,7 @@ export class GameState {
     this.advanceRebellion();
     this.advanceEmigration();
     this.advanceLifeMonth();
+    this.advanceShacks();
     this.advanceElectionMonth();
     this.closeLedgerMonth();
   }

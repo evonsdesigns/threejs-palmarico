@@ -29,6 +29,7 @@ export const buildingEffects: Record<BuildingType, BuildingEffect> = {
   road: none,
   palace: none,
   shack: none,
+  rubble: { beauty: -3 },
   house: none,
   farm: none,
   market: none,

@@ -107,6 +107,16 @@ them. `collectRent` runs after each month: each housed household pays its home's
 from members' cash (richest first, never below zero) and the treasury receives exactly
 what was paid (`lastRent`).
 
+Abandoned shacks and evictions (saves version 25): after each month `advanceShacks`
+marks a shack nobody lives in with `vacantSince`; reoccupying it clears the mark, and
+one still empty `shackCollapseMonths` (12) later becomes a `rubble` building, the
+manual's "deteriorate into rubble in a year". Rubble houses nobody, has beauty −3,
+cannot be built and is demolished for free. Because empty shacks still count as
+housing, the homeless move back into them before any new shack is built.
+Demolishing a home with residents (`residentsOf`) records an `Eviction` for each;
+`citizenStatus` subtracts `evictionRespect` (15), fading to 0 over `evictionMonths`
+(12), shown as "Evicted from home". Evictions older than a year are dropped.
+
 `housingSatisfaction` equals home quality (0 when homeless) and adds
 `(satisfaction − 40) / 6` to personal respect and election support. `thoughts.ts`
 lists up to six first-person reasons: needs below 35 (noting when no operating

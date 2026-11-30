@@ -296,8 +296,12 @@ stock is conserved and revenue is credited exactly once.
   Market housing (version 11) adds quality, settable rent, a wage-and-savings
   affordability rule and richest-first household choice; rent is really paid.
   Homes now have maintenance levels and a paid modern-amenities upgrade.
-- [ ] Support eviction, relocation, household displacement and abandoned-shack
+- [x] Support eviction, relocation, household displacement and abandoned-shack
   cleanup while respecting the manual's special shack rules.
+  Demolishing an occupied home evicts its residents (respect −15 fading over a year);
+  they rehome through the housing market or build shacks. Shacks empty for a year fall
+  into rubble that houses nobody and is cleared for free. Demolition stays instant
+  rather than waiting for a construction crew.
 - [x] Add personal housing/job satisfaction and local crime, liberty and
   environmental experience alongside the four existing service needs.
   Housing satisfaction from home quality now feeds respect and elections alongside

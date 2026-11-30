@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
+import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, evictionRespect, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
 import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
@@ -252,7 +252,9 @@ const BuildingDetails: React.FC = () => {
             <p className="inspection-note">Citizens pay this from their own cash for each completed visit; those who cannot afford it go elsewhere or stay home. Receipts replace the old monthly visitor estimate. Prices are estimates.</p>
           </>}
           {state.housingMode === "market" && building.type === "shack" && <p className="inspection-note">Shacks are free but poor (quality {housingQuality.shack}). Residents build them when they cannot afford any home with room.</p>}
-          {effect.beauty !== undefined && <p>Beauty: +{effect.beauty}</p>}
+          {building.type === "shack" && building.vacantSince !== undefined && <p role="status">Abandoned: it falls into rubble in {Math.max(1, building.vacantSince + shackCollapseMonths - currentMonthIndex(state))} month(s) unless someone moves back in.</p>}
+          {building.type === "rubble" && <p className="inspection-note">Nobody can live here. Demolish the rubble to clear the lot for free; until then it spoils the view nearby.</p>}
+          {effect.beauty !== undefined && <p>Beauty: {effect.beauty > 0 ? "+" : ""}{effect.beauty}</p>}
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
           <div className="inspection-demolition">
@@ -271,7 +273,7 @@ const BuildingDetails: React.FC = () => {
             ) : demolitionId === building.id ? (
               <>
                 <p role="status">Demolish {definition.name}? Removal is immediate, with no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
-                {displaced > 0 && <p>{displaced} resident(s) will need another home; shacks appear if housing is insufficient.</p>}
+                {displaced > 0 && <p>{displaced} resident(s) will be evicted and resent it for a year (respect −{evictionRespect}, fading); they need another home, and shacks appear if housing is insufficient.</p>}
                 {detained > 0 && <p>{detained} detainee(s) will be released.</p>}
                 {affectedOrders.length > 0 && <p>{affectedOrders.length} security order(s) will be cancelled and ${affectedOrders.reduce((sum, order) => sum + order.cost, 0)} refunded.</p>}
                 <div className="inspection-demolition__actions">

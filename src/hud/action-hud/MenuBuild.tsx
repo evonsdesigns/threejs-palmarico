@@ -7,7 +7,7 @@ import { buildings, type BuildingType } from "../../logic/game";
 
 // Every placeable building is available under its button id; the marketplace button builds a market.
 const availableBuildings: Record<string, BuildingType> = Object.fromEntries([
-  ...buildings.filter((item) => item.id !== "palace" && item.id !== "shack" && item.id !== "colonial-fort")
+  ...buildings.filter((item) => item.id !== "palace" && item.id !== "shack" && item.id !== "rubble" && item.id !== "colonial-fort")
     .map((item) => [item.id, item.id]),
   ["marketplace", "market"],
 ]);
