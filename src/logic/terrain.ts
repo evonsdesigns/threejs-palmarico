@@ -1,11 +1,14 @@
 import { GRID_TILE_SIZE, type GridFootprint, type Rotation } from "./grid";
-import { arrayValue, invalidSave, numberValue, objectValue } from "./save-validation";
+import { generateVeins, type OreVein } from "./ore-veins";
+import { arrayValue, enumValue, invalidSave, numberValue, objectValue, optional } from "./save-validation";
 
 export interface TerrainSave {
   size: number;
   heights: number[];
   types: number[];
   locked: number[];
+  /** Scattered ore veins; older saves have none. */
+  veins?: OreVein[];
 }
 
 export function parseTerrainSave(value: unknown): TerrainSave {
@@ -13,6 +16,10 @@ export function parseTerrainSave(value: unknown): TerrainSave {
     size: numberValue(2, 512, true), heights: arrayValue(numberValue(-1000, 1000), 263169),
     types: arrayValue(numberValue(0, 5, true), 262144),
     locked: arrayValue(numberValue(0, 2, true), 263169),
+    veins: optional(arrayValue(objectValue({
+      x: numberValue(-256, 256), z: numberValue(-256, 256), radius: numberValue(0.5, 8),
+      resource: enumValue(["gold", "iron", "bauxite"] as const), richness: numberValue(0, 1),
+    }), 1000)),
   })(value, "terrain");
   if (save.size % 2 || save.heights.length !== (save.size + 1) ** 2
     || save.locked.length !== save.heights.length || save.types.length !== save.size ** 2) {
@@ -120,6 +127,8 @@ export class Terrain {
   readonly types: Uint8Array;
   /** 0 free, 1 held by a tree (skirts leave it alone), 2 part of a graded building pad. */
   private readonly locked: Uint8Array;
+  /** Small ore veins on open land, in tile coordinates. */
+  veins: OreVein[] = [];
   private readonly listeners = new Set<(bounds: CornerBounds) => void>();
 
   constructor(size: number) {
@@ -132,7 +141,7 @@ export class Terrain {
   }
 
   createSave(): TerrainSave {
-    return { size: this.size, heights: Array.from(this.heights), types: Array.from(this.types), locked: Array.from(this.locked) };
+    return { size: this.size, heights: Array.from(this.heights), types: Array.from(this.types), locked: Array.from(this.locked), veins: this.veins.map((vein) => ({ ...vein })) };
   }
 
   restoreSave(value: unknown) {
@@ -141,6 +150,7 @@ export class Terrain {
     this.heights.set(save.heights);
     this.types.set(save.types);
     this.locked.set(save.locked);
+    this.veins = (save.veins ?? []).map((vein) => ({ ...vein }));
     this.listeners.forEach((listener) => listener({ minX: -this.half, maxX: this.half, minZ: -this.half, maxZ: this.half }));
   }
 
@@ -180,6 +190,8 @@ export class Terrain {
         terrain.types[terrain.tileIndex(tx, tz)] = terrainTypes.indexOf(type);
       }
     }
+    terrain.veins = generateVeins(mulberry32(seed ^ 0x5eed0a3), size, (tx, tz) => terrain.tileType(tx, tz),
+      (tx, tz) => terrain.tileCorners(tx, tz).reduce((sum, height) => sum + height, 0) / 4);
     return terrain;
   }
 
@@ -266,6 +278,7 @@ export class Terrain {
     terrain.heights.set(this.heights);
     terrain.types.set(this.types);
     terrain.locked.set(this.locked);
+    terrain.veins = this.veins.map((vein) => ({ ...vein }));
     return terrain;
   }
 

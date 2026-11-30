@@ -344,7 +344,10 @@ proper home; detained members or pending security orders keep it on the island.
 farms get `soil` suitability per crop over the footprint and its field ring (terrain
 preference table, coffee rewarded for altitude, other crops penalized above ~6 units,
 water and rock unusable); mines get `deposit` reserves in loads from rock share and
-altitude with deterministic positional noise (gold squared, so rarer); logging camps get
+altitude with deterministic positional noise (gold squared, so rarer), plus a seam of
+up to 1.2× the mineral's scale from any `ore-veins.ts` vein under the survey (veins are
+seeded per island on open, dry, non-rock land at least 14 tiles apart — iron 45%,
+bauxite 40%, gold 15% — stored in the terrain save and drawn as boulders); logging camps get
 `timber` (trees within 40 units, excluding the footprint); wharves get `fishing` 0.5–1.5
 from water share and depth in front; ranches start with 6 `livestock`.
 

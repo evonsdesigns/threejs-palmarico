@@ -31,6 +31,8 @@ import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
+import { createOreOutcrops } from "./ore-outcrops";
+import { veinAt } from "../logic/ore-veins";
 
 const FARM_FIELD_REACH = 2;
 
@@ -115,6 +117,8 @@ class GameScene {
   private readonly cropFields: THREE.Group[] = [];
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
+  private oreOutcrops: THREE.InstancedMesh | null = null;
+  private lastOutcropPlaced: PlacedBuilding[] | null = null;
   private placement: THREE.Vector3 | null = null;
   private readonly trees: THREE.Vector2[] = [];
   private readonly treeSlots = new WeakMap<THREE.Vector2, { instance: number; tileX: number; tileZ: number }>();
@@ -240,6 +244,8 @@ class GameScene {
     }
     this.syncGhost();
     this.syncCropFields();
+    this.lastOutcropPlaced = null;
+    this.syncOreOutcrops();
     this.syncConstruction(true);
     this.updateDaylight(0);
     this.renderer.shadowMap.needsUpdate = true;
@@ -276,6 +282,7 @@ class GameScene {
     game.subscribe(this.syncPlacedModels);
     game.subscribe(this.syncResidents);
     game.subscribe(this.syncCropFields);
+    game.subscribe(this.syncOreOutcrops);
     game.subscribe(this.syncShacks);
     game.subscribe(this.syncRotation);
     game.subscribe(this.syncConstruction);
@@ -296,6 +303,7 @@ class GameScene {
     this.addTrees();
     this.ready = true;
     this.syncCropFields();
+    this.syncOreOutcrops();
     this.syncGhost();
     this.syncResidents();
     this.renderer.domElement.dataset.ready = "true";
@@ -782,6 +790,8 @@ class GameScene {
         const px = (tx + 0.2 + jitter * 0.6) * GRID_TILE_SIZE;
         const pz = (tz + 0.8 - jitter * 0.6) * GRID_TILE_SIZE;
         if (Math.hypot(px, pz) < 30) continue;
+        // Ore veins sit in small clearings so their boulders can be seen.
+        if (this.terrain.veins.some((vein) => Math.hypot(tx + 0.5 - vein.x, tz + 0.5 - vein.z) < vein.radius + 1.5)) continue;
         if (footprints.some((footprint) => footprintIntersectsCircle(footprint, px, pz, 3))) continue;
         const height = this.terrainHeight(px, pz);
         if (height === null || height < 1.2) continue;
@@ -905,7 +915,7 @@ class GameScene {
         const type = this.terrain.tileType(x, z);
         if (!type) continue;
         const corners = this.terrain.tileCorners(x, z);
-        samples.push({ type, height: corners.reduce((sum, height) => sum + height, 0) / 4 });
+        samples.push({ type, height: corners.reduce((sum, height) => sum + height, 0) / 4, ore: veinAt(this.terrain.veins, x, z) });
       }
     }
     return samples;
@@ -1090,6 +1100,24 @@ class GameScene {
   }
 
   // Farms plant their crops on nearby open tiles, giving way to any building later placed over them.
+  /** Boulders marking scattered ore veins, cleared from under buildings. */
+  private syncOreOutcrops = () => {
+    if (this.restoring || !this.ready) return;
+    const { placed } = game.getSnapshot();
+    if (placed === this.lastOutcropPlaced) return;
+    this.lastOutcropPlaced = placed;
+    if (this.oreOutcrops) {
+      this.scene.remove(this.oreOutcrops);
+      this.oreOutcrops.geometry.dispose();
+      (this.oreOutcrops.material as THREE.Material).dispose();
+    }
+    const footprints = placed.map(buildingFootprint);
+    this.oreOutcrops = createOreOutcrops(this.terrain.veins, (x, z) => this.terrainHeight(x, z),
+      (x, z) => footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 1.5)));
+    this.scene.add(this.oreOutcrops);
+    this.renderer.shadowMap.needsUpdate = true;
+  };
+
   private syncCropFields = () => {
     if (this.restoring) return;
     const { placed } = game.getSnapshot();

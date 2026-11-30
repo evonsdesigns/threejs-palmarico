@@ -7,7 +7,12 @@ import type { TerrainType } from "./terrain";
  * Preferences, reserves and rates are Palmarico estimates; the strategy guide only
  * says crops suit different land, mines depend on deposits and logging uses trees.
  */
-export interface TileSample { type: TerrainType; height: number }
+export interface TileSample {
+  type: TerrainType;
+  height: number;
+  /** A scattered ore vein under this tile, if any. */
+  ore?: { resource: MineResource; strength: number } | null;
+}
 
 /** Survey taken when a resource building is placed; stored on the building. */
 export interface SiteSurvey {
@@ -50,10 +55,11 @@ export function cropTileScore(tile: TileSample, crop: FarmCrop): number {
   return clamp01(base + altitude);
 }
 
-/** How promising one tile is for mining, 0–1: rock and altitude. */
+/** How promising one tile is for mining, 0–1: rock and altitude, or a scattered vein. */
 export function oreTileScore(tile: TileSample): number {
   if (tile.type === "water") return 0;
-  return clamp01((tile.type === "rock" ? 0.6 : 0.1) + clamp01(tile.height / 12) * 0.4);
+  const ground = clamp01((tile.type === "rock" ? 0.6 : 0.1) + clamp01(tile.height / 12) * 0.4);
+  return tile.ore ? Math.max(ground, clamp01(0.45 + tile.ore.strength * 0.55)) : ground;
 }
 
 /** Suitability 0–1 of the surveyed land for each crop: the average tile score, unusable tiles counting as zero. */
@@ -68,7 +74,10 @@ function noise(x: number, z: number, salt: number) {
   return value - Math.floor(value);
 }
 
-/** Mineral reserves in loads, richer on rocky high ground. Gold is the rarest. */
+/**
+ * Mineral reserves in loads, richer on rocky high ground. Gold is the rarest. A scattered
+ * vein in the survey adds a rich seam of its own mineral, even on low ground.
+ */
 export function mineralDeposit(tiles: readonly TileSample[], x: number, z: number): Record<MineResource, number> {
   const rock = tiles.filter((tile) => tile.type === "rock").length / Math.max(1, tiles.length);
   const height = clamp01(tiles.reduce((sum, tile) => sum + tile.height, 0) / Math.max(1, tiles.length) / 12);
@@ -76,7 +85,9 @@ export function mineralDeposit(tiles: readonly TileSample[], x: number, z: numbe
   const scale: Record<MineResource, number> = { gold: 50, iron: 100, bauxite: 90 };
   return Object.fromEntries(mineResources.map((resource, salt) => {
     const chance = noise(x, z, salt + 1);
-    return [resource, Math.round(scale[resource] * richness * (resource === "gold" ? chance * chance : 0.4 + chance * 0.6))];
+    const ground = scale[resource] * richness * (resource === "gold" ? chance * chance : 0.4 + chance * 0.6);
+    const vein = tiles.reduce((sum, tile) => sum + (tile.ore?.resource === resource ? tile.ore.strength : 0), 0) / Math.max(1, tiles.length);
+    return [resource, Math.round(ground + scale[resource] * 1.2 * clamp01(vein * 4))];
   })) as Record<MineResource, number>;
 }
 

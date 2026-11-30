@@ -25,7 +25,7 @@ export const overlayDetails: Record<OverlayId, { label: string; legend: string }
   jobs: { label: "Jobs", legend: "Green has more nearby jobs than residents to fill them; red has many residents and few jobs." },
   profit: { label: "Profit", legend: "Each building's monthly income minus upkeep and wages: green earns, yellow breaks even, red loses money." },
   soil: { label: "Soil", legend: "How well each tile suits the farm crop selected in the build menu." },
-  ore: { label: "Ore", legend: "Promise for mining: rocky high ground is best." },
+  ore: { label: "Ore", legend: "Promise for mining: rocky high ground, and small veins scattered across the lowlands." },
 };
 
 type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll">>;

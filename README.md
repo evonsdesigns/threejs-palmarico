@@ -235,7 +235,9 @@ crop (bananas and sugar like jungle, corn and tobacco open grass, coffee hills) 
 yield from half to one and a half times the base harvest accordingly; changing crops
 means replanting, with no harvest for 3 months. Mines record finite reserves of gold
 (rare), iron and bauxite, richer on rocky high ground, and stop when the chosen ore
-runs out. Logging camps fell 2 nearby trees per load and you can watch the forest
+runs out. Small ore veins are also scattered across the lowlands, marked by clusters of
+tinted boulders (rusty for iron, red for bauxite, pale gold-flecked for gold): a mine on
+one finds a rich seam of that mineral, often richer than the mountains. Logging camps fell 2 nearby trees per load and you can watch the forest
 thin; about one tree regrows every two months, up to the original stand. Wharves
 catch more over open, deep water. Ranches start with 6 animals and the herd grows to
 20 while staffed, raising output. Inspect these buildings to see soil, reserves,
