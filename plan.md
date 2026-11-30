@@ -244,7 +244,7 @@ actual attendance and operating output agree; education is not allocated twice.
   depletion to the actual deposit under/near a mine.
   Mines record finite gold, iron and bauxite reserves surveyed from rock and altitude.
   Small ore veins (about 23 on the standard island) are scattered over open land, shown
-  by tinted boulders, and add a rich seam of their mineral to a mine's survey.
+  by a few small gray stones, and add a rich seam of their mineral to a mine's survey.
 - [x] Make logging consume nearby trees and support appropriate regrowth/replanting.
   Make fishing depend on suitable fishing grounds.
   Logging camps fell visible trees (2 per load) that slowly regrow; wharves yield by

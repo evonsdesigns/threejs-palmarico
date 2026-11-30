@@ -347,7 +347,7 @@ water and rock unusable); mines get `deposit` reserves in loads from rock share 
 altitude with deterministic positional noise (gold squared, so rarer), plus a seam of
 up to 1.2× the mineral's scale from any `ore-veins.ts` vein under the survey (veins are
 seeded per island on open, dry, non-rock land at least 14 tiles apart — iron 45%,
-bauxite 40%, gold 15% — stored in the terrain save and drawn as boulders); logging camps get
+bauxite 40%, gold 15% — stored in the terrain save and drawn as small gray stones); logging camps get
 `timber` (trees within 40 units, excluding the footprint); wharves get `fishing` 0.5–1.5
 from water share and depth in front; ranches start with 6 `livestock`.
 
