@@ -5,7 +5,7 @@ import { frontDirection, Terrain } from "../logic/terrain";
 import { parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
 import { parseLeader } from "../logic/leader";
 import { overlayColor, overlayScore } from "../logic/overlays";
-import { cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
@@ -32,6 +32,7 @@ import { Freighters } from "./ships";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
 import { createOreOutcrops } from "./ore-outcrops";
+import { currentMonthIndex } from "../logic/edicts";
 import { veinAt } from "../logic/ore-veins";
 
 const FARM_FIELD_REACH = 2;
@@ -73,7 +74,12 @@ class GameScene {
   private readonly scene = new THREE.Scene();
   private readonly buildingLights = new BuildingLights(this.scene);
   private readonly interiors = new InteriorOccupants(this.scene);
-  private readonly renderer = new THREE.WebGLRenderer({ antialias: true });
+  private readonly renderer = (() => {
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Construction sites reveal their structure from the ground up with a clipping plane.
+    renderer.localClippingEnabled = true;
+    return renderer;
+  })();
   private readonly camera = createCamera();
   private readonly controls: MapControls;
   private readonly sky: SkySunController;
@@ -117,6 +123,7 @@ class GameScene {
   private readonly cropFields: THREE.Group[] = [];
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
+  private lastFieldStages = "";
   private oreOutcrops: THREE.InstancedMesh | null = null;
   private lastOutcropPlaced: PlacedBuilding[] | null = null;
   private placement: THREE.Vector3 | null = null;
@@ -1120,9 +1127,15 @@ class GameScene {
 
   private syncCropFields = () => {
     if (this.restoring) return;
-    const { placed } = game.getSnapshot();
-    if (!this.ready || placed === this.lastFieldPlaced) return;
+    const state = game.getSnapshot();
+    const { placed } = state;
+    if (!this.ready) return;
+    // Fields are rebuilt when buildings change or a farm's crop reaches its next growth stage.
+    const month = currentMonthIndex(state);
+    const stages = placed.map((building) => building.type === "farm" ? cropGrowthStage(building, month).toFixed(2) : "").join(",");
+    if (placed === this.lastFieldPlaced && stages === this.lastFieldStages) return;
     this.lastFieldPlaced = placed;
+    this.lastFieldStages = stages;
     for (const field of this.cropFields.splice(0)) {
       this.scene.remove(field);
       this.disposeBuilding(field);
@@ -1156,7 +1169,7 @@ class GameScene {
         const height = this.terrainHeight(x, z);
         if (height === null) throw new Error("A crop tile extends beyond the island terrain.");
         return height;
-      });
+      }, cropGrowthStage(building, month));
       const field = kit.finish();
       this.cropFields.push(field);
       this.scene.add(field);

@@ -58,7 +58,9 @@ On a normal island each new building (except roads and automatic shacks) starts
 as a **construction site** and provides no jobs, housing, services or production
 until it is finished. Construction Office laborers walk to the site, fell any
 trees on the footprint, level the ground and then raise the structure under
-scaffolding. Each site takes up to 8 laborers, so several offices build several
+scaffolding: the building goes up from the ground in six courses, never stretched or
+popped into place. A new farm's fields start as bare tilled soil and the crop grows in
+over three months (the harvest timing itself is unchanged). Each site takes up to 8 laborers, so several offices build several
 sites at once; experienced laborers raise structures faster, while clearing and
 leveling run at the same rate for everyone. Without a staffed Construction Office
 a small palace crew (2 laborers) slowly builds the first site in the queue, so a

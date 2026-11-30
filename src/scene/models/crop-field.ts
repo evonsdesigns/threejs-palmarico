@@ -17,7 +17,8 @@ const hash = (x: number, z: number, k: number) => {
 };
 
 // Plants one crop on each tile; tile coordinates are tile centers in the group's local space.
-export function buildCropField(kit: Kit, crop: FarmCrop, tiles: readonly CropTile[], groundHeight: (x: number, z: number) => number) {
+// `growth` 0–1 shrinks each plant toward its base: 0 is bare tilled soil, 1 the full crop.
+export function buildCropField(kit: Kit, crop: FarmCrop, tiles: readonly CropTile[], groundHeight: (x: number, z: number) => number, growth = 1) {
   const { box } = kit;
   const half = GRID_TILE_SIZE / 2;
   for (const tile of tiles) {
@@ -32,7 +33,11 @@ export function buildCropField(kit: Kit, crop: FarmCrop, tiles: readonly CropTil
       lift = groundHeight(x, z);
     };
     const rnd = (k: number) => hash(px, pz, k);
-    const p = (color: number, x: number, y: number, z: number, w: number, h: number, d: number, rx = 0, ry = 0) => box(color, x, y + lift, z, w, h, d, rx, ry);
+    const p = (color: number, x: number, y: number, z: number, w: number, h: number, d: number, rx = 0, ry = 0) => {
+      if (growth <= 0) return;
+      const g = growth;
+      box(color, px + (x - px) * g, 0.18 + (y - 0.18) * g + lift, pz + (z - pz) * g, w * g, h * g, d * g, rx, ry);
+    };
     const ground = (color: number, x: number, y: number, z: number, w: number, h: number, d: number) => box(color, x, y + groundHeight(x, z), z, w, h, d);
 
     // Directional segment from (x, y, z): heading psi (0 = +z), pitch phi (+ = downward). Clamped to the tile.

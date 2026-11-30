@@ -24,6 +24,20 @@ export interface SiteSurvey {
 
 /** Months a farm produces nothing after its crop changes. */
 export const cropChangeMonths = 3;
+/** Months a freshly sown crop takes to look fully grown in the fields. */
+export const cropGrowMonths = 3;
+
+/**
+ * How grown a farm's crop looks, in visible stages 0 (bare tilled soil), 1/3, 2/3 and 1.
+ * A farm still under construction has bare fields; farms without a sowing date
+ * (developer showcase, older islands) show a full crop.
+ */
+export function cropGrowthStage(building: Pick<PlacedBuilding, "sownAt" | "underConstruction">, month: number): number {
+  if (building.underConstruction) return 0;
+  if (building.sownAt === undefined) return 1;
+  const growth = Math.max(0, Math.min(1, (month - building.sownAt) / cropGrowMonths));
+  return Math.floor(growth * 3 + 1e-9) / 3;
+}
 /** Trees felled per load of logs. */
 export const treesPerLoad = 2;
 /** Trees that regrow around a logging camp each month, up to the original stand. */

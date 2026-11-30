@@ -256,6 +256,8 @@ export interface PlacedBuilding {
   soil?: Partial<Record<FarmCrop, number>>;
   /** Farms: month the newly planted crop starts producing. */
   cropReadyAt?: number;
+  /** Farms: month the fields were last sown; the crop is drawn growing from bare soil after it. */
+  sownAt?: number;
   /** Mines: remaining reserves in loads for each resource. */
   deposit?: Partial<Record<MineResource, number>>;
   /** Logging camps: trees standing nearby, and the original stand they regrow toward. */
@@ -1155,7 +1157,9 @@ export class GameState {
       throw new Error("Invalid starting settlement.");
     }
     this.initialized = true;
-    const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++ }));
+    // The starting farm has just been sown.
+    const sownAt = currentMonthIndex(this.state);
+    const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++, ...(item.type === "farm" && item.sownAt === undefined ? { sownAt } : {}) }));
     const lifeMode = options.life ?? "families";
     // A chosen starting population replaces the default eight founders.
     const population = options.population ?? this.state.population;
@@ -1627,7 +1631,8 @@ export class GameState {
     const placed = this.state.placed.map((building) => {
       if (!finished.has(building.id)) return building;
       const { underConstruction: _, ...complete } = building;
-      return complete;
+      // A finished farm sows its fields, which then grow from bare soil.
+      return complete.type === "farm" ? { ...complete, sownAt: currentMonthIndex(this.state) } : complete;
     });
     this.update({
       placed, constructionSites: remaining,
@@ -1887,7 +1892,8 @@ export class GameState {
     // Surveyed farms must replant: the new crop produces nothing for a few months.
     const replant = building.soil !== undefined && building.crop !== crop;
     const readyAt = currentMonthIndex(this.state) + cropChangeMonths;
-    const placed = this.state.placed.map((item, i) => i === index ? { ...item, crop, ...(replant ? { cropReadyAt: readyAt } : {}) } : item);
+    const sown = building.crop !== crop ? { sownAt: currentMonthIndex(this.state) } : {};
+    const placed = this.state.placed.map((item, i) => i === index ? { ...item, crop, ...sown, ...(replant ? { cropReadyAt: readyAt } : {}) } : item);
     this.update({
       placed, ...this.simulate(placed, this.state.population),
       notice: replant ? `Farm replanted with ${crop}; the first harvest comes in ${cropChangeMonths} months. Soil suits it ${Math.round((building.soil?.[crop] ?? 0) * 100)}%.` : `Farm crop changed to ${crop}.`,
@@ -2449,7 +2455,10 @@ export class GameState {
     Object.assign(building, surveyFields(type, survey));
     const site = this.state.constructionMode === "sites" && !instantConstruction(type);
     if (site) building.underConstruction = true;
-    if (type === "farm") building.crop = this.state.farmCrop;
+    if (type === "farm") {
+      building.crop = this.state.farmCrop;
+      if (!site) building.sownAt = currentMonthIndex(this.state);
+    }
     if (type === "pub") building.dressCode = this.state.pubDressCode;
     if (type === "restaurant") building.tableSetting = this.state.restaurantTableSetting;
     if (type === "teamsters-office") building.workMode = this.state.teamsterWorkMode;

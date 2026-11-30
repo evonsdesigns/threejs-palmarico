@@ -6,9 +6,13 @@ const timber = new THREE.MeshStandardMaterial({ color: 0x9a7448, roughness: 0.9 
 const stake = new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.8 });
 const slab = new THREE.MeshStandardMaterial({ color: 0xb9ac92, roughness: 1 });
 
+/** Courses of construction: the walls go up in this many visible steps, not smoothly. */
+const courses = 6;
+
 /**
  * Wraps a finished building model in a construction site: survey stakes, a leveled slab,
- * timber scaffolding and the structure itself, which rises as the crew works.
+ * timber scaffolding and the structure itself. The structure is never stretched: it keeps
+ * its full size and is revealed from the ground up, one course at a time, as the crew works.
  * `sizeX`/`sizeZ` are the footprint in tiles at rotation 0 (the group is rotated by the caller).
  */
 export function createConstructionSite(structure: THREE.Group, sizeX: number, sizeZ: number): THREE.Group {
@@ -71,9 +75,24 @@ export function createConstructionSite(structure: THREE.Group, sizeX: number, si
   }
   site.add(scaffold);
 
+  // Each site owns copies of the structure's materials so its clipping plane hides only its unbuilt part.
+  const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+  structure.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const copy = (material: THREE.Material) => {
+      const clone = material.clone();
+      clone.clippingPlanes = [clip];
+      clone.clipShadows = true;
+      return clone;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
+  });
   site.add(structure);
   site.userData.underConstruction = true;
   site.userData.parts = { stakes, foundation, scaffold, structure };
+  site.userData.clip = clip;
+  site.userData.structureHeight = height;
   site.userData.targetFraction = 0;
   setConstructionProgress(site, "clearing", 0, true);
   return site;
@@ -86,11 +105,11 @@ export function setConstructionProgress(site: THREE.Group, phase: ConstructionPh
   parts.stakes.visible = phase !== "building";
   parts.foundation.visible = phase !== "clearing";
   parts.scaffold.visible = phase === "building";
-  site.userData.targetFraction = phase === "building" ? Math.max(0.03, fraction) : 0;
+  site.userData.targetFraction = phase === "building" ? Math.floor(fraction * courses) / courses : 0;
   if (immediate) applyStructureHeight(site, 1);
 }
 
-/** Eases the rising structure toward its target; returns false when the model is not a site. */
+/** Eases the built height toward its target course; returns false when the model is not a site. */
 export function animateConstruction(site: THREE.Group, delta: number): boolean {
   if (!site.userData.underConstruction) return false;
   applyStructureHeight(site, Math.min(1, delta * 2.5));
@@ -99,11 +118,15 @@ export function animateConstruction(site: THREE.Group, delta: number): boolean {
 
 function applyStructureHeight(site: THREE.Group, blend: number) {
   const parts = site.userData.parts as { structure: THREE.Group } | undefined;
-  if (!parts) return;
+  const clip = site.userData.clip as THREE.Plane | undefined;
+  if (!parts || !clip) return;
   const target = site.userData.targetFraction as number;
   const current = parts.structure.userData.fraction ?? 0;
   const next = current + (target - current) * blend;
   parts.structure.userData.fraction = next;
   parts.structure.visible = next > 0.005;
-  parts.structure.scale.y = Math.max(0.001, next);
+  // Hide everything above the built height (world coordinates, since the site sits on graded ground).
+  site.updateWorldMatrix(true, false);
+  const base = new THREE.Vector3().setFromMatrixPosition(site.matrixWorld).y;
+  clip.constant = base + (site.userData.structureHeight as number) * next;
 }

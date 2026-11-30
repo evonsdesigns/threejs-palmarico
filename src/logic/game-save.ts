@@ -89,6 +89,7 @@ export function parseGameSave(value: unknown): GameSave {
     price: optional(numberValue(0, maxServicePrice, true)),
     soil: optional(dictionaryValue(numberValue(0, 1), (key) => farmCrops.some((crop) => crop === key))),
     cropReadyAt: optional(monthIndex),
+    sownAt: optional(monthIndex),
     deposit: optional(dictionaryValue(numberValue(0, 100000), (key) => mineResources.some((resource) => resource === key))),
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
