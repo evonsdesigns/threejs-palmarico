@@ -27,6 +27,11 @@ export const cropChangeMonths = 3;
 /** Months a freshly sown crop takes to look fully grown in the fields. */
 export const cropGrowMonths = 3;
 
+/** Fields sown this month: the crop grows in and the first harvest waits until it is grown. */
+export function sowFields(month: number): { sownAt: number; cropReadyAt: number } {
+  return { sownAt: month, cropReadyAt: month + cropGrowMonths };
+}
+
 /**
  * How grown a farm's crop looks, in visible stages 0 (bare tilled soil), 1/3, 2/3 and 1.
  * A farm still under construction has bare fields; farms without a sowing date

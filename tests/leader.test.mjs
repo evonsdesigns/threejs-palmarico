@@ -7,7 +7,7 @@ import { applyLeader, flawFunding, leaderRelations, leaderFactionTotals, leaderP
 function island() {
   const game = new GameState();
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
-    { construction: "instant", life: "adults", money: 5000 });
+    { crops: "instant", construction: "instant", life: "adults", money: 5000 });
   return game;
 }
 

@@ -46,3 +46,26 @@ test("a farm built by a crew is sown when it is finished", () => {
   assert.equal(site.underConstruction, true);
   assert.equal(site.sownAt, undefined);
 });
+
+test("a newly sown farm harvests nothing until its crop has grown; legacy islands harvest at once", () => {
+  const game = island();
+  const farmIndex = () => game.getSnapshot().placed.findIndex((building) => building.type === "farm");
+  assert.equal(game.getSnapshot().cropMode, "growing");
+  assert.equal(game.getSnapshot().buildingProductivity[farmIndex()], 0, "no harvest from bare fields");
+  const founders = game.getSnapshot().population;
+  for (let month = 0; month < cropGrowMonths; month++) {
+    game.advanceMonth();
+    assert.ok(game.getSnapshot().approval > 30, "food on hand keeps the wait from reading as a famine");
+  }
+  assert.equal(game.getSnapshot().population, founders, "no founders leave while the first crop grows");
+  assert.ok(game.getSnapshot().buildingProductivity[farmIndex()] > 0, "the grown crop is harvested");
+  const legacy = new GameState();
+  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { crops: "instant", construction: "instant", life: "adults", money: 100000 });
+  const legacyFarm = legacy.getSnapshot().placed.find((building) => building.type === "farm");
+  assert.equal(legacyFarm.sownAt, undefined);
+  assert.ok(legacy.getSnapshot().buildingProductivity[legacy.getSnapshot().placed.indexOf(legacyFarm)] > 0);
+  const loaded = new GameState();
+  loaded.restoreSave(JSON.parse(JSON.stringify(game.createSave())));
+  assert.equal(loaded.getSnapshot().cropMode, "growing");
+});

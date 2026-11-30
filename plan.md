@@ -237,6 +237,9 @@ actual attendance and operating output agree; education is not allocated twice.
 - [x] Implement planting, growing and harvesting cycles, including meaningful
   delays when changing crops.
   Replanting a surveyed farm stops its harvest for 3 months. Seasonal cycles are not modelled.
+  New islands (`cropMode: "growing"`) also sow every new farm, the starter included:
+  fields grow from bare soil and the first harvest waits 3 months, with residents'
+  food on hand standing in for production in approval meanwhile (save version 24).
 - [x] Generate mineral deposits and connect ore selection, mining yield and
   depletion to the actual deposit under/near a mine.
   Mines record finite gold, iron and bauxite reserves surveyed from rock and altitude.

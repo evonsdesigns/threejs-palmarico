@@ -61,7 +61,7 @@ test("mines deplete, logging fells and regrows toward the original stand, and st
 test("replanting a surveyed farm pauses its harvest, and survey fields survive saves", () => {
   const game = new GameState();
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0, crop: "corn", soil: { corn: 0.9, coffee: 0.2 } }],
-    { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
+    { crops: "instant", construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   const farm = game.getSnapshot().placed.findIndex((building) => building.type === "farm");
   assert.ok(game.getSnapshot().food > 0);
   game.setBuildingCrop(farm, "coffee");

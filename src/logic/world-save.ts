@@ -43,7 +43,7 @@ export interface SavedTree {
 }
 
 export interface WorldSave {
-  version: 23;
+  version: 24;
   savedAt: string;
   game: GameSave;
   terrain: TerrainSave;
@@ -299,6 +299,12 @@ export function parseWorldSave(value: unknown): WorldSave {
       ...state, ledger: state.ledger ?? { month: year * 12 + month - 1, opening: money, entries: {} }, ledgerHistory: state.ledgerHistory ?? [],
     } } };
   }
+  if (recordValue(value, "save").version === 23) {
+    const migrated = recordValue(value, "save");
+    const game = recordValue(migrated.game, "save.game");
+    const state = recordValue(game.state, "save.game.state");
+    value = { ...migrated, version: 24, game: { ...game, state: { ...state, cropMode: state.cropMode ?? "instant" } } };
+  }
   const coordinate = numberValue(-100000, 100000);
   const profession = enumValue(buildings.map((building) => building.id));
   const nonnegative = numberValue(0);
@@ -306,7 +312,7 @@ export function parseWorldSave(value: unknown): WorldSave {
   const path = nullable(arrayValue(objectValue({ x: tile, z: tile }), 10000));
   const position = objectValue({ x: coordinate, y: coordinate, z: coordinate });
   const parser: Parser<WorldSave> = objectValue({
-    version: enumValue([23] as const), savedAt: stringValue,
+    version: enumValue([24] as const), savedAt: stringValue,
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
