@@ -9,6 +9,7 @@ import { supportShift } from "../logic/history";
 import { personalTourism } from "../logic/tourism";
 import { leaderOptions } from "../logic/leader";
 import { overlayDetails, overlayIds } from "../logic/overlays";
+import CitizenRatings from "./CitizenRatings";
 import HistoryChart from "./HistoryChart";
 import Register from "./Register";
 
@@ -78,6 +79,7 @@ const Almanac: React.FC = () => {
         </div>
         {state.overlay && <div className="almanac__note">{overlayDetails[state.overlay].legend}{state.overlay === "soil" ? ` (now: ${state.farmCrop})` : ""}</div>}
       </div>
+      <CitizenRatings state={state} />
       <div className="almanac__ratings">
         {Object.entries(state.ratings).map(([key, value]) => (
           <div className="almanac__rating" key={key} title={`${labels[key]}: ${Math.round(value)}`}>

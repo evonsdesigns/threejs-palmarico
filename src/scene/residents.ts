@@ -12,6 +12,7 @@ import { schoolAttendanceBlock, schoolCourse, type CitizenSchoolEvent } from "..
 import { workAttendanceBlock, type CitizenWorkEvent } from "../logic/employment";
 import { lifeStage } from "../logic/households";
 import { currentMonthIndex } from "../logic/edicts";
+import { citizenRatings, ratingColor } from "../logic/citizen-ratings";
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
@@ -39,6 +40,8 @@ interface Resident {
   detained: boolean;
   visit: CitizenVisitEvent | null;
   tag: THREE.Mesh;
+  /** Info-mode rating arrow over the head, colored red to green. */
+  arrow: THREE.Mesh;
 }
 
 export class Residents {
@@ -63,6 +66,14 @@ export class Residents {
   private readonly officers = new Map<number, { person: Resident; retry: number }>();
   private inspectedCitizen: number | null = null;
   private readonly tagGeometry = new THREE.OctahedronGeometry(0.23);
+  // A downward-pointing arrow; colors are shared in 21 steps from red to green.
+  private readonly arrowGeometry = (() => {
+    const cone = new THREE.ConeGeometry(0.34, 0.75, 8);
+    cone.rotateX(Math.PI);
+    return cone;
+  })();
+  private readonly arrowMaterials = Array.from({ length: 21 }, (_, step) => new THREE.MeshBasicMaterial({ color: ratingColor(step * 5) }));
+  private ratingKey = "";
   private readonly bribeTag = new THREE.MeshBasicMaterial({ color: 0xffd75a });
   private readonly hereticTag = new THREE.MeshBasicMaterial({ color: 0xc98bdb });
   private readonly orderTag = new THREE.MeshBasicMaterial({ color: 0xe59a43 });
@@ -382,6 +393,20 @@ export class Residents {
   /** Crew membership only changes with queue order, not with each progress update. */
   private crewKey(state: GameSnapshot) {
     return state.constructionSites.map((site) => `${site.buildingId}${site.priority ? "!" : ""}`).join(",");
+  }
+
+  /** Colors each citizen's arrow for the info-mode rating, recomputing at most once a month or on changes. */
+  syncRatings(state: GameSnapshot) {
+    const rating = state.citizenRating;
+    const key = rating === null ? "" : `${rating}|${currentMonthIndex(state)}|${state.citizenIds.length}|${state.placed.length}|${state.activeEdicts.length}|${state.evictions.length}|${this.people.length}`;
+    if (key === this.ratingKey) return;
+    this.ratingKey = key;
+    const values = rating === null ? null : citizenRatings(state, rating);
+    for (const person of this.people) {
+      const value = values?.get(person.model.userData.citizenId);
+      person.arrow.visible = value !== undefined && value !== null;
+      if (person.arrow.visible) person.arrow.material = this.arrowMaterials[Math.round(Math.max(0, Math.min(100, value!)) / 5)];
+    }
   }
 
   positionOf(citizenId: number): THREE.Vector3 | null {
@@ -957,6 +982,11 @@ export class Residents {
     tag.position.y = 2.6;
     tag.visible = false;
     model.add(tag);
+    const arrow = new THREE.Mesh(this.arrowGeometry, this.arrowMaterials[10]);
+    arrow.position.y = 3.25;
+    arrow.visible = false;
+    arrow.userData.rating = true;
+    model.add(arrow);
     model.visible = false;
     model.scale.setScalar(1.3);
     const clothing = uniform ?? this.clothes.get(citizenAppearance(index + 1).shirt)!;
@@ -1025,6 +1055,6 @@ export class Residents {
       limbs.push(pivot);
     }
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow };
   }
 }

@@ -16,6 +16,7 @@ import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
 import { applyLeader, flawFunding, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
+import type { CitizenRatingId } from "./citizen-ratings";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
 import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
@@ -394,6 +395,8 @@ export interface GameSnapshot {
   inspectedCitizen: number | null;
   /** Info overlay drawn over the island (UI only). */
   overlay: OverlayId | null;
+  /** Happiness factor shown as a colored arrow over every citizen (info mode; UI only). */
+  citizenRating: CitizenRatingId | null;
   /** Tourist shown in the bottom inspector (UI only). */
   inspectedTourist: number | null;
   targetingEdict: EdictId | null;
@@ -925,7 +928,7 @@ export class GameState {
     touristGuests: [],
     money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
     selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placementSurvey: null, placed: [],
-    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, overlay: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
+    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, overlay: null, citizenRating: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
     employmentMode: "pooled", workExperienceMode: "assigned", cropMode: "instant", citizenWorkplaces: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])),
@@ -2006,6 +2009,11 @@ export class GameState {
 
   setOverlay(overlay: OverlayId | null) {
     if (overlay !== this.state.overlay) this.update({ overlay });
+  }
+
+  /** Shows (or hides, with null) a colored rating arrow over every citizen for one factor. */
+  setCitizenRating(rating: CitizenRatingId | null) {
+    if (rating !== this.state.citizenRating) this.update({ citizenRating: rating });
   }
 
   inspectTourist(touristId: number | null) {

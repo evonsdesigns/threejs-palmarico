@@ -148,6 +148,13 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Citizen ratings.** The View panel's Citizen ratings buttons put a coloured arrow over
+every citizen, as in the original's info mode: pick happiness, respect for El Presidente,
+or one factor (food, health care, religion, entertainment, housing, job, environment,
+safety, liberty) and each arrow runs from red (unhappy) through yellow to green
+(pleased). The panel counts how many are pleased, middling or unhappy and links to the
+five least pleased, opening their details. Pause and zoom out to read the crowd.
+
 **Tourists are individuals.** Each visitor has a home city, a class (budget, middle
 or wealthy), a holiday budget and a stay of one to three months. They arrive through a
 staffed Dock (up to 3 a month) or Airport (up to 8), scaled by the tourism rating and
@@ -169,7 +176,7 @@ lets guests fit in a third attraction; Headliner, the Pan-Caribbean Games and th
 Geographic package raise the tourism rating and so arrivals.
 
 **Register.** The View panel's Register lists every citizen (age, job or school, home,
-cash, wellbeing, respect), building (workers, operating level, income, costs, profit) or
+cash, wellbeing, happiness, respect), building (workers, operating level, income, costs, profit) or
 tourist (class, lodging, money left, satisfaction, months left). Click a heading to
 sort, type in the filter to narrow by any words, and click a name to open that
 citizen, building (the camera moves to it) or tourist. Averages sit under each column,

@@ -38,6 +38,18 @@ returns the citizen to street routines. Graded land stays level and cleared tree
 stay cleared, but the former pad unlocks for rebuilding; shared neighbouring pad
 corners and tree locks remain protected.
 
+## Citizen ratings (info mode)
+
+`citizen-ratings.ts` backs the manual's info mode, where a colored arrow over each
+citizen shows how pleased they are with one factor. `citizenRatingIds` are
+`happiness`, `respect` and the nine `happinessCategories`; `citizenRating` reads them
+from `citizenStatus` (null when a factor does not apply, such as a job for a child).
+`citizenRatings` caches every citizen's value per snapshot and `ratingSummary` counts
+pleased (60+), middling and unhappy (under 40) citizens, least pleased first.
+`ratingColor` runs red through yellow to green. `GameSnapshot.citizenRating` is view
+state (not saved); `Residents.syncRatings` recolors the arrows when the rating, month
+or population changes.
+
 ## Construction sites
 
 `construction.ts` holds construction points, crew allocation, phases and refunds.

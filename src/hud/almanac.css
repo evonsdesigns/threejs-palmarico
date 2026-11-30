@@ -48,3 +48,4 @@
 .almanac__register-table tbody tr:hover { background: rgba(226, 202, 112, .12); }
 .almanac__register-table tfoot th, .almanac__register-table tfoot td { border-top: 1px solid #8b8262; opacity: .85; }
 .almanac__register-number { text-align: right !important; }
+.almanac__rating-summary { font-size: 11px; }

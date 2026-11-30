@@ -430,7 +430,9 @@ class GameScene {
   private syncResidents = () => {
     if (this.restoring) return;
     const state = game.getSnapshot();
-    if (this.ready && state.placed.every((_, index) => this.placedModels[index])) this.residents.sync(state);
+    if (!this.ready || !state.placed.every((_, index) => this.placedModels[index])) return;
+    this.residents.sync(state);
+    this.residents.syncRatings(state);
   };
 
   private syncGhost = () => {

@@ -38,6 +38,7 @@ export const registerColumns: Record<RegisterKind, RegisterColumn[]> = {
     { key: "home", label: "Home" },
     { key: "cash", label: "Cash", numeric: true, format: cash },
     { key: "wellbeing", label: "Wellbeing", numeric: true, format: percent },
+    { key: "happiness", label: "Happiness", numeric: true, format: percent },
     { key: "respect", label: "Respect", numeric: true, format: percent },
   ],
   buildings: [
@@ -72,13 +73,15 @@ export function citizenRows(state: GameSnapshot): RegisterRow[] {
     const job = detained.has(id) ? "Detained"
       : school !== null && school !== undefined && indices.has(school) ? `Student (${nameOf(state.placed[indices.get(school)!].type)})`
         : work !== null ? nameOf(state.placed[work].type) : "Unemployed";
+    const status = citizenStatus(state, id);
     return {
       id,
       cells: {
         name: profile.name, age: citizenAge(profile, month), job,
         home: home === null ? "Homeless" : nameOf(state.placed[home].type),
         cash: profile.wealth, wellbeing: Math.round(citizenWellbeing(state.citizenNeeds[id])),
-        respect: citizenStatus(state, id)?.respect ?? 0,
+        happiness: status?.happiness ?? 0,
+        respect: status?.respect ?? 0,
       },
     };
   });

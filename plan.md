@@ -419,8 +419,11 @@ stock is conserved and revenue is credited exactly once.
   crime, liberty, service coverage, employment and building profitability.
   Overlays cover crime, pollution, beauty, liberty, police coverage, service reach, jobs,
   building profit, soil and ore.
-- [ ] Add citizen-rating indicators and selection/filter tools.
-  Existing G/C grids are not the full information-overlay system.
+- [x] Add citizen-rating indicators and selection/filter tools.
+  The View panel's Citizen ratings row (the manual's info mode) puts a red-to-green
+  arrow over every citizen for happiness, respect or any of the nine factors, with
+  pleased/middling/unhappy counts and links to the least pleased; the Register adds
+  a Happiness column.
 - [x] Expand the Almanac with sortable citizen/worker/household/tourist/building
   lists, hyperlinks and navigation history.
   The Register sorts and filters citizens (with job and home), buildings and tourists,
