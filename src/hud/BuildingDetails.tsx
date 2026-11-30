@@ -7,7 +7,7 @@ import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
-import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
+import { constructionCrewLimit, constructionCrews, demolitionShare, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
@@ -84,7 +84,7 @@ const BuildingDetails: React.FC = () => {
     const target = state.placed.find((item) => item.id === buildingId);
     return target ? buildings.find((item) => item.id === target.type)!.name : "Missing site";
   };
-  const operationLabel = building.underConstruction ? "Under construction" : closed ? "Closed by edict"
+  const operationLabel = building.underConstruction ? "Under construction" : building.demolishing ? "Being demolished" : closed ? "Closed by edict"
     : effect.powerDemand && !state.powered[index] ? "No power"
       : definition.jobs > 0 && !(staffing > 0) ? "Needs staff" : "Operating";
   const demolitionReason = game.demolitionUnavailableReason(building.id);
@@ -111,8 +111,8 @@ const BuildingDetails: React.FC = () => {
             const eta = constructionEta(site, crews.rates.get(site.buildingId) ?? 0, crews.baseRates.get(site.buildingId) ?? 0);
             const position = constructionQueue(state.constructionSites).findIndex((entry) => entry.buildingId === site.buildingId) + 1;
             return (
-              <section className="inspection-construction" aria-label="Construction progress">
-                <h3 className="inspection-people-heading">Construction <span>{Math.floor(fraction * 100)}% · {constructionPhaseLabels[phase]}</span></h3>
+              <section className="inspection-construction" aria-label={site.demolition ? "Demolition progress" : "Construction progress"}>
+                <h3 className="inspection-people-heading">{site.demolition ? "Demolition" : "Construction"} <span>{Math.floor(fraction * 100)}% · {site.demolition ? "Taking down" : constructionPhaseLabels[phase]}</span></h3>
                 <div className="inspection-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(fraction * 100)}>
                   <span style={{ width: `${fraction * 100}%` }} />
                 </div>
@@ -123,7 +123,8 @@ const BuildingDetails: React.FC = () => {
                   <div><dt>Points</dt><dd>{Math.floor(site.progress)} / {site.clearing + site.preparation + site.structure}</dd></div>
                 </dl>
                 {eta === null && <p className="inspection-note" role="status">No crew is working here. Build or staff a Construction Office, or give this site priority.</p>}
-                <p className="inspection-note">Unfinished buildings provide no jobs, housing, services or production. {site.clearing > 0 ? "Trees are felled first, then " : ""}the ground is leveled before the structure rises; laborer experience speeds only the structure. Points and rates are Palmarico estimates.</p>
+                {site.demolition ? <p className="inspection-note">The building keeps working until the crew has taken it down; anyone still living here is then evicted. Demolition takes about {Math.round(demolitionShare * 100)}% of the work of building it (estimate).</p>
+                  : <p className="inspection-note">Unfinished buildings provide no jobs, housing, services or production. {site.clearing > 0 ? "Trees are felled first, then " : ""}the ground is leveled before the structure rises; laborer experience speeds only the structure. Points and rates are Palmarico estimates.</p>}
                 <label className="inspection-checkbox">
                   <input type="checkbox" checked={site.priority} onChange={(event) => {
                     const error = game.setConstructionPriority(site.buildingId, event.target.checked);
@@ -258,7 +259,12 @@ const BuildingDetails: React.FC = () => {
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
           <div className="inspection-demolition">
-            {demolitionId === building.id && site ? (
+            {site?.demolition ? (
+              <button type="button" disabled={Boolean(state.gameOver)} title="Leave the building standing" onClick={() => {
+                const error = game.cancelDemolition(building.id);
+                if (error) game.notify(error);
+              }}>Call off demolition</button>
+            ) : demolitionId === building.id && site ? (
               <>
                 <p role="status">Cancel construction of the {definition.name}? ${constructionRefund(site).toLocaleString()} of unspent funds will be refunded; completed work is not recovered.</p>
                 <div className="inspection-demolition__actions">
@@ -272,7 +278,7 @@ const BuildingDetails: React.FC = () => {
               </>
             ) : demolitionId === building.id ? (
               <>
-                <p role="status">Demolish {definition.name}? Removal is immediate, with no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
+                <p role="status">Demolish {definition.name}? {state.constructionMode === "sites" && building.type !== "road" ? "Construction workers will come and take it down; it keeps working until they finish." : "Removal is immediate."} There is no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
                 {displaced > 0 && <p>{displaced} resident(s) will be evicted and resent it for a year (respect −{evictionRespect}, fading); they need another home, and shacks appear if housing is insufficient.</p>}
                 {detained > 0 && <p>{detained} detainee(s) will be released.</p>}
                 {affectedOrders.length > 0 && <p>{affectedOrders.length} security order(s) will be cancelled and ${affectedOrders.reduce((sum, order) => sum + order.cost, 0)} refunded.</p>}

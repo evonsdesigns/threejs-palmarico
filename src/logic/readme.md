@@ -67,7 +67,17 @@ applied in fifth-of-a-month steps during `advanceTime` and the remainder in
 month. Finished sites drop the flag and recalculate in one update.
 `cancelConstruction(id)` (and demolishing an unfinished building) refunds
 `floor(cost × (1 − progress))`; the Swiss skim taken at placement is kept.
-Commute distance does not yet slow construction, and demolition is still immediate.
+Commute distance does not yet slow construction.
+
+Demolition on crew islands: `demolishBuilding(id)` on a finished building (not a road)
+sets `demolishing: true` and queues a `ConstructionSite` with `demolition: true`, no
+cost, no clearing or leveling, and `structure = demolitionPoints(type)` (40% of the
+build structure points, at least 40). The building keeps operating meanwhile. Crews
+and priority work as for any site; when it finishes, `removeDemolished` evicts any
+residents (`residentsOf`) and removes the building. `cancelDemolition(id)` drops the
+job. The scene wraps the building in scaffolding and clips it down as the job
+advances. Roads and `constructionMode: "instant"` islands remove at once. A shack
+being demolished never collapses into rubble on its own.
 
 ## Families and life stages
 

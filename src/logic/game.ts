@@ -27,7 +27,7 @@ import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Hau
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
-import { advanceSite, constructionCrews, constructionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
+import { advanceSite, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
 export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "market" | "clinic"
   | "apartment" | "condominium" | "luxury-house" | "bunkhouse" | "country-house"
@@ -284,6 +284,8 @@ export interface PlacedBuilding {
   importInputs?: boolean;
   /** Set while construction crews are still raising the building; it provides nothing yet. */
   underConstruction?: true;
+  /** Set while construction workers take the building down; it keeps working until they finish. */
+  demolishing?: true;
   /** Shacks only: month the last resident left; an abandoned shack collapses into rubble after a year. */
   vacantSince?: number;
 }
@@ -1630,7 +1632,7 @@ export class GameState {
   cancelConstruction(buildingId: number): string | null {
     if (this.state.gameOver) return this.state.gameOver;
     const site = this.state.constructionSites.find((entry) => entry.buildingId === buildingId);
-    if (!site) return "This building is not under construction.";
+    if (!site || site.demolition) return "This building is not under construction.";
     const refund = constructionRefund(site);
     this.removeBuildings(new Set([buildingId]), `${this.buildingName(buildingId)} construction cancelled; $${refund.toLocaleString()} of unspent funds refunded.`, refund);
     return null;
@@ -1651,10 +1653,13 @@ export class GameState {
       const rate = crews.rates.get(site.buildingId);
       return rate === undefined ? site : advanceSite(site, rate, crews.baseRates.get(site.buildingId)!, months);
     });
-    const finished = new Set(sites.filter((site) => site.progress >= constructionTotal(site)).map((site) => site.buildingId));
+    const done = sites.filter((site) => site.progress >= constructionTotal(site));
+    const finished = new Set(done.filter((site) => !site.demolition).map((site) => site.buildingId));
+    const razed = done.filter((site) => site.demolition).map((site) => site.buildingId);
     const remaining = sites.filter((site) => !finished.has(site.buildingId));
     if (!finished.size) {
       this.update({ constructionSites: remaining });
+      if (razed.length) this.removeDemolished(razed);
       return;
     }
     const names = [...finished].map((id) => this.buildingName(id));
@@ -1669,6 +1674,7 @@ export class GameState {
       ...this.simulate(placed, this.state.population),
       notice: `${names.join(", ")} ${names.length === 1 ? "is" : "are"} complete and ready for workers.`,
     });
+    if (razed.length) this.removeDemolished(razed);
   }
 
   completeCitizenWork(citizenId: number, buildingIndex: number): string | null {
@@ -1851,20 +1857,56 @@ export class GameState {
     if (error) return error;
     const building = this.state.placed.find((item) => item.id === buildingId)!;
     if (building.underConstruction) return this.cancelConstruction(buildingId);
-    if (building.type === "rubble") {
-      this.removeBuildings(new Set([buildingId]), "Rubble cleared; the lot is free to build on.");
+    if (building.demolishing) return "Construction workers are already taking this building down.";
+    // With construction crews, demolition is a job in the construction queue; roads are lifted at once.
+    if (this.state.constructionMode === "sites" && building.type !== "road") {
+      const name = buildings.find((item) => item.id === building.type)!.name;
+      const site: ConstructionSite = {
+        buildingId, cost: 0, clearing: 0, preparation: 0, structure: demolitionPoints(building.type, building.rotation),
+        progress: 0, priority: false, placedAt: currentMonthIndex(this.state), demolition: true,
+      };
+      const residents = this.residentsOf(buildingId).length;
+      this.update({
+        placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, demolishing: true } : item),
+        constructionSites: [...this.state.constructionSites, site],
+        notice: `${name} marked for demolition. Construction workers will come and take it down${residents ? "; its residents stay until then" : ""}.`,
+      });
       return null;
     }
-    const name = buildings.find((item) => item.id === building.type)!.name;
-    const evicted = this.residentsOf(buildingId);
+    this.removeDemolished([buildingId]);
+    return null;
+  }
+
+  /** Stops a demolition that has not finished; the building stays as it is. */
+  cancelDemolition(buildingId: number): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    const site = this.state.constructionSites.find((entry) => entry.buildingId === buildingId);
+    if (!site?.demolition) return "This building is not being demolished.";
+    this.update({
+      placed: this.state.placed.map((item) => {
+        if (item.id !== buildingId) return item;
+        const { demolishing: _, ...rest } = item;
+        return rest;
+      }),
+      constructionSites: this.state.constructionSites.filter((entry) => entry !== site),
+      notice: `Demolition of the ${this.buildingName(buildingId)} called off.`,
+    });
+    return null;
+  }
+
+  /** Removes demolished buildings, evicting anyone who still lived in them. */
+  private removeDemolished(ids: readonly number[]) {
     const month = currentMonthIndex(this.state);
+    const evicted = ids.flatMap((id) => this.residentsOf(id));
+    const names = ids.map((id) => this.buildingName(id));
     if (evicted.length) this.update({
       evictions: [...this.state.evictions.filter((entry) => !evicted.includes(entry.citizenId)), ...evicted.map((citizenId) => ({ citizenId, month }))],
     });
-    this.removeBuildings(new Set([buildingId]), evicted.length
-      ? `${name} demolished; ${evicted.length} resident${evicted.length === 1 ? " was" : "s were"} evicted and will look for another home or build a shack.`
-      : `${name} demolished. No construction refund.`);
-    return null;
+    const what = names.every((name) => name === "Shack Rubble") ? (names.length === 1 ? "Rubble cleared; the lot is free to build on." : `${names.length} rubble heaps cleared.`)
+      : `${names.join(", ")} demolished`;
+    this.removeBuildings(new Set(ids), evicted.length
+      ? `${what}; ${evicted.length} resident${evicted.length === 1 ? " was" : "s were"} evicted and will look for another home or build a shack.`
+      : what.endsWith(".") ? what : `${what}. No construction refund.`);
   }
 
   /** Citizens who live in a building now (evicted if it is demolished). */
@@ -1885,7 +1927,8 @@ export class GameState {
     let collapsed = 0;
     let changed = false;
     const placed = this.state.placed.map((building, index): WorldBuilding => {
-      if (building.type !== "shack") return building;
+      // A shack the crew is already taking down is left to them.
+      if (building.type !== "shack" || building.demolishing) return building;
       if (occupied.has(index)) {
         if (building.vacantSince === undefined) return building;
         changed = true;

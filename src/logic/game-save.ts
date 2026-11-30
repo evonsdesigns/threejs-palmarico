@@ -80,6 +80,7 @@ export function parseGameSave(value: unknown): GameSave {
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),
     underConstruction: optional(trueValue),
+    demolishing: optional(trueValue),
     importInputs: optional(booleanValue),
     rent: optional(numberValue(0, 30, true)),
     bankMode: optional(enumValue(bankModes)),
@@ -225,7 +226,7 @@ export function parseGameSave(value: unknown): GameSave {
       constructionSites: arrayValue(objectValue({
         buildingId: idValue, cost: numberValue(0, Number.MAX_SAFE_INTEGER, true),
         clearing: numberValue(0, 1e9), preparation: numberValue(0, 1e9), structure: numberValue(1, 1e9),
-        progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex,
+        progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex, demolition: optional(trueValue),
       }), 10000),
     }),
     elapsed: numberValue(0, 5), warnedRelations: booleanValue, nextCitizenId: idValue,
@@ -297,7 +298,10 @@ export function parseGameSave(value: unknown): GameSave {
   if (state.constructionMode === "instant" && state.constructionSites.length) invalidSave("game.state.constructionSites", "instant construction cannot have pending sites");
   const sites = new Map(state.constructionSites.map((site) => [site.buildingId, site]));
   for (const building of state.placed) {
-    if (Boolean(building.underConstruction) !== sites.has(building.id)) invalidSave("game.state.constructionSites", "construction sites and unfinished buildings disagree");
+    const site = sites.get(building.id);
+    if (Boolean(building.underConstruction) !== Boolean(site && !site.demolition)) invalidSave("game.state.constructionSites", "construction sites and unfinished buildings disagree");
+    if (Boolean(building.demolishing) !== Boolean(site?.demolition)) invalidSave("game.state.constructionSites", "demolition jobs and buildings being demolished disagree");
+    if (building.demolishing && building.type === "road") invalidSave("game.state.constructionSites", "roads are lifted at once");
     if (building.underConstruction && instantConstruction(building.type)) invalidSave("game.state.constructionSites", "this building type is never a construction site");
   }
   for (const site of state.constructionSites) {

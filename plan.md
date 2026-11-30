@@ -35,7 +35,8 @@ still require implementation or substantial completion.
   occupancy, citizen-specific inspector silhouettes and guest sections.
 - Stable building IDs and confirmed demolition in the bottom inspector, including
   reference remapping, housing displacement, interrupted visits, security refunds,
-  detainee release and scene/pad cleanup. Removal is immediate, not laborer-driven.
+  detainee release and scene/pad cleanup. On crew islands removal is a construction-queue
+  job worked by laborers; roads and legacy instant islands still remove at once.
 - Version-3 world saves with explicit version-1/2 migration, three browser slots,
   autosave, JSON export/import,
   terrain/tree/routine restoration, validation and visible failure handling.
@@ -300,8 +301,8 @@ stock is conserved and revenue is credited exactly once.
   cleanup while respecting the manual's special shack rules.
   Demolishing an occupied home evicts its residents (respect −15 fading over a year);
   they rehome through the housing market or build shacks. Shacks empty for a year fall
-  into rubble that houses nobody and is cleared for free. Demolition stays instant
-  rather than waiting for a construction crew.
+  into rubble that houses nobody and is cleared for free. Demolition is a job for the
+  construction crews (see the inspector section).
 - [x] Add personal housing/job satisfaction and local crime, liberty and
   environmental experience alongside the four existing service needs.
   Housing satisfaction from home quality now feeds respect and elections alongside

@@ -226,7 +226,7 @@ class GameScene {
       models.forEach((model, index) => {
         this.scene.add(model);
         const building = save.game.state.placed[index];
-        if (!building.underConstruction) this.buildingLights.add(model, buildings.find((item) => item.id === building.type)!.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
+        if (!building.underConstruction && !building.demolishing) this.buildingLights.add(model, buildings.find((item) => item.id === building.type)!.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
       });
       game.restoreSave(save.game);
       this.clearedSites.clear();
@@ -517,7 +517,7 @@ class GameScene {
   private makePlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
     const definition = buildings.find((item) => item.id === building.type)!;
     const finished = createBuilding(building.type, false, building.crop);
-    const model = building.underConstruction ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
+    const model = building.underConstruction || building.demolishing ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true;
@@ -541,7 +541,7 @@ class GameScene {
     this.scene.add(model);
     const definition = buildings.find((item) => item.id === building.type)!;
     // Unfinished sites have no lit windows; lights are added when the finished model replaces them.
-    if (!building.underConstruction) this.buildingLights.add(model, definition.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
+    if (!building.underConstruction && !building.demolishing) this.buildingLights.add(model, definition.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
   }
 
   private syncPlacedModels = () => {
@@ -577,7 +577,7 @@ class GameScene {
     placed.forEach((building, index) => {
       const model = models.get(building.id);
       if (model && (building.type !== "farm" || model.userData.crop === building.crop)
-        && Boolean(model.userData.underConstruction) === Boolean(building.underConstruction)) {
+        && Boolean(model.userData.underConstruction) === Boolean(building.underConstruction || building.demolishing)) {
         this.placedModels[index] = model;
       } else {
         const definition = buildings.find((item) => item.id === building.type)!;
@@ -614,6 +614,11 @@ class GameScene {
       const model = index === undefined ? undefined : this.placedModels[index];
       if (index === undefined || !model) continue;
       active.add(site.buildingId);
+      // A demolition takes the building down course by course inside the scaffolding.
+      if (site.demolition) {
+        setConstructionProgress(model, "building", 1 - structureFraction(site), immediate === true);
+        continue;
+      }
       const phase = constructionPhase(site);
       if (phase !== "clearing" && !this.clearedSites.has(site.buildingId)) {
         this.clearTrees(buildingFootprint(placed[index]));

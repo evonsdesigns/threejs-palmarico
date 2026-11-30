@@ -22,6 +22,8 @@ export interface ConstructionSite {
   progress: number;
   priority: boolean;
   placedAt: number;
+  /** Set when the crew is taking an existing building down; `structure` is the work to dismantle it. */
+  demolition?: true;
 }
 
 export type ConstructionPhase = "clearing" | "preparing" | "building";
@@ -58,6 +60,14 @@ export function constructionPoints(type: BuildingType, rotation: PlacedBuilding[
     preparation: tiles * preparationPointsPerTile,
     structure: Math.round(150 + tiles * 25 + Math.sqrt(definition.cost) * 12),
   };
+}
+
+/** Share of the building work needed to take a building apart (estimate). */
+export const demolitionShare = 0.4;
+
+/** Points a crew needs to dismantle a finished building. */
+export function demolitionPoints(type: BuildingType, rotation: PlacedBuilding["rotation"] = 0): number {
+  return Math.max(laborerPointsPerMonth, Math.round(constructionPoints(type, rotation).structure * demolitionShare));
 }
 
 export function constructionTotal(site: Pick<ConstructionSite, "clearing" | "preparation" | "structure">): number {

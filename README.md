@@ -286,9 +286,14 @@ Building and citizen details replace the middle of the bottom HUD, between the
 minimap and island stats; they no longer open side popups. Building inspection
 shows finances, service visits/quality, staffing and available operating options.
 Use **Demolish building** in that same bottom panel, then confirm or keep the
-building. Removal is immediate for now and does not refund construction costs.
-Residents are evicted: they move to another home (or build shacks if needed) and
-resent it, losing up to 15 respect that fades over a year. Unfinished visits stop, affected
+building. There is no construction refund. On a normal island the building is not
+removed at once: it joins the construction queue and laborers from a Construction
+Office (or the palace crew) come and take it down course by course inside scaffolding,
+which takes about 40% of the work of building it. It keeps working until then, the
+High priority box moves the job up the queue, and **Call off demolition** stops it.
+Roads are lifted at once. When it comes down, residents are evicted: they move to
+another home (or build shacks if needed) and resent it, losing up to 15 respect that
+fades over a year. Unfinished visits stop, affected
 security orders refund their reserved funds, and inmates in a removed prison are
 released. The palace and pre-placed historic landmarks are protected.
 Open the small **Game menu** button beside the pause control to save/load three
