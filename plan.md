@@ -300,8 +300,11 @@ stock is conserved and revenue is credited exactly once.
   Housing satisfaction from home quality now feeds respect and elections alongside
   job satisfaction. Each home's neighborhood crime (minus policing), beauty minus
   pollution and security pressure on liberty also change respect and home choice.
-- [ ] Weight happiness using each citizen's priorities; distinguish happiness,
+- [x] Weight happiness using each citizen's priorities; distinguish happiness,
   political respect and temporary policy effects.
+  `happiness.ts` gives each citizen stable priority weights (mean 1) over nine
+  categories; they reweight services, job, housing and neighborhood respect. Status
+  reports weighted happiness separately from respect and lists temporary effects.
 - [x] Implement local food stocks and household food access; connect prolonged
   deprivation and poor health to life-cycle consequences.
 - [x] Add paid service eligibility, actual visitor charges and capacity/queue

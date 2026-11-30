@@ -10,6 +10,7 @@ import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "..
 import { citizenThoughts } from "../logic/thoughts";
 import { citizenBeliefs, factionName, membershipThreshold, personalPolitics, strengthLabel, voterLean } from "../logic/politics";
 import { factionIds } from "../logic/island";
+import { happinessLabels } from "../logic/happiness";
 import "./building-details.css";
 
 const CitizenDetails: React.FC = () => {
@@ -65,7 +66,13 @@ const CitizenDetails: React.FC = () => {
           <p>Personal cash: ${profile.wealth.toLocaleString()}</p>
           {profile.hunger ? <p className="citizen-details__hunger">Hungry for {profile.hunger} month(s){profile.hunger > 2 ? " — at risk of starving" : ""}.</p> : null}
           {profile.crimes ? <p>Criminal record: caught {profile.crimes} time(s) for robbery.</p> : null}
-          <p>Estimated respect: {status.respect}%</p>
+          <p title="Satisfaction in each part of life this citizen rates, weighted by how much they care about it.">
+            Happiness: <b>{status.happiness}%</b> · Cares most about {status.cares.map((category) => happinessLabels[category].toLowerCase()).join(" and ")}
+          </p>
+          <p title="Political respect for El Presidente: island approval plus personal happiness and temporary effects.">Estimated respect: {status.respect}%</p>
+          {status.temporaryEffects.length > 0 && <p className="inspection-note" aria-label="Temporary effects">
+            Temporary: {status.temporaryEffects.map((effect) => `${effect.label} ${effect.respect >= 0 ? "+" : ""}${effect.respect}${effect.months !== null ? ` (${effect.months} mo left)` : ""}`).join(" · ")}
+          </p>}
           <div className="citizen-details__needs" aria-label="Personal needs">
             {citizenNeedIds.map((need) => {
               const value = Math.round(status.needs.levels[need]);

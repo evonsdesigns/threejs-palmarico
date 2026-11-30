@@ -484,6 +484,15 @@ Monthly capacity is shared between actual visitors, with at most one successful
 visit per need per citizen each month. These visits do not charge service fees a
 second time. Personal wellbeing affects estimated respect and election support;
 placing a building alone does not replenish these four meters.
+
+Every citizen has **priorities**: they weigh food, health care, religion, entertainment,
+housing, their job, environment, safety and liberty differently (the devout care about
+church, the green about pollution, older people about health, the young about fun,
+the educated about liberty, married couples about housing). The citizen inspector shows
+their **happiness** (satisfaction in each part of life, weighted by those priorities),
+the two things they care about most, their political **respect**, and any **temporary**
+effects such as a bribe, prison or an unsolved robbery, with months left. Unmet
+favourite needs cost more respect; a bribe raises respect but not happiness.
 Needs pause while detained and resume after release. Decay, capacity rounding and
 wellbeing weights are prototype balance values; individual inventories, illnesses
 and starvation deaths are not yet simulated. The existing aggregate approval and

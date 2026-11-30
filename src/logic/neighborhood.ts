@@ -83,8 +83,11 @@ export function neighborhoodOf(state: Area, index: number): Neighborhood {
 }
 
 /** Respect change from living here, bounded to ±8. */
-export function neighborhoodAdjustment(area: Neighborhood): number {
-  return Math.max(-8, Math.min(8, -area.crime * 0.25 + area.environment * 0.2 + area.liberty * 0.15));
+/** Respect change from a home's surroundings, scaled by personal safety/environment/liberty priorities when given. */
+export function neighborhoodAdjustment(area: Neighborhood, weights?: { safety: number; environment: number; liberty: number }): number {
+  const limit = weights ? 10 : 8;
+  return Math.max(-limit, Math.min(limit, -area.crime * 0.25 * (weights?.safety ?? 1) + area.environment * 0.2 * (weights?.environment ?? 1)
+    + area.liberty * 0.15 * (weights?.liberty ?? 1)));
 }
 
 /** How attractive a home is to households choosing where to live. */

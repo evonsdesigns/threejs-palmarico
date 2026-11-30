@@ -1,9 +1,9 @@
 import type { GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
-import { citizenWellbeing } from "./citizen-needs";
 import { citizenJobSatisfaction } from "./employment";
 import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
 import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
+import { categorySatisfaction, citizenPriorities, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
 import { robberyOf, robberyRespect } from "./crime";
 
 export interface Prisoner {
@@ -62,19 +62,29 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
   const order = state.citizenOrders.find((entry) => entry.citizenId === citizenId);
   const arrested = prisoner && state.placed[prisoner.buildingIndex].type === "prison";
+  // Temporary policy effects and events sit apart from personal happiness.
   const respectAdjustment = 25 * Math.min(1, bribeMonths / 36) - (heretic ? 25 : 0) - (arrested ? 35 : 0);
   const needs = state.citizenNeeds[citizenId];
-  const wellbeing = citizenWellbeing(needs);
+  // Happiness: each part counts by how much this citizen cares about it.
+  const priorities = citizenPriorities(state, citizenId);
+  const wellbeing = weightedWellbeing(needs, priorities);
   const wellbeingAdjustment = (wellbeing - 80) / 4;
   const jobSatisfaction = citizenJobSatisfaction(state, citizenId);
-  const jobAdjustment = jobSatisfaction === null ? 0 : (jobSatisfaction - 50) / 5;
+  const jobAdjustment = jobSatisfaction === null ? 0 : (jobSatisfaction - 50) / 5 * priorities.job;
   const housing = citizenHousingSatisfaction(state, citizenId);
-  const housingAdjustment = housing === null ? 0 : (housing - 40) / 6;
+  const housingAdjustment = housing === null ? 0 : (housing - 40) / 6 * priorities.housing;
   const home = state.housingMode === "market" ? citizenHome(state, citizenId) : null;
   const neighborhood = home !== null && isHome(state.placed[home].type) ? neighborhoodOf(state, home) : null;
-  const neighborhoodChange = neighborhood ? neighborhoodAdjustment(neighborhood) : 0;
+  const neighborhoodChange = neighborhood ? neighborhoodAdjustment(neighborhood, priorities) : 0;
   const robbery = robberyOf(state, citizenId);
   const crimeChange = robbery && !robbery.solved ? -robberyRespect : 0;
+  const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
+  const temporaryEffects = [
+    ...(bribeMonths > 0 ? [{ label: "Bribed", respect: Math.round(25 * Math.min(1, bribeMonths / 36)), months: bribeMonths }] : []),
+    ...(heretic ? [{ label: "Branded a heretic", respect: -25, months: null }] : []),
+    ...(arrested ? [{ label: "In prison", respect: -35, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
+    ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
+  ];
   return {
     bribeMonths,
     bribeBenefit: Math.round(1000 * Math.min(1, bribeMonths / 36)),
@@ -85,6 +95,9 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     needs,
     wellbeing: Math.round(wellbeing),
     wellbeingAdjustment,
+    priorities, cares: topPriorities(priorities), satisfaction,
+    happiness: weightedHappiness(satisfaction, priorities),
+    temporaryEffects,
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery,
     respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange))),

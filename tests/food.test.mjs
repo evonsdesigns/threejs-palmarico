@@ -75,14 +75,15 @@ test("an island without food goes hungry, thinks about it, and people eventually
   const game = foodless();
   const start = game.getSnapshot().population;
   let report = null;
-  for (let month = 0; month < 18; month++) {
+  // Food-minded citizens may emigrate first; keep going until hunger claims someone.
+  const starved = () => game.getSnapshot().policyLog.some((entry) => /died of hunger/.test(entry.text));
+  for (let month = 0; month < 24 && !starved(); month++) {
     game.advanceMonth();
     report = game.getSnapshot().foodReport;
-    if (game.getSnapshot().population < start) break;
   }
   const state = game.getSnapshot();
   assert.ok(state.population < start, "someone died of hunger");
-  assert.match(state.policyLog.at(-1).text, /died of hunger/);
+  assert.ok(starved());
   const survivor = state.citizenIds.find((id) => state.citizenProfiles[id].hunger);
   if (survivor !== undefined) assert.ok(citizenThoughts(state, survivor).some((thought) => /starving|hungry/.test(thought.text)));
   for (const id of state.citizenIds) {
