@@ -4,6 +4,7 @@ import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
+import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
 import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
@@ -313,14 +314,10 @@ const BuildingDetails: React.FC = () => {
                 <p className="inspection-note">{state.workExperienceMode === "attendance"
                   ? `${staff.filter((id) => state.citizenProfiles[id].lastWorkedAt === currentMonthIndex(state)).length} / ${staff.length} current staff have practiced this month. Experience requires a completed shift; payroll remains monthly.`
                   : "Legacy experience accrues from assigned months, not completed shifts."}</p>
-                <label>Monthly wage per worker
-                  <select value={buildingWage(building)} onChange={(event) => {
-                    const error = game.setBuildingWage(building.id, Number(event.target.value));
-                    if (error) game.notify(error);
-                  }}>
-                    {Array.from({ length: 50 }, (_, wage) => <option key={wage + 1} value={wage + 1}>${wage + 1}</option>)}
-                  </select>
-                </label>
+                <WageCoins wage={buildingWage(building)} onChange={(wage) => {
+                  const error = game.setBuildingWage(building.id, wage);
+                  if (error) game.notify(error);
+                }} />
                 <label>Open job slots
                   <select value={workerLimit} onChange={(event) => {
                     const error = game.setBuildingWorkerLimit(building.id, Number(event.target.value));

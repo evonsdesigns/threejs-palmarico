@@ -407,7 +407,9 @@ edict payments; version 1 receives generated adult profiles and zero initial cas
 New normal islands use individual employment: one qualified job per citizen,
 matching staff silhouettes and operational staffing, editable monthly wages
 ($1–$50), actual treasury payroll and persistent professional experience. Open a
-worker's building in the bottom inspector to change pay or open-job limits.
+worker's building in the bottom inspector to change pay or open-job limits. Pay is
+set on a grid of 50 coins, one per dollar: click a coin to pay up to it (hover
+previews; arrow keys step $1, Page Up/Down $10).
 Shift-click a worker silhouette to confirm dismissal, optionally closing the vacancy.
 Fired workers cannot reapply to that employer for two years; replacing a demolished
 building creates a different employer. These controls and restrictions survive saves;

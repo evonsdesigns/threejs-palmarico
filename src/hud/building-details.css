@@ -42,6 +42,21 @@
 .inspection-person--tourist { color: #b7d4cb; }
 .inspection-guests { margin: 8px 0; padding-top: 6px; border-top: 1px solid #92795b; }
 .inspection-note { color: #baad93; font-size: 10px; }
+
+/* Wage coins: one coin per dollar, lit up to the current wage. */
+.wage-coins { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.wage-coins__grid { display: grid; grid-template-columns: repeat(10, 12px); gap: 2px; padding: 4px; border-radius: 3px;
+  background: rgba(20, 14, 8, 0.45); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); cursor: pointer; outline: none; }
+.wage-coins__grid:focus-visible { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 0 2px #e8c547; }
+.wage-coins__grid[aria-disabled="true"] { cursor: default; opacity: 0.55; }
+.wage-coins__coin { width: 12px; height: 12px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5a5338, #2e2a1c 70%); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.wage-coins__coin--lit { background: radial-gradient(circle at 35% 30%, #fff1a0, #d6b532 45%, #8a6d12 100%);
+  box-shadow: inset 0 0 0 1px #6b520c, 0 0 2px rgba(255, 220, 90, 0.35); }
+.wage-coins__coin--preview { opacity: 0.6; }
+.wage-coins__label { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; color: #baad93; font-size: 10px; }
+.wage-coins__title { text-transform: uppercase; letter-spacing: 0.12em; color: #e6d6ad; }
+.wage-coins__label strong { color: #f3e3b5; font-size: 14px; }
 .inspection-construction { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid #92795b; }
 .inspection-progress { height: 9px; margin: 2px 0 6px; background: #27241e; border: 1px solid #8e7b5d; }
 .inspection-progress span { display: block; height: 100%; background: linear-gradient(#d9b25c, #9a7448); transition: width .4s ease-out; }
