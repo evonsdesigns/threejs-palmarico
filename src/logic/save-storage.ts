@@ -85,6 +85,36 @@ export async function readSave(slot: SaveSlot): Promise<WorldSave | null> {
   }
 }
 
+/** Parks a save to load after the page reloads with a different island size. */
+export async function writePendingLoad(value: WorldSave): Promise<void> {
+  const save = parseWorldSave(value);
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction("islands", "readwrite");
+    const finished = transactionFinished(transaction);
+    transaction.objectStore("islands").put(save, "pending");
+    await finished;
+  } finally {
+    database.close();
+  }
+}
+
+/** Takes (and clears) a save parked by `writePendingLoad`. */
+export async function takePendingLoad(): Promise<WorldSave | null> {
+  const database = await openDatabase();
+  try {
+    const transaction = database.transaction("islands", "readwrite");
+    const finished = transactionFinished(transaction);
+    const store = transaction.objectStore("islands");
+    const value = await requestResult(store.get("pending"));
+    if (value !== undefined) store.delete("pending");
+    await finished;
+    return value === undefined ? null : parseWorldSave(value);
+  } finally {
+    database.close();
+  }
+}
+
 export async function listSaveHeaders(): Promise<SaveHeader[]> {
   const database = await openDatabase();
   try {

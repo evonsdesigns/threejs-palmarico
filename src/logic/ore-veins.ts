@@ -32,9 +32,9 @@ export function veinResource(roll: number): MineResource {
  * describe the island; candidates on rock, water or the shoreline are skipped.
  */
 export function generateVeins(random: () => number, size: number, tileType: (tx: number, tz: number) => TerrainKind | null,
-  height: (tx: number, tz: number) => number): OreVein[] {
+  height: (tx: number, tz: number) => number, density = veinDensity): OreVein[] {
   const half = size / 2;
-  const target = Math.round(size * size * veinDensity / 10000);
+  const target = Math.round(size * size * density / 10000);
   const veins: OreVein[] = [];
   for (let attempt = 0; attempt < target * 40 && veins.length < target; attempt++) {
     const x = Math.floor((random() * 2 - 1) * half);

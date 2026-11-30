@@ -3,7 +3,8 @@ import { game } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
-import { difficulties, difficultyDetails, parseSetup, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, type Difficulty, type Stability } from "../logic/setup";
+import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, mineralDetails, parseSetup, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
+import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
 import { factionName } from "../logic/politics";
 import "./game-menu.css";
@@ -23,7 +24,7 @@ const GameMenu: React.FC<{
   // New-island choices start from the current island's setup.
   const [setup, setSetup] = useState(() => {
     const current = parseSetup(new URLSearchParams(window.location.search));
-    return { seed: current.seed, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
+    return { seed: current.seed, size: current.size, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
   });
   const [leader, setLeader] = useState<Leader>(() => parseLeader(new URLSearchParams(window.location.search)) ?? { background: "planter", rise: "landslide", traits: [], flaws: [] });
   const toggle = <T extends string>(list: T[], id: T, limit: number) => list.includes(id) ? list.filter((item) => item !== id) : list.length < limit ? [...list, id] : list;
@@ -55,8 +56,8 @@ const GameMenu: React.FC<{
       } else {
         const save = await readSave(slot);
         if (!save) throw new Error("This save slot is empty.");
-        GameScene.instance.restoreSave(save);
-        setMessage(`Loaded ${slot === "autosave" ? "autosave" : `slot ${slot}`}.`);
+        if (await GameScene.instance.restoreOrReload(save)) setMessage(`Loaded ${slot === "autosave" ? "autosave" : `slot ${slot}`}.`);
+        else setMessage("This save is on a different-sized island; reloading to open it…");
       }
     } catch (error) {
       const message = `${action === "save" ? "Save" : "Load"} failed: ${String(error)}`;
@@ -196,6 +197,21 @@ const GameMenu: React.FC<{
               <button type="button" onClick={() => setSetup({ ...setup, seed: randomSeed() })}>Random</button>
             </span>
           </label>
+          <label>Island size
+            <select value={setup.size} onChange={(event) => setSetup({ ...setup, size: event.target.value as IslandSize })}>
+              {islandSizes.map((value) => <option key={value} value={value}>{islandSizeDetails[value]}</option>)}
+            </select>
+          </label>
+          <label>Terrain
+            <select value={setup.terrain} onChange={(event) => setSetup({ ...setup, terrain: event.target.value as TerrainStyle })}>
+              {terrainStyles.map((value) => <option key={value} value={value}>{terrainStyleDetails[value]}</option>)}
+            </select>
+          </label>
+          <label>Mineral veins
+            <select value={setup.minerals} onChange={(event) => setSetup({ ...setup, minerals: event.target.value as MineralRichness })}>
+              {mineralRichnesses.map((value) => <option key={value} value={value}>{mineralDetails[value]}</option>)}
+            </select>
+          </label>
           <label>Difficulty
             <select value={setup.difficulty} disabled={setup.sandbox} onChange={(event) => setSetup({ ...setup, difficulty: event.target.value as Difficulty })}>
               {difficulties.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)} ({difficultyDetails[value]})</option>)}
@@ -313,8 +329,8 @@ const GameMenu: React.FC<{
                 if (file.size > 16000000) throw new Error("Save file exceeds the 16 MB limit.");
                 const save = decodeWorldSave(await file.text());
                 if (!window.confirm("Replace the current island with this file? Unsaved progress will be lost.")) return;
-                GameScene.instance.restoreSave(save);
-                setMessage("Save file imported. Save it to a slot to keep it in this browser.");
+                if (await GameScene.instance.restoreOrReload(save)) setMessage("Save file imported. Save it to a slot to keep it in this browser.");
+                else setMessage("This save is on a different-sized island; reloading to open it…");
               } catch (error) {
                 const message = `Import failed: ${String(error)}`;
                 setError(message);

@@ -22,7 +22,9 @@ Building footprints and grid rules follow the Tropico 1 reference in
 ## Play
 
 The game starts a normal island. Open the **Game menu → New island** to choose a map
-seed (or a random one), difficulty ($10,000 easy, $3,000 normal, $1,000 hard), starting
+seed (or a random one), island size (small, medium or large), terrain (flat lowlands
+with little rock, rolling hills with a volcanic massif, or mountainous with three
+ranges), how many scattered ore veins there are, difficulty ($10,000 easy, $3,000 normal, $1,000 hard), starting
 population (4–16), political stability (stable gives +10 approval and fewer rebels,
 unstable the reverse) or a $1,000,000 sandbox. The choices are kept in the page URL, so
 a link reproduces the same start. Development builds start with $100,000 unless a

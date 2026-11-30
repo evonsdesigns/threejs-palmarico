@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
-import { parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
+import { islandSizeOf, islandSizeTiles, parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
+import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
 import { overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
@@ -90,7 +91,7 @@ class GameScene {
   private readonly nightGround = new THREE.Color(0x536273);
   /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
-  private readonly terrain = Terrain.generate(this.setup.seed);
+  private readonly terrain = Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals });
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -173,6 +174,25 @@ class GameScene {
         zoom: this.camera.zoom, grid: this.terrainMesh.grid,
       },
     });
+  }
+
+  /**
+   * Loads a save, or, when it is on a different-sized island, parks it and reloads the
+   * page at that size so it opens there. Returns false when a reload is under way.
+   */
+  public async restoreOrReload(value: unknown): Promise<boolean> {
+    const save = parseWorldSave(value);
+    if (save.terrain.size === this.terrain.size) {
+      this.restoreSave(save);
+      return true;
+    }
+    const size = islandSizeOf(save.terrain.size);
+    if (!size) throw new Error("This save uses an unsupported island size.");
+    await writePendingLoad(save);
+    const url = new URL(window.location.href);
+    url.searchParams.set("size", size);
+    window.location.assign(url.href);
+    return false;
   }
 
   public restoreSave(value: unknown) {
@@ -314,6 +334,10 @@ class GameScene {
     this.syncGhost();
     this.syncResidents();
     this.renderer.domElement.dataset.ready = "true";
+    // A save from a different-sized island was parked before this page loaded at its size.
+    takePendingLoad().then((save) => {
+      if (save) this.restoreSave(save);
+    }).catch((error) => game.notify(`Load failed: ${String(error)}`));
   };
 
   public render = () => {

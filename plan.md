@@ -440,9 +440,11 @@ stock is conserved and revenue is credited exactly once.
 
 ### 13. New-game setup, leader creation and scenarios
 
-- [ ] Expose the existing terrain generator through island seed/size/terrain
+- [x] Expose the existing terrain generator through island seed/size/terrain
   controls and richer resource distributions.
-  The New island form chooses the map seed; size and terrain style remain fixed.
+  The New island form chooses the seed, size (small/medium/large), terrain (flat,
+  rolling, mountainous) and mineral veins (scarce/normal/rich); saves from another size
+  reload the page at that size before opening.
 - [x] Add starting population, economic difficulty, political stability and
   scenario modifiers, including explicit sandbox options.
   Difficulty, 4–16 founders, stability and a sandbox treasury, kept in the URL.

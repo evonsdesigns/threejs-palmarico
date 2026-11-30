@@ -189,9 +189,16 @@ Weights are Palmarico estimates.
 
 ## New-game setup
 
-`setup.ts` reads `seed`, `difficulty`, `population`, `stability` and `sandbox` from the
-page URL (invalid values fall back to seed 1959, normal, 8 citizens, normal stability).
-The scene generates terrain from the seed, starts with `startingMoney` (difficulty,
+`setup.ts` reads `seed`, `size`, `terrain`, `minerals`, `difficulty`, `population`,
+`stability` and `sandbox` from the page URL (invalid values fall back to seed 1959,
+medium, rolling, normal minerals, normal, 8 citizens, normal stability). Sizes are 192,
+256 or 320 tiles across. `Terrain.generate(seed, size, { style, minerals })` scales the
+coastline radius and the massif positions with the size (the 256-tile rolling island is
+unchanged); `flat` lowers hills to 45% and the massif to 35%, `mountainous` raises hills
+to 160%, the massif to 130% and adds a south-eastern range; `minerals` sets the vein
+density (scarce 1.75, normal 3.5, rich 7 per 10,000 tiles). A save from another size is
+parked in IndexedDB (`writePendingLoad`) and the page reloads with that `size`, then
+`takePendingLoad` opens it once the scene is ready. The scene generates terrain, starts with `startingMoney` (difficulty,
 sandbox $1,000,000, or the development $100,000 when no difficulty is chosen) and passes
 `population` to `initializeIsland`, which then creates that many founders (the first
 college-, the second high-school-educated) with needs, jobs and couples. Stability adds a

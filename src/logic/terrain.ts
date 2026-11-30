@@ -1,5 +1,5 @@
 import { GRID_TILE_SIZE, type GridFootprint, type Rotation } from "./grid";
-import { generateVeins, type OreVein } from "./ore-veins";
+import { generateVeins, veinDensity, type OreVein } from "./ore-veins";
 import { arrayValue, enumValue, invalidSave, numberValue, objectValue, optional } from "./save-validation";
 
 export interface TerrainSave {
@@ -44,6 +44,26 @@ export type TerrainType = typeof terrainTypes[number];
 
 /** Highest corner-to-corner rise construction workers will grade inside one footprint. */
 export const MAX_GRADE = 3;
+
+/** Island relief chosen at setup: gentle lowlands, the default rolling island, or high ranges. */
+export const terrainStyles = ["flat", "rolling", "mountainous"] as const;
+export type TerrainStyle = typeof terrainStyles[number];
+/** Scattered ore veins chosen at setup. */
+export const mineralRichnesses = ["scarce", "normal", "rich"] as const;
+export type MineralRichness = typeof mineralRichnesses[number];
+
+export interface TerrainOptions {
+  style?: TerrainStyle;
+  minerals?: MineralRichness;
+}
+
+/** Hill height, massif height and an extra south-eastern range for each style (Palmarico estimates). */
+const reliefs: Record<TerrainStyle, { hills: number; massif: number; extraRange: number }> = {
+  flat: { hills: 0.45, massif: 0.35, extraRange: 0 },
+  rolling: { hills: 1, massif: 1, extraRange: 0 },
+  mountainous: { hills: 1.6, massif: 1.3, extraRange: 1 },
+};
+export const mineralVeinDensity: Record<MineralRichness, number> = { scarce: 1.75, normal: veinDensity, rich: 7 };
 /** Corners lower than this are sea or wet shoreline. */
 export const DRY_HEIGHT = 0.6;
 const GRADE_SKIRT = 2;
@@ -154,24 +174,33 @@ export class Terrain {
     this.listeners.forEach((listener) => listener({ minX: -this.half, maxX: this.half, minZ: -this.half, maxZ: this.half }));
   }
 
-  /** A deterministic island: sandy rim, rolling interior, jungle patches and a rocky north-western massif. */
-  static generate(seed = 1959, size = 256): Terrain {
+  /**
+   * A deterministic island: sandy rim, rolling interior, jungle patches and a rocky
+   * north-western massif. Features scale with the island size; `style` flattens the
+   * relief or raises it with a third range in the south-east, and `minerals` sets how
+   * many ore veins are scattered over open land.
+   */
+  static generate(seed = 1959, size = 256, options: TerrainOptions = {}): Terrain {
     const terrain = new Terrain(size);
     const noise = createNoise(seed);
     const radius = size * 0.39;
+    const relief = reliefs[options.style ?? "rolling"];
+    // Landmarks were laid out on a 256-tile island; they keep their place on other sizes.
+    const s = size / 256;
     for (let cz = -terrain.half; cz <= terrain.half; cz++) {
       for (let cx = -terrain.half; cx <= terrain.half; cx++) {
         const coast = noise(cx * 0.025 + 11.3, cz * 0.025 - 4.7, 3) * 0.16;
         const r = Math.hypot(cx, cz * 1.12) / radius + coast;
         const land = smoothstep(1.02, 0.95, r);
         const rise = 1.7 + 2.2 * smoothstep(0.95, 0.45, r);
-        const hills = noise(cx * 0.045, cz * 0.045, 3) * 2.4 * smoothstep(0.95, 0.6, r);
+        const hills = noise(cx * 0.045, cz * 0.045, 3) * 2.4 * relief.hills * smoothstep(0.95, 0.6, r);
         // Ridged noise gives the volcanic massif gullies and crags instead of a smooth dome.
         const crags = 1 - Math.abs(noise(cx * 0.07 + 3.1, cz * 0.07, 3));
-        const massif = Math.exp(-((cx + 58) ** 2 + (cz + 52) ** 2) / (18 ** 2)) * (20 + 22 * crags * crags);
-        const ridge = Math.exp(-((cx - 62) ** 2 + (cz + 58) ** 2) / (13 ** 2)) * (8 + 8 * crags);
+        const massif = Math.exp(-((cx + 58 * s) ** 2 + (cz + 52 * s) ** 2) / ((18 * s) ** 2)) * (20 + 22 * crags * crags) * relief.massif;
+        const ridge = Math.exp(-((cx - 62 * s) ** 2 + (cz + 58 * s) ** 2) / ((13 * s) ** 2)) * (8 + 8 * crags) * relief.massif;
+        const range = relief.extraRange ? Math.exp(-((cx - 50 * s) ** 2 + (cz - 55 * s) ** 2) / ((15 * s) ** 2)) * (14 + 16 * crags * crags) : 0;
         const seaFloor = -4 - 2.5 * smoothstep(1.02, 1.4, r);
-        terrain.heights[terrain.cornerIndex(cx, cz)] = seaFloor + (rise + Math.max(0, hills) * 0.8 + hills * 0.2 + massif + ridge - seaFloor) * land;
+        terrain.heights[terrain.cornerIndex(cx, cz)] = seaFloor + (rise + Math.max(0, hills) * 0.8 + hills * 0.2 + massif + ridge + range - seaFloor) * land;
       }
     }
     for (let tz = -terrain.half; tz < terrain.half; tz++) {
@@ -191,7 +220,7 @@ export class Terrain {
       }
     }
     terrain.veins = generateVeins(mulberry32(seed ^ 0x5eed0a3), size, (tx, tz) => terrain.tileType(tx, tz),
-      (tx, tz) => terrain.tileCorners(tx, tz).reduce((sum, height) => sum + height, 0) / 4);
+      (tx, tz) => terrain.tileCorners(tx, tz).reduce((sum, height) => sum + height, 0) / 4, mineralVeinDensity[options.minerals ?? "normal"]);
     return terrain;
   }
 
