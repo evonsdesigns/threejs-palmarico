@@ -23,7 +23,13 @@
 .inspection-demolition { margin-top: 8px; padding-top: 6px; border-top: 1px solid #92795b; }
 .inspection-demolition__actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .inspection-status { color: #cbd6a3; font-size: 10px; }
-.inspection-status--inactive { color: #f1bd86; }
+.inspection-status--warning { color: #f1d686; }
+.inspection-status--stopped { color: #f1a086; }
+.inspection-issues { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 3px; }
+.inspection-issue { padding: 3px 6px; border-left: 3px solid; background: #0000002e; font-size: 10px; line-height: 1.3; }
+.inspection-issue--warning { border-color: #e2bd4f; }
+.inspection-issue--stopped { border-color: #d9654a; }
+.inspection-issue em { font-style: normal; color: #d8cfae; }
 .inspection-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); flex: 1; min-height: 0; overflow: hidden; }
 .inspection-column { min-width: 0; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; padding: 6px 8px; scrollbar-color: #b49b72 #34281e; scrollbar-width: thin; }
 .inspection-column + .inspection-column { border-left: 3px ridge #947a58; }

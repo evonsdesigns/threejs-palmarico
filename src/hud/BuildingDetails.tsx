@@ -3,6 +3,7 @@ import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingP
 import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
+import { buildingStatus } from "../logic/building-status";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
@@ -84,9 +85,7 @@ const BuildingDetails: React.FC = () => {
     const target = state.placed.find((item) => item.id === buildingId);
     return target ? buildings.find((item) => item.id === target.type)!.name : "Missing site";
   };
-  const operationLabel = building.underConstruction ? "Under construction" : building.demolishing ? "Being demolished" : closed ? "Closed by edict"
-    : effect.powerDemand && !state.powered[index] ? "No power"
-      : definition.jobs > 0 && !(staffing > 0) ? "Needs staff" : "Operating";
+  const status = buildingStatus(state, index);
   const demolitionReason = game.demolitionUnavailableReason(building.id);
   const displaced = state.citizenIds.filter((id) => assignments.get(id)?.home === index).length;
   const detained = state.prisoners.filter((entry) => entry.buildingIndex === index).length;
@@ -96,7 +95,7 @@ const BuildingDetails: React.FC = () => {
     <section className="building-details" aria-label="Building details">
       <header>
         <strong title={definition.name}>{definition.name}</strong>
-        <span className={`inspection-status${operation > 0 ? "" : " inspection-status--inactive"}`}>{operationLabel}</span>
+        <span className={`inspection-status inspection-status--${status.tone}`} title={status.issues.map((issue) => issue.detail).join(" ")}>{status.label}</span>
         <button type="button" aria-label="Close building details" onClick={() => game.inspectBuilding(null)}>×</button>
       </header>
       <div className="inspection-body">
@@ -104,6 +103,11 @@ const BuildingDetails: React.FC = () => {
           <p className="inspection-description">{building.ally
             ? `An allied ${building.ally === "us" ? "U.S." : "Soviet"} base staffed by 15 foreign soldiers. It counts toward your military and pays rent through the alliance, protects against invasion by the rival power, angers nationalists and cools relations with the rival each month. It cannot be demolished.`
             : definition.description}</p>
+          {status.issues.length > 0 && <ul className="inspection-issues" aria-label="Why it is not fully working">
+            {status.issues.map((issue) => <li key={issue.label} className={`inspection-issue inspection-issue--${issue.tone}`}>
+              <strong>{issue.label}.</strong> {issue.detail}{issue.fix && <> <em>{issue.fix}</em></>}
+            </li>)}
+          </ul>}
           {site && crews && (() => {
             const fraction = constructionFraction(site);
             const phase = constructionPhase(site);

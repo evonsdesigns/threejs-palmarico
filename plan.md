@@ -432,8 +432,12 @@ stock is conserved and revenue is credited exactly once.
   tourism, education, factions and elections.
   The View panel charts five years of population, happiness, treasury, net income,
   production, tourists, education and support; faction trends are in Political history.
-- [ ] Expand building inspection with wages, rents/fees, upgrades, inventories,
+- [x] Expand building inspection with wages, rents/fees, upgrades, inventories,
   transport/construction progress and a consistent explanation of inactive states.
+  `building-status.ts` gives every inspector one status label plus a list of reasons
+  (construction, demolition, edict closure, prerequisites, power, staffing, crops,
+  exhausted deposits or forest, full storage, missing raw materials, empty homes),
+  each with a suggested fix.
 - [ ] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.
   Placing a farm, mine, logging camp or wharf shows its site survey in the status bar;
   farms and mines also color each surrounding tile green, yellow or red by quality.
