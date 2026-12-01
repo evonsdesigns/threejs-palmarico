@@ -307,7 +307,7 @@ function foamTexture(kind: "wake" | "bow"): THREE.Texture | null {
       const fade = (1 - along) ** 1.6;
       const spread = 6 + along * 20;
       const x = 64 + (random() - 0.5) * spread * 2;
-      context.fillStyle = `rgba(255,255,255,${0.16 * fade})`;
+      context.fillStyle = `rgba(255,255,255,${0.3 * fade})`;
       context.beginPath();
       context.arc(x, y, 1.5 + random() * 3, 0, Math.PI * 2);
       context.fill();
@@ -318,7 +318,7 @@ function foamTexture(kind: "wake" | "bow"): THREE.Texture | null {
         const y = 256 - along * 256;
         const fade = (1 - along) ** 1.3;
         const x = 64 + side * (8 + along * 54) + (random() - 0.5) * 3;
-        context.fillStyle = `rgba(255,255,255,${0.32 * fade})`;
+        context.fillStyle = `rgba(255,255,255,${0.55 * fade})`;
         context.beginPath();
         context.arc(x, y, 0.8 + random() * 1.6, 0, Math.PI * 2);
         context.fill();

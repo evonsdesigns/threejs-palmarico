@@ -73,7 +73,7 @@ test("freighters sail to each operating dock, moor and leave", () => {
   const halfway = ship.position.clone();
   freighters.update(SAIL_TIME * 0.5);
   assert.ok(ship.position.distanceTo(start) > 100, "the ship reached the berth");
-  assert.ok(Math.abs(ship.position.x - (60 + 8 + 3.8)) < 1, "berth lies alongside the dock's sea edge");
+  assert.ok(Math.abs(ship.position.x - (60 + 8 + 6)) < 1, "berth lies alongside the dock's sea edge");
   assert.ok(halfway.distanceTo(ship.position) < start.distanceTo(halfway), "it slows down as it comes in");
   freighters.update(MOOR_TIME);
   freighters.update(0.1);

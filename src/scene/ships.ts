@@ -57,7 +57,7 @@ export class Freighters {
       const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
       // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
       // edge and carry on the same way, so the hull never runs into the pier.
-      const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 3.8);
+      const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 6);
       const sea = berth.clone().addScaledVector(side, -SEA_DISTANCE).addScaledVector(front, 25);
       const exit = berth.clone().addScaledVector(side, SEA_DISTANCE).addScaledVector(front, 25);
       // The approach swings in from the open sea and straightens out alongside the dock;

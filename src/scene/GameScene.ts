@@ -1061,10 +1061,10 @@ class GameScene {
   private readonly coverageGroup = new THREE.Group();
   private coverageKey = "";
   private readonly coverageMaterials = {
-    good: new THREE.LineBasicMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.9, depthTest: false }),
-    goodDashed: new THREE.LineDashedMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.75, dashSize: 3, gapSize: 2.5, depthTest: false }),
-    bad: new THREE.LineBasicMaterial({ color: 0xf08a5d, transparent: true, opacity: 0.9, depthTest: false }),
-    faint: new THREE.LineBasicMaterial({ color: 0xeee3c5, transparent: true, opacity: 0.35, depthTest: false }),
+    good: new THREE.MeshBasicMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }),
+    goodDashed: new THREE.MeshBasicMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.6, depthTest: false, side: THREE.DoubleSide }),
+    bad: new THREE.MeshBasicMaterial({ color: 0xf08a5d, transparent: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide }),
+    faint: new THREE.MeshBasicMaterial({ color: 0xeee3c5, transparent: true, opacity: 0.35, depthTest: false, side: THREE.DoubleSide }),
   };
 
   /**
@@ -1079,22 +1079,32 @@ class GameScene {
     this.coverageKey = key;
     for (const child of [...this.coverageGroup.children]) {
       this.coverageGroup.remove(child);
-      (child as THREE.Line).geometry.dispose();
+      (child as THREE.Mesh).geometry.dispose();
     }
     if (!rings.length || !center || !type) return;
-    const circle = (x: number, z: number, radius: number, material: THREE.LineBasicMaterial | THREE.LineDashedMaterial) => {
-      const points: THREE.Vector3[] = [];
-      const segments = Math.max(48, Math.round(radius / 2));
-      for (let i = 0; i <= segments; i++) {
-        const angle = i / segments * Math.PI * 2;
-        const px = x + Math.cos(angle) * radius;
-        const pz = z + Math.sin(angle) * radius;
-        points.push(new THREE.Vector3(px, Math.max(0.2, (this.terrainHeight(px, pz) ?? 0) + 0.3), pz));
+    // A narrow band hugging the ground (WebGL lines are only a pixel wide); dashed rings skip every other piece.
+    const circle = (x: number, z: number, radius: number, material: THREE.MeshBasicMaterial) => {
+      const dashed = material === this.coverageMaterials.goodDashed;
+      const width = material === this.coverageMaterials.faint ? 0.5 : 0.9;
+      const segments = Math.max(64, Math.round(radius / 1.5));
+      const positions: number[] = [];
+      const point = (angle: number, r: number) => {
+        const px = x + Math.cos(angle) * r;
+        const pz = z + Math.sin(angle) * r;
+        return [px, Math.max(0.2, (this.terrainHeight(px, pz) ?? 0) + 0.3), pz];
+      };
+      for (let i = 0; i < segments; i++) {
+        if (dashed && i % 2) continue;
+        const a = i / segments * Math.PI * 2;
+        const b = (i + 1) / segments * Math.PI * 2;
+        const [ai, ao, bi, bo] = [point(a, radius - width / 2), point(a, radius + width / 2), point(b, radius - width / 2), point(b, radius + width / 2)];
+        positions.push(...ai, ...ao, ...bo, ...ai, ...bo, ...bi);
       }
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
-      if (material instanceof THREE.LineDashedMaterial) line.computeLineDistances();
-      line.renderOrder = 3;
-      this.coverageGroup.add(line);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const band = new THREE.Mesh(geometry, material);
+      band.renderOrder = 3;
+      this.coverageGroup.add(band);
     };
     for (const ring of rings) {
       circle(center.x, center.z, ring.radius, ring.tone === "bad" ? this.coverageMaterials.bad : ring.dashed ? this.coverageMaterials.goodDashed : this.coverageMaterials.good);
