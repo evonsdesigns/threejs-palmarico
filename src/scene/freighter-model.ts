@@ -85,7 +85,6 @@ const materials = {
   starboard: lit(0x10461f, 0x2aff5a),
   white_light: lit(0xd8d4c8, 0xfff4d8),
   flood: lit(0xd8d4c8, 0xfff0c0),
-  wake: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
 };
 const nightMaterials: [THREE.MeshStandardMaterial, number][] = [
   [materials.window, 1.1], [materials.port, 2.2], [materials.starboard, 2.2], [materials.white_light, 2.2], [materials.flood, 1.6],
@@ -233,26 +232,99 @@ export function createFreighter(seed = 1): THREE.Group {
   cabinLight.name = "cabin-light";
   ship.add(cabinLight);
 
-  // A foam wake behind the stern, shown only while under way.
-  const wakeShape = new THREE.Shape();
-  wakeShape.moveTo(-1.8, 0);
-  wakeShape.lineTo(1.8, 0);
-  wakeShape.lineTo(5, -11);
-  wakeShape.lineTo(-5, -11);
-  wakeShape.closePath();
-  const wake = new THREE.Mesh(new THREE.ShapeGeometry(wakeShape), materials.wake);
+  // Foam: a soft V-shaped wake trailing the stern and a bow wave, both fading with speed.
+  const wakeTexture = foamTexture("wake");
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, 30), new THREE.MeshBasicMaterial({
+    map: wakeTexture, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+  }));
   wake.rotation.x = -Math.PI / 2;
-  wake.rotation.z = Math.PI;
-  wake.position.set(0, 0.05, -LENGTH / 2);
+  wake.position.set(0, 0.06, -LENGTH / 2 - 14.6);
   wake.name = "wake";
+  wake.renderOrder = 1;
   ship.add(wake);
+  const bowWave = new THREE.Mesh(new THREE.PlaneGeometry(BEAM + 3, 6), new THREE.MeshBasicMaterial({
+    map: foamTexture("bow"), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+  }));
+  bowWave.rotation.x = -Math.PI / 2;
+  bowWave.position.set(0, 0.07, LENGTH / 2 - 1.6);
+  bowWave.name = "bow-wave";
+  bowWave.renderOrder = 1;
+  ship.add(bowWave);
   return ship;
 }
 
-/** Shows or hides the foam wake. */
+/** Sets the foam to the ship's speed, 0 when stopped to 1 at full speed. */
+export function setWake(ship: THREE.Object3D, speed: number) {
+  for (const [name, strength] of [["wake", 0.75], ["bow-wave", 0.6]] as const) {
+    const foam = ship.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+    if (!foam) continue;
+    foam.material.opacity = Math.max(0, Math.min(1, speed)) * strength;
+    foam.visible = speed > 0.02;
+  }
+}
+
+/** Kept for callers that only toggle the wake. */
 export function setUnderWay(ship: THREE.Object3D, underWay: boolean) {
-  const wake = ship.getObjectByName("wake");
-  if (wake) wake.visible = underWay;
+  setWake(ship, underWay ? 1 : 0);
+}
+
+const foamTextures = new Map<string, THREE.Texture | null>();
+/**
+ * Soft foam drawn on a canvas: the wake is a turbulent centre trail between two thin
+ * diverging arms that fade with distance; the bow wave is a crescent of spray.
+ */
+function foamTexture(kind: "wake" | "bow"): THREE.Texture | null {
+  if (foamTextures.has(kind)) return foamTextures.get(kind)!;
+  if (typeof document === "undefined") {
+    foamTextures.set(kind, null);
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const context = canvas.getContext("2d")!;
+  const random = seeded(kind === "wake" ? 5 : 9);
+  if (kind === "wake") {
+    // y = 0 is the far end of the trail, y = 256 the stern.
+    for (let i = 0; i < 900; i++) {
+      const along = random();
+      const y = 256 - along * 256;
+      const fade = (1 - along) ** 1.6;
+      const spread = 6 + along * 20;
+      const x = 64 + (random() - 0.5) * spread * 2;
+      context.fillStyle = `rgba(255,255,255,${0.16 * fade})`;
+      context.beginPath();
+      context.arc(x, y, 1.5 + random() * 3, 0, Math.PI * 2);
+      context.fill();
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 260; i++) {
+        const along = random();
+        const y = 256 - along * 256;
+        const fade = (1 - along) ** 1.3;
+        const x = 64 + side * (8 + along * 54) + (random() - 0.5) * 3;
+        context.fillStyle = `rgba(255,255,255,${0.32 * fade})`;
+        context.beginPath();
+        context.arc(x, y, 0.8 + random() * 1.6, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+  } else {
+    for (let i = 0; i < 500; i++) {
+      const angle = Math.PI * (0.15 + random() * 0.7);
+      const radius = 70 + random() * 26;
+      const x = 64 + Math.cos(angle) * radius * 0.62;
+      const y = 40 + Math.sin(angle) * radius * 1.6;
+      context.fillStyle = `rgba(255,255,255,${0.12 + random() * 0.18})`;
+      context.beginPath();
+      context.arc(x, Math.min(250, y), 1 + random() * 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  foamTextures.set(kind, texture);
+  return texture;
 }
 
 /** Turns the ship's lights up as night falls (`night` 0 by day to 1 at midnight). */

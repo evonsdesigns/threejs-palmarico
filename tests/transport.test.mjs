@@ -5,7 +5,7 @@ import { GameState } from "../src/logic/game.ts";
 import { defaultIslandModifiers } from "../src/logic/island.ts";
 import { advanceInventory, total } from "../src/logic/inventory.ts";
 import { Carts } from "../src/scene/carts.ts";
-import { Freighters } from "../src/scene/ships.ts";
+import { Freighters, MOOR_TIME, SAIL_TIME } from "../src/scene/ships.ts";
 
 test("islands may start with a Dock after the palace and farm, and nothing else", () => {
   const game = new GameState();
@@ -69,12 +69,15 @@ test("freighters sail to each operating dock, moor and leave", () => {
   assert.equal(freighters.count, 1);
   const ship = scene.children[0];
   const start = ship.position.clone();
-  freighters.update(6);
+  freighters.update(SAIL_TIME * 0.5);
+  const halfway = ship.position.clone();
+  freighters.update(SAIL_TIME * 0.5);
   assert.ok(ship.position.distanceTo(start) > 100, "the ship reached the berth");
-  assert.ok(Math.abs(ship.position.x - (60 + 8 + 3.5)) < 1, "berth lies alongside the dock's sea edge");
-  freighters.update(4);
+  assert.ok(Math.abs(ship.position.x - (60 + 8 + 3.8)) < 1, "berth lies alongside the dock's sea edge");
+  assert.ok(halfway.distanceTo(ship.position) < start.distanceTo(halfway), "it slows down as it comes in");
+  freighters.update(MOOR_TIME);
   freighters.update(0.1);
-  freighters.update(6);
+  freighters.update(SAIL_TIME);
   assert.equal(freighters.count, 0);
   freighters.sync({ ...state, lastTrade: { ...state.lastTrade, freighter: false } });
   assert.equal(freighters.count, 0, "no ship without a freighter call");

@@ -1,24 +1,32 @@
 import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
-import { createFreighter, setShipLights, setUnderWay } from "./freighter-model";
+import { createFreighter, setShipLights, setWake } from "./freighter-model";
 
 type Phase = "arriving" | "moored" | "leaving";
 
 interface Ship {
   model: THREE.Group;
-  sea: THREE.Vector3;
-  berth: THREE.Vector3;
-  /** Where the ship heads after loading: onward along the coast, never back through the dock. */
-  exit: THREE.Vector3;
+  /** Curved approach into the berth and departure out of it; both end parallel to the dock. */
+  arrival: THREE.CubicBezierCurve3;
+  departure: THREE.CubicBezierCurve3;
   phase: Phase;
   time: number;
+  /** Seconds since the ship appeared, driving its gentle rocking. */
+  age: number;
+  /** Per-ship offset so several ships do not rock in step. */
+  sway: number;
 }
 
 /** Simulated seconds for each leg of a freighter visit. */
-const SAIL_TIME = 6;
-const MOOR_TIME = 4;
+export const SAIL_TIME = 9;
+export const MOOR_TIME = 4;
 const SEA_DISTANCE = 140;
+/** Arrival eases out (fast at sea, slowing to a stop at the berth); departure eases in. */
+const arriveEase = (t: number) => 1 - (1 - t) ** 3;
+const arriveSpeed = (t: number) => (1 - t) ** 2;
+const departEase = (t: number) => t * t;
+const departSpeed = (t: number) => t;
 
 /**
  * Freighters that sail to each operating Dock when one calls, wait at the berth while
@@ -52,13 +60,18 @@ export class Freighters {
       const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 3.8);
       const sea = berth.clone().addScaledVector(side, -SEA_DISTANCE).addScaledVector(front, 25);
       const exit = berth.clone().addScaledVector(side, SEA_DISTANCE).addScaledVector(front, 25);
+      // The approach swings in from the open sea and straightens out alongside the dock;
+      // the departure carries straight on before bearing away from the coast.
+      const arrival = new THREE.CubicBezierCurve3(sea, sea.clone().addScaledVector(side, 55),
+        berth.clone().addScaledVector(side, -45).addScaledVector(front, 2), berth.clone());
+      const departure = new THREE.CubicBezierCurve3(berth.clone(), berth.clone().addScaledVector(side, 45),
+        exit.clone().addScaledVector(side, -55), exit);
       const model = this.createShip();
-      model.position.copy(sea);
-      model.lookAt(berth);
-      setUnderWay(model, true);
+      const ship: Ship = { model, arrival, departure, phase: "arriving", time: 0, age: 0, sway: this.shipCount * 1.7 };
+      this.place(ship, arrival, 0, 1);
       setShipLights(model, this.night);
       this.scene.add(model);
-      this.ships.push({ model, sea, berth, exit, phase: "arriving", time: 0 });
+      this.ships.push(ship);
     });
   }
 
@@ -69,34 +82,44 @@ export class Freighters {
     for (let index = this.ships.length - 1; index >= 0; index--) {
       const ship = this.ships[index];
       ship.time += delta;
-      const ease = (t: number) => t * t * (3 - 2 * t);
+      ship.age += delta;
       if (ship.phase === "arriving") {
         const t = Math.min(1, ship.time / SAIL_TIME);
-        ship.model.position.lerpVectors(ship.sea, ship.berth, ease(t));
+        this.place(ship, ship.arrival, arriveEase(t), arriveSpeed(t));
         if (t >= 1) {
           ship.phase = "moored";
           ship.time = 0;
-          setUnderWay(ship.model, false);
-          // Swing parallel to the dock while loading.
-          ship.model.lookAt(ship.exit.clone().setY(ship.model.position.y));
         }
       } else if (ship.phase === "moored") {
-        ship.model.position.y = Math.sin(ship.time * 1.5) * 0.05;
+        this.place(ship, ship.departure, 0, 0);
         if (ship.time >= MOOR_TIME) {
           ship.phase = "leaving";
           ship.time = 0;
-          setUnderWay(ship.model, true);
-          ship.model.lookAt(ship.exit);
         }
       } else {
         const t = Math.min(1, ship.time / SAIL_TIME);
-        ship.model.position.lerpVectors(ship.berth, ship.exit, ease(t));
+        this.place(ship, ship.departure, departEase(t), departSpeed(t));
         if (t >= 1) {
           this.scene.remove(ship.model);
           this.ships.splice(index, 1);
         }
       }
     }
+  }
+
+  /**
+   * Puts a ship at `progress` along a path, heading along it, with a slow roll, pitch and
+   * bob on the swell; `speed` 0–1 sets the wake and leans the ship a touch more under way.
+   */
+  private place(ship: Ship, path: THREE.CubicBezierCurve3, progress: number, speed: number) {
+    const position = path.getPoint(progress);
+    const tangent = path.getTangent(Math.min(progress, 0.999)).setY(0).normalize();
+    const time = ship.age + ship.sway;
+    ship.model.position.set(position.x, Math.sin(time * 1.3) * 0.07 - 0.02, position.z);
+    ship.model.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0);
+    ship.model.rotateZ(Math.sin(time * 0.9) * (0.018 + speed * 0.01));
+    ship.model.rotateX(Math.sin(time * 0.7 + 1.1) * 0.01);
+    setWake(ship.model, speed);
   }
 
   /** Removes every ship after loading a save; the loaded month's visit is not replayed. */
