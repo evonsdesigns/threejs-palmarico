@@ -1,3 +1,4 @@
+import { workConditions } from "./work-conditions";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
 import { citizenNeedIds } from "./citizen-needs";
@@ -76,6 +77,7 @@ export function parseGameSave(value: unknown): GameSave {
     rotation: optional(enumValue([0, 1, 2, 3] as const)), crop: optional(enumValue(farmCrops)),
     mineResource: optional(enumValue(mineResources)), dressCode: optional(enumValue(pubDressCodes)),
     tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
+    workConditions: optional(enumValue(workConditions)),
     immigrationOption: optional(enumValue(immigrationOptions)),
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),

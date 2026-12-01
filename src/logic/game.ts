@@ -28,6 +28,7 @@ import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Hau
 import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
+import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
 import { advanceSite, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
 export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "market" | "clinic"
@@ -277,6 +278,8 @@ export interface PlacedBuilding {
   amenities?: true;
   /** A foreign base: an army base staffed by allied soldiers, not islanders. */
   ally?: Superpower;
+  /** Labor buildings: Sweat shop (default) or Easy-does-it. */
+  workConditions?: WorkCondition;
   /** Banks only: what the bank does with its staff. */
   bankMode?: BankMode;
   /** Paid services only: price per completed visit. */
@@ -696,7 +699,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const buildingOperation = buildingStaffing.map((staff, index) =>
     buildingEffects[placed[index].type].powerDemand && !powered[index] ? 0 : staff);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
-    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) : operation);
+    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) : operation);
 
   const goods = Object.fromEntries(goodNames.map((good) => [good, { produced: 0, processed: 0 }])) as Record<Good, { produced: number; processed: number }>;
   placed.forEach((building, index) => {
@@ -1535,6 +1538,18 @@ export class GameState {
       placed, money, ...this.simulate(placed, this.state.population, money),
       notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
     });
+    return null;
+  }
+
+  /** Sets a labor building to Sweat shop or Easy-does-it. */
+  setWorkConditions(buildingId: number, condition: WorkCondition): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!hasWorkConditions(building.type)) return "This building has no working-conditions setting.";
+    if (!workConditions.includes(condition)) return "Unknown working conditions.";
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, workConditions: condition } : item);
+    this.update({ placed, ...this.simulate(placed), notice: `${buildings.find((item) => item.id === building.type)!.name} now runs as ${workConditionDetails[condition].name}. ${workConditionDetails[condition].description}` });
     return null;
   }
 

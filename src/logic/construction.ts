@@ -1,5 +1,6 @@
 import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { rotatedTiles } from "./grid";
+import { workConditionOutput } from "./work-conditions";
 
 /**
  * Construction sites and laborer crews.
@@ -131,19 +132,20 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);
-  const workforce: { citizenId: number | null; multiplier: number }[] = [];
+  // `pace` is 0.8 under Easy-does-it working conditions at the laborer's office.
+  const workforce: { citizenId: number | null; multiplier: number; pace: number }[] = [];
   if (state.employmentMode === "individual") {
     const officeIndices = new Map(offices.map((index) => [state.placed[index].id, index]));
     const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
     for (const id of [...state.citizenIds].sort((a, b) => a - b)) {
       const office = officeIndices.get(state.citizenWorkplaces[id] ?? -1);
       if (office === undefined || detained.has(id)) continue;
-      workforce.push({ citizenId: id, multiplier: laborerSkillMultiplier(state.buildingSkill[office] ?? 0) });
+      workforce.push({ citizenId: id, multiplier: laborerSkillMultiplier(state.buildingSkill[office] ?? 0), pace: workConditionOutput(state.placed[office]) });
     }
   } else {
     for (const index of offices) {
       const count = Math.round(state.buildingOperation[index] * constructionCrewLimit);
-      for (let i = 0; i < count; i++) workforce.push({ citizenId: null, multiplier: 1 });
+      for (let i = 0; i < count; i++) workforce.push({ citizenId: null, multiplier: 1, pace: workConditionOutput(state.placed[index]) });
     }
   }
   if (!workforce.length) {
@@ -161,8 +163,8 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
     while (count < constructionCrewLimit && next < workforce.length) {
       const laborer = workforce[next++];
       count++;
-      crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * laborerPointsPerMonth);
-      crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + laborerPointsPerMonth);
+      crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * laborer.pace * laborerPointsPerMonth);
+      crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + laborer.pace * laborerPointsPerMonth);
       if (laborer.citizenId !== null) crews.assignments.set(laborer.citizenId, site.buildingId);
     }
     if (count) crews.laborers.set(site.buildingId, count);

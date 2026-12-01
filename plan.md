@@ -191,6 +191,9 @@ reload, and continue with the same identities and no duplicated effects.
   satisfaction/arrival/spending consequences remain.
 - [ ] Implement remaining building operating modes and paid upgrades from the
   references, including prerequisites, power requirements and visible additions.
+  Farms, ranches, mines, logging camps, wharves, factories and construction offices now
+  have the manual's Sweat shop / Easy-does-it working conditions (−20% output or build
+  speed, +15 job satisfaction).
 
 **Completion check:** the staff shown in a building, its available workforce,
 actual attendance and operating output agree; education is not allocated twice.

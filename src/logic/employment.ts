@@ -6,6 +6,7 @@ import { schoolCourse } from "./education";
 import { canWork } from "./households";
 import { citizenHome, isHome } from "./housing";
 import { GRID_TILE_SIZE } from "./grid";
+import { workConditionSatisfaction } from "./work-conditions";
 
 export type CitizenWorkplaces = Record<number, number | null>;
 export interface CitizenWorkEvent {
@@ -86,7 +87,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education];
-  return Math.max(0, Math.min(100, Math.round(pay - commutePenalty(commuteTiles(state, citizenId)))));
+  return Math.max(0, Math.min(100, Math.round(pay + workConditionSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {

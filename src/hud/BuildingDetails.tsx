@@ -4,6 +4,7 @@ import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
+import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
@@ -330,6 +331,14 @@ const BuildingDetails: React.FC = () => {
                   const error = game.setBuildingWage(building.id, wage);
                   if (error) game.notify(error);
                 }} />
+                {hasWorkConditions(building.type) && <label title={workConditionDetails[workConditionOf(building)].description}>Working conditions
+                  <select value={workConditionOf(building)} onChange={(event) => {
+                    const error = game.setWorkConditions(building.id, event.target.value as WorkCondition);
+                    if (error) game.notify(error);
+                  }}>
+                    {workConditions.map((condition) => <option key={condition} value={condition}>{workConditionDetails[condition].name} — {workConditionDetails[condition].description}</option>)}
+                  </select>
+                </label>}
                 <label>Open job slots
                   <select value={workerLimit} onChange={(event) => {
                     const error = game.setBuildingWorkerLimit(building.id, Number(event.target.value));
