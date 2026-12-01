@@ -276,7 +276,8 @@ actual attendance and operating output agree; education is not allocated twice.
   Freighters call every 3 months and buy what dockworkers load; the Airport flies
   jewelry and cigars monthly for a freight fee. Factories may import missing inputs
   (25% markup) by freighter or, for gold, air cargo. Freighters sail in, moor and leave
-  at each staffed Dock; new islands start with a free Dock. Cargo planes are not drawn.
+  at each staffed Dock; new islands start with a free Dock. Air-cargo months send a
+  twin-prop cargo plane that lands, stops, turns and takes off at each staffed Airport.
   Freighters are container feeders (stacked corrugated containers, white accommodation
   block, funnel, lifeboat) that show lit windows and navigation lights at night.
 - [x] Track prices, exports, wages, rent, service receipts, recruitment fees and maintenance

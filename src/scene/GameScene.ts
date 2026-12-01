@@ -31,6 +31,7 @@ import { animateConstruction, createConstructionSite, setConstructionProgress } 
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
+import { CargoPlanes } from "./planes";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
 import { createOreOutcrops } from "./ore-outcrops";
@@ -139,6 +140,7 @@ class GameScene {
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly freighters = new Freighters(this.scene);
   private readonly smoke = new Smoke(this.scene);
+  private readonly cargoPlanes = new CargoPlanes(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
   private pointerDown: { x: number; y: number } | null = null;
@@ -255,6 +257,7 @@ class GameScene {
       this.carts.clear(game.getSnapshot());
       this.rebelCamp.reset();
       this.freighters.clear(game.getSnapshot());
+      this.cargoPlanes.clear(game.getSnapshot());
       this.touristWalkers.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
@@ -363,11 +366,13 @@ class GameScene {
       const snapshot = game.getSnapshot();
       this.carts.sync(snapshot);
       this.freighters.sync(snapshot);
+      this.cargoPlanes.sync(snapshot, this.placedModels);
       this.touristWalkers.sync(snapshot);
     }
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
+    this.cargoPlanes.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
