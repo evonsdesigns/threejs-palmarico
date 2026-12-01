@@ -38,27 +38,43 @@ test("monthly hauling records each route with the loads it carried", () => {
   assert.equal(total(result.inventories[2]), route.loads);
 });
 
-test("carts follow last month's routes once, finish their trip and are not replayed after loading", () => {
+test("teamsters walk out from their office with handcarts, haul the load and walk back", () => {
   const scene = new THREE.Scene();
   const state = world();
   const result = advanceInventory(state, 100);
-  const snapshot = { placed: state.placed, goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes } };
+  const snapshot = { placed: state.placed, buildingOperation: state.buildingOperation, goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes } };
   const carts = new Carts(scene, () => 2, () => null);
   carts.sync(snapshot);
   const started = carts.count;
   assert.ok(started >= 1 && started <= 3);
+  assert.equal(carts.teamsterCount, started, "every trip is a teamster's");
+  assert.ok(carts.origins.every((point) => point.x === 30 && point.z === 30), "teamsters set out from the Teamster's Office");
   carts.sync(snapshot);
   assert.equal(carts.count, started, "the same month does not spawn twice");
-  carts.update(1);
-  const moving = scene.children.find((child) => child.visible && child.position.x > 0);
-  assert.ok(moving, "a cart has left the farm toward the dock");
-  for (let step = 0; step < 40; step++) carts.update(0.5);
-  assert.equal(carts.count, 0, "carts disappear on arrival");
+  const teamster = scene.children[0];
+  // The load is the box riding in the cart bed.
+  const load = () => teamster.children.find((child) => child.isMesh && child.geometry.parameters?.height === 0.38);
+  assert.equal(load().visible, false, "the cart goes out empty");
+  for (let step = 0; step < 30 && !load().visible; step++) carts.update(0.5);
+  assert.equal(load().visible, true, "it is loaded at the farm");
+  for (let step = 0; step < 200 && carts.count; step++) carts.update(0.5);
+  assert.equal(carts.count, 0, "teamsters walk home and finish");
   assert.equal(scene.children.length, 0);
   const next = { ...snapshot, goodsFlow: { ...snapshot.goodsFlow } };
   carts.clear(next);
   carts.sync(next);
   assert.equal(carts.count, 0, "a loaded month is not replayed");
+});
+
+test("without a staffed Teamster's Office the producer's own worker hauls and returns", () => {
+  const scene = new THREE.Scene();
+  const state = world();
+  const result = advanceInventory(state, 100);
+  const carts = new Carts(scene, () => 2, () => null);
+  carts.sync({ placed: state.placed, buildingOperation: [1, 1, 0], goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes } });
+  assert.ok(carts.count >= 1);
+  assert.equal(carts.teamsterCount, 0);
+  assert.ok(carts.origins.every((point) => point.x === 0 && point.z === 0), "the farm worker sets out from the farm");
 });
 
 test("freighters sail to each operating dock, moor and leave", () => {

@@ -9,7 +9,7 @@ import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock } from "../logic/game";
+import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterOffices } from "../logic/game";
 import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
@@ -740,6 +740,14 @@ class GameScene {
       const building: PlacedBuilding = { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation };
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, dock.site);
+    }
+    // A Construction Office and a Teamster's Office near the palace, as on every new island.
+    if (dock) for (const type of starterOffices) {
+      const definition = buildings.find((item) => item.id === type)!;
+      const site = this.findSite(definition, placed);
+      const building: PlacedBuilding = { type, x: site.x, z: site.z };
+      placed.push(building);
+      this.addPlacedModel(placed.length - 1, building, site);
     }
     // Development builds start rich for testing unless the setup chose a difficulty.
     game.initializeIsland(placed, { money: startingMoney(this.setup, import.meta.env.DEV, devStartingMoney), population: this.setup.population });

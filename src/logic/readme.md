@@ -442,8 +442,12 @@ balance and are paid only by actual sales, so revenue is credited exactly once.
    treasury funds and remaining input storage, and wait in `inbound` until hauled.
 
 Each month also records `goodsFlow.routes` (source, destination, good, loads). The
-scene's `Carts` draws up to three donkey carts per route along the residents'
-road-aware path (straight line if none), and `Freighters` sends a ship to each staffed
+scene's `Carts` sends up to three teamster trips per route: from the nearest staffed
+Teamster's Office (capped by its teamsters) to the source, loaded to the destination and
+back, along the residents' road-aware path (straight line if none); without an office the
+producer's worker makes a round trip. `initializeIsland` accepts the starting
+`starterOffices` (Construction Office, Teamster's Office) after the dock and opens them
+with `starterOfficeSlots` (2) jobs each. And `Freighters` sends a ship to each staffed
 Dock when `lastTrade.freighter` is set. Both are visual only, cleared on load, and never
 replay the loaded month. New islands start with a finished, free Dock on the nearest
 shore (east, south, west, then north); `initializeIsland` accepts it as an optional

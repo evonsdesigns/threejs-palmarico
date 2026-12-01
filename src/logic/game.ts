@@ -241,6 +241,10 @@ export function placementConflict(type: BuildingType, footprint: GridFootprint, 
 export const starterBuildings: readonly BuildingType[] = ["palace", "farm"];
 /** Every island also starts with a Dock when its shore has room for one. */
 export const starterDock: BuildingType = "dock";
+/** Every new island also starts with a Construction Office and a Teamster's Office. */
+export const starterOffices: readonly BuildingType[] = ["construction-office", "teamsters-office"];
+/** Job slots the starting offices open with, so founders still staff the farm and dock. */
+export const starterOfficeSlots = 2;
 
 export interface PlacedBuilding {
   type: BuildingType;
@@ -1202,10 +1206,12 @@ export class GameState {
    */
   initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"] } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
-    const expected = placed.length === starterBuildings.length + 1 ? [...starterBuildings, starterDock] : starterBuildings;
-    if (placed.length !== expected.length || placed.some((item, index) => item.type !== expected[index])) {
-      throw new Error("Invalid starting settlement.");
-    }
+    // Palace and farm, then optionally the dock, then optionally both starting offices.
+    const types = placed.map((item) => item.type);
+    const valid = [starterBuildings, [...starterBuildings, starterDock], [...starterBuildings, ...starterOffices], [...starterBuildings, starterDock, ...starterOffices]]
+      .some((expected) => expected.length === types.length && expected.every((type, index) => types[index] === type));
+    if (!valid) throw new Error("Invalid starting settlement.");
+    placed = placed.map((item) => starterOffices.includes(item.type) && item.workerLimit === undefined ? { ...item, workerLimit: starterOfficeSlots } : item);
     this.initialized = true;
     // The starting farm has just been sown.
     const cropMode = options.crops ?? "growing";
@@ -1239,7 +1245,7 @@ export class GameState {
       schoolingMode: "attendance",
       constructionMode: options.construction ?? "sites",
       ...this.simulate(worldPlaced, population, money),
-      notice: "Your palace and farm are ready. Residents will build shacks if they need shelter.",
+      notice: worldPlaced.some((item) => item.type === "teamsters-office") ? "Your palace, farm, dock, Construction Office and Teamster's Office are ready. Residents will build shacks if they need shelter." : "Your palace and farm are ready. Residents will build shacks if they need shelter.",
     });
     this.openingBooks = false;
   }

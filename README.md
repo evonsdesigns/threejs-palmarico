@@ -31,7 +31,10 @@ a link reproduces the same start. Development builds start with $100,000 unless 
 difficulty is chosen; the developer showcase with one of every building is an explicit
 option (`?showcase`, or **Developer showcase** in the New island form).
 
-Each new island starts with a palace, a farm and a Dock on the nearest shore. Residents without housing
+Each new island starts with a palace, a farm, a Dock on the nearest shore, a
+Construction Office and a Teamster's Office. The two offices open with two job slots each
+so the founders still work the farm; open more slots in their panels as the island grows.
+Residents without housing
 automatically build shacks that shelter two people each, so the eight starting
 residents build four shacks. None of these starting buildings incur a construction charge.
 
@@ -310,7 +313,9 @@ gold flies in monthly through the Airport and anything else arrives by freighter
 then teamsters carry it to the factory. Inspect a producer, factory, Dock or Airport
 to see its stock, storage and trade status; the Almanac summarizes stock and last
 month's trade. Storage, hauling, freighter timing and prices are Palmarico estimates.
-Donkey carts carry each month's loads along walkable, road-aware routes, and
+Teamsters walk out from their Teamster's Office pushing handcarts, load up at the
+producer, deliver along walkable, road-aware routes and walk back; an office sends out no
+more carts than it has teamsters, and without one a producer's own worker hauls. And
 freighters visibly sail in to each staffed Dock, moor while loading and sail away.
 Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**

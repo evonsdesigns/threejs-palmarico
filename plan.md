@@ -267,9 +267,11 @@ actual attendance and operating output agree; education is not allocated twice.
 - [ ] Replace the Teamster's Office revenue multiplier with real hauling jobs
   between producers, processors, marketplaces and docks.
   Inventory islands now allocate monthly teamster and self-haul capacity between
-  producers, factories, the Airport and Docks with a distance cost. Donkey carts now
-  animate each month's routes along road-aware paths. Capacity still uses straight-line
-  distance, carts are not individual teamsters, and marketplace food delivery remains.
+  producers, factories, the Airport and Docks with a distance cost. Teamsters from the
+  nearest staffed Teamster's Office now walk out with handcarts, load at the producer,
+  deliver and walk back (no more carts at once than the office has teamsters); without
+  an office the producer's worker hauls. Capacity still uses straight-line distance, the
+  walkers are not yet the office's actual citizens, and marketplace food delivery remains.
 - [x] Add destination stockpiles and reservation rules so multiple haulers cannot
   collect or deliver the same goods.
   Factory input, Dock and Airport stockpiles have limits; the monthly allocator moves
