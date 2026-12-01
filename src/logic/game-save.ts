@@ -1,5 +1,6 @@
 import { workConditions } from "./work-conditions";
 import { upgradeIds, upgradesFor } from "./building-upgrades";
+import { harvestModes } from "./resources";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
 import { citizenNeedIds } from "./citizen-needs";
@@ -80,6 +81,7 @@ export function parseGameSave(value: unknown): GameSave {
     tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
     workConditions: optional(enumValue(workConditions)),
     upgrades: optional(arrayValue(enumValue(upgradeIds), upgradeIds.length)),
+    harvestMode: optional(enumValue(harvestModes)),
     immigrationOption: optional(enumValue(immigrationOptions)),
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),

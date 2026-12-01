@@ -28,6 +28,7 @@ import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Hau
 import { advanceLife, canWork, childrenOf, foundingCouples, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
+import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeOutput } from "./building-upgrades";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
 import { advanceSite, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
@@ -289,6 +290,8 @@ export interface PlacedBuilding {
   amenities?: true;
   /** A foreign base: an army base staffed by allied soldiers, not islanders. */
   ally?: Superpower;
+  /** Logging camps: clear-cut (default) or selective harvest. */
+  harvestMode?: HarvestMode;
   /** Paid industry upgrades installed (see building-upgrades.ts). */
   upgrades?: string[];
   /** Labor buildings: Sweat shop (default) or Easy-does-it. */
@@ -1572,6 +1575,18 @@ export class GameState {
       placed, money, ...this.simulate(placed, this.state.population, money),
       notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
     });
+    return null;
+  }
+
+  /** Switches a logging camp between clear-cutting and selective harvest. */
+  setHarvestMode(buildingId: number, mode: HarvestMode): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (building.type !== "logging-camp") return "Only logging camps have harvest modes.";
+    if (!harvestModes.includes(mode)) return "Unknown harvest mode.";
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, harvestMode: mode } : item);
+    this.update({ placed, ...this.simulate(placed), notice: `Logging camp now uses ${harvestModeDetails[mode].name.toLowerCase()}. ${harvestModeDetails[mode].description}` });
     return null;
   }
 

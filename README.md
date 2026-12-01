@@ -485,6 +485,8 @@ mines, a Smokehouse (+20%) for ranches, Skylights (+15 job satisfaction) for cig
 jewelry factories, a Jeweler's Guild and Finishing Shop for jewelers, Mulching Machinery
 (+20%) for lumber mills and furniture factories and a Flash Freezer for canneries.
 Upgrades marked with MW draw that much electricity and do nothing without power.
+Logging camps can also switch to **selective harvest**: 30% less timber, but only half as
+many trees felled per load, so the forest lasts far longer.
 Farms, ranches, mines, logging camps, wharves, factories and construction offices can be
 switched from **Sweat shop** to **Easy-does-it** in their panel: 20% less output (or slower
 building) but +15 job satisfaction for their workers, handy before an election.

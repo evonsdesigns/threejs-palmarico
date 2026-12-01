@@ -14,7 +14,7 @@ import { constructionCrewLimit, constructionCrews, demolitionShare, construction
 import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
-import { herdCapacity, siteYield, treesPerLoad } from "../logic/resources";
+import { harvestModeDetails, harvestModeOf, harvestModes, herdCapacity, siteYield, treesPerLoad, type HarvestMode } from "../logic/resources";
 import { attractionFee, attractionTypes, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
 import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
@@ -494,7 +494,15 @@ const BuildingDetails: React.FC = () => {
               </> : <p className="inspection-note">No deposit survey; this mine produces at the base rate.</p>}
             </>
           )}
-          {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
+          {building.type === "logging-camp" && <label title={harvestModeDetails[harvestModeOf(building)].description}>Harvest
+            <select value={harvestModeOf(building)} onChange={(event) => {
+              const error = game.setHarvestMode(building.id, event.target.value as HarvestMode);
+              if (error) game.notify(error);
+            }}>
+              {harvestModes.map((mode) => <option key={mode} value={mode}>{harvestModeDetails[mode].name} — {harvestModeDetails[mode].description}</option>)}
+            </select>
+          </label>}
+          {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.</p>}
           {building.type === "bank" && !building.underConstruction && (() => {

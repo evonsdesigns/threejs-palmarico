@@ -46,6 +46,20 @@ export function cropGrowthStage(building: Pick<PlacedBuilding, "sownAt" | "under
 }
 /** Trees felled per load of logs. */
 export const treesPerLoad = 2;
+/**
+ * Logging camp harvest modes from the manual: clear-cutting takes every tree near the
+ * camp; selective harvest takes only some, so loggers walk further and produce less, but
+ * the forest (and its beauty) lasts much longer. Shares are Palmarico estimates.
+ */
+export const harvestModes = ["clear-cut", "selective"] as const;
+export type HarvestMode = typeof harvestModes[number];
+export const harvestModeDetails: Record<HarvestMode, { name: string; output: number; felling: number; description: string }> = {
+  "clear-cut": { name: "Clear-cut", output: 1, felling: 1, description: "Fells every tree near the camp; full output." },
+  selective: { name: "Selective harvest", output: 0.7, felling: 0.5, description: "Takes only mature trees: 30% less output, but half as many trees felled per load." },
+};
+export function harvestModeOf(building: Pick<PlacedBuilding, "type" | "harvestMode">): HarvestMode {
+  return building.type === "logging-camp" ? building.harvestMode ?? "clear-cut" : "clear-cut";
+}
 /** Trees that regrow around a logging camp each month, up to the original stand. */
 export const timberRegrowth = 0.5;
 export const timberRadius = 40;
@@ -132,7 +146,7 @@ export function siteYield(building: PlacedBuilding, month: number): number {
     case "mine":
       return !building.deposit ? 1 : (building.deposit[building.mineResource ?? "gold"] ?? 0) > 0 ? 1 : 0;
     case "logging-camp":
-      return building.timber === undefined ? 1 : Math.min(1, building.timber / treesPerLoad);
+      return (building.timber === undefined ? 1 : Math.min(1, building.timber / treesPerLoad)) * harvestModeDetails[harvestModeOf(building)].output;
     case "fishermans-wharf":
       return building.fishing ?? 1;
     case "ranch":
@@ -167,7 +181,7 @@ export function advanceResources<T extends PlacedBuilding>(placed: readonly T[],
       return { ...building, deposit: { ...building.deposit, [resource]: left } };
     }
     if (building.type === "logging-camp" && building.timber !== undefined) {
-      const felled = Math.min(building.timber, output * treesPerLoad);
+      const felled = Math.min(building.timber, output * treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling);
       const timber = round2(Math.min(building.timberCapacity ?? building.timber, building.timber - felled + timberRegrowth * upgradeRegrowth(building)));
       if (timber === building.timber) return building;
       changed = true;

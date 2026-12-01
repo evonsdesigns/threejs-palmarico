@@ -198,6 +198,7 @@ reload, and continue with the same identities and no duplicated effects.
   (ranch), Skylights (cigar and jewelry), Jeweler's Guild and Finishing Shop (jewelry),
   Mulching Machinery (lumber and furniture) and Flash Freezer (cannery); powered ones
   add electricity demand and idle without power. Upgrades are not yet drawn on models.
+  Logging camps have the manual's selective harvest (−30% output, half the trees felled).
 
 **Completion check:** the staff shown in a building, its available workforce,
 actual attendance and operating output agree; education is not allocated twice.
