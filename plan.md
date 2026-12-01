@@ -467,7 +467,8 @@ stock is conserved and revenue is credited exactly once.
   reload the page at that size before opening.
 - [x] Add starting population, economic difficulty, political stability and
   scenario modifiers, including explicit sandbox options.
-  Difficulty, 4–16 founders, stability and a sandbox treasury, kept in the URL.
+  Difficulty, 20/30/40 founders (one starting farm per 20, as the original scales farms
+  with population), stability and a sandbox treasury, kept in the URL.
 - [x] Implement leader backgrounds, rise-to-power choices, traits and flaws with
   documented effects on citizens, economy and diplomacy.
 - [ ] Add an original playable tutorial introducing the existing bottom HUD and

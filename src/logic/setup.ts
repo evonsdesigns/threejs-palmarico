@@ -9,7 +9,9 @@ export const difficulties = ["easy", "normal", "hard"] as const;
 export type Difficulty = typeof difficulties[number];
 export const stabilities = ["stable", "normal", "unstable"] as const;
 export type Stability = typeof stabilities[number];
-export const startingPopulations = [4, 8, 12, 16] as const;
+/** Founders on a new island (the original started with 30–70); bigger starts get more farms. */
+export const startingPopulations = [20, 30, 40] as const;
+export const defaultStartingPopulation = 30;
 export const islandSizes = ["small", "medium", "large"] as const;
 export type IslandSize = typeof islandSizes[number];
 /** Island width in tiles for each size. */
@@ -68,7 +70,7 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
     terrain: pick(terrainStyles, params.get("terrain"), "rolling"),
     minerals: pick(mineralRichnesses, params.get("minerals"), "normal"),
     difficulty: pick(difficulties, params.get("difficulty"), "normal"),
-    population: startingPopulations.some((value) => value === population) ? population : 8,
+    population: startingPopulations.some((value) => value === population) ? population : defaultStartingPopulation,
     stability: pick(stabilities, params.get("stability"), "normal"),
     sandbox: params.has("sandbox"),
     explicitDifficulty: params.has("difficulty"),

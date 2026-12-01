@@ -243,8 +243,14 @@ export const starterBuildings: readonly BuildingType[] = ["palace", "farm"];
 export const starterDock: BuildingType = "dock";
 /** Every new island also starts with a Construction Office and a Teamster's Office. */
 export const starterOffices: readonly BuildingType[] = ["construction-office", "teamsters-office"];
-/** Job slots the starting offices open with, so founders still staff the farm and dock. */
-export const starterOfficeSlots = 2;
+/** Job slots the starting offices open with, so founders still staff the farms and dock. */
+export const starterOfficeSlots = 4;
+/** Like the original, bigger founding populations receive more farms: one per 20 founders. */
+export const foundersPerStarterFarm = 20;
+export const maxStarterFarms = 4;
+export function starterFarmCount(population: number): number {
+  return Math.max(1, Math.min(maxStarterFarms, Math.ceil(population / foundersPerStarterFarm)));
+}
 
 export interface PlacedBuilding {
   type: BuildingType;
@@ -1206,10 +1212,14 @@ export class GameState {
    */
   initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"] } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
-    // Palace and farm, then optionally the dock, then optionally both starting offices.
+    // The palace and one or more farms, then optionally the dock, then optionally both starting offices.
     const types = placed.map((item) => item.type);
-    const valid = [starterBuildings, [...starterBuildings, starterDock], [...starterBuildings, ...starterOffices], [...starterBuildings, starterDock, ...starterOffices]]
-      .some((expected) => expected.length === types.length && expected.every((type, index) => types[index] === type));
+    const farms = types.slice(1).findIndex((type) => type !== "farm");
+    const farmCount = farms === -1 ? types.length - 1 : farms;
+    const rest = types.slice(1 + farmCount);
+    const tails: BuildingType[][] = [[], [starterDock], [...starterOffices], [starterDock, ...starterOffices]];
+    const valid = types[0] === "palace" && farmCount >= 1 && farmCount <= maxStarterFarms
+      && tails.some((tail) => tail.length === rest.length && tail.every((type, index) => rest[index] === type));
     if (!valid) throw new Error("Invalid starting settlement.");
     placed = placed.map((item) => starterOffices.includes(item.type) && item.workerLimit === undefined ? { ...item, workerLimit: starterOfficeSlots } : item);
     this.initialized = true;

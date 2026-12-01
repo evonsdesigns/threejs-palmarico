@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { game } from "../logic/game";
+import { game, starterFarmCount } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
@@ -354,7 +354,7 @@ const GameMenu: React.FC<{
           </label>
           <label>Starting population
             <select value={setup.population} onChange={(event) => setSetup({ ...setup, population: Number(event.target.value) })}>
-              {startingPopulations.map((value) => <option key={value} value={value}>{value} citizens</option>)}
+              {startingPopulations.map((value) => <option key={value} value={value}>{value} citizens · {starterFarmCount(value)} farm{starterFarmCount(value) === 1 ? "" : "s"}</option>)}
             </select>
           </label>
           <label>Political stability

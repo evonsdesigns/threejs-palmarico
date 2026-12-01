@@ -9,7 +9,7 @@ import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterOffices } from "../logic/game";
+import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
 import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
@@ -726,7 +726,9 @@ class GameScene {
       return;
     }
     const placed: PlacedBuilding[] = [];
-    for (const type of starterBuildings) {
+    // Bigger founding populations get more farms, as in the original.
+    const farms = starterFarmCount(this.setup.population);
+    for (const type of [...starterBuildings, ...Array.from({ length: farms - 1 }, () => "farm" as const)]) {
       const definition = buildings.find((item) => item.id === type)!;
       const site = this.findSite(definition, placed);
       const building: PlacedBuilding = type === "farm"

@@ -447,7 +447,9 @@ Teamster's Office (capped by its teamsters) to the source, loaded to the destina
 back, along the residents' road-aware path (straight line if none); without an office the
 producer's worker makes a round trip. `initializeIsland` accepts the starting
 `starterOffices` (Construction Office, Teamster's Office) after the dock and opens them
-with `starterOfficeSlots` (2) jobs each. And `Freighters` sends a ship to each staffed
+with `starterOfficeSlots` (4) jobs each, and one or more farms after the palace:
+`starterFarmCount(population)` gives one farm per 20 founders (founders are 20, 30 or 40,
+default 30, as `setup.ts` `startingPopulations`). And `Freighters` sends a ship to each staffed
 Dock when `lastTrade.freighter` is set. Both are visual only, cleared on load, and never
 replay the loaded month. New islands start with a finished, free Dock on the nearest
 shore (east, south, west, then north); `initializeIsland` accepts it as an optional

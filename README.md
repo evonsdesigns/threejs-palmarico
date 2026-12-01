@@ -25,18 +25,19 @@ The game starts a normal island. Open the **Game menu → New island** to choose
 seed (or a random one), island size (small, medium or large), terrain (flat lowlands
 with little rock, rolling hills with a volcanic massif, or mountainous with three
 ranges), how many scattered ore veins there are, difficulty ($10,000 easy, $3,000 normal, $1,000 hard), starting
-population (4–16), political stability (stable gives +10 approval and fewer rebels,
+population (20, 30 or 40 founders), political stability (stable gives +10 approval and fewer rebels,
 unstable the reverse) or a $1,000,000 sandbox. The choices are kept in the page URL, so
 a link reproduces the same start. Development builds start with $100,000 unless a
 difficulty is chosen; the developer showcase with one of every building is an explicit
 option (`?showcase`, or **Developer showcase** in the New island form).
 
-Each new island starts with a palace, a farm, a Dock on the nearest shore, a
-Construction Office and a Teamster's Office. The two offices open with two job slots each
-so the founders still work the farm; open more slots in their panels as the island grows.
+Each new island starts with 30 founders (20 or 40 in the New island form), a palace, one
+farm per 20 founders (two by default), a Dock on the nearest shore, a Construction Office
+and a Teamster's Office. The two offices open with four job slots each so the founders
+still work the farms and Dock; open more slots in their panels as the island grows.
 Residents without housing
-automatically build shacks that shelter two people each, so the eight starting
-residents build four shacks. None of these starting buildings incur a construction charge.
+automatically build shacks that shelter two people each, so thirty founders start out
+in fifteen shacks. None of these starting buildings incur a construction charge.
 
 Open **Build** and select a building image from its category; the bottom bar
 shows the selected building and its cost. Find houses, apartments,
