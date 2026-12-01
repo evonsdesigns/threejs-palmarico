@@ -235,7 +235,9 @@ export function placementConflict(type: BuildingType, footprint: GridFootprint, 
     if (type === "road" && other.type === "road") continue;
     const theirs = buildingFootprint(other);
     if (footprintsOverlap(footprint, theirs)) return "There is another building in the way.";
-    if (!gapExempt.has(type) && !gapExempt.has(other.type) && footprintsCrowd(footprint, theirs, buildingGap)) crowded = true;
+    // Squatters' shacks huddle together; everything else keeps a one-tile gap.
+    const huddle = type === "shack" && other.type === "shack";
+    if (!huddle && !gapExempt.has(type) && !gapExempt.has(other.type) && footprintsCrowd(footprint, theirs, buildingGap)) crowded = true;
   }
   return crowded ? "Buildings need a one-tile gap between them." : null;
 }

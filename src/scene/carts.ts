@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { roadMovementMultiplier, type GameSnapshot } from "../logic/game";
 import type { Commodity } from "../logic/inventory";
 import { citizenAppearance } from "../logic/citizen-appearance";
+import { createCartLoad } from "./cart-loads";
 
 type Point = { x: number; z: number };
 
@@ -35,12 +36,6 @@ export type OnRoad = (x: number, z: number) => boolean;
 const MAX_TRIPS_PER_ROUTE = 3;
 const MAX_CARTS = 40;
 
-const loadColors: Partial<Record<Commodity, number>> = {
-  sugar: 0xe9e2c8, tobacco: 0x8a6a3a, pineapple: 0xd8b13c, coffee: 0x5b3a26, papaya: 0xe08a3c,
-  bananas: 0xe8d34a, corn: 0xe2c052, logs: 0x7a5232, lumber: 0xc79a62, gold: 0xd9b33a,
-  iron: 0x6f6f72, bauxite: 0xa05a3c, fish: 0x9fb7c2,
-};
-
 /**
  * Teamsters hauling last month's goods: as in the original, workers from a Teamster's
  * Office walk out pushing handcarts, load up at the producer, deliver to the factory or
@@ -58,7 +53,6 @@ export class Carts {
     side: new THREE.BoxGeometry(0.06, 0.22, 1.1),
     wheel: new THREE.CylinderGeometry(0.34, 0.34, 0.08, 12),
     handle: new THREE.BoxGeometry(0.05, 0.05, 0.9),
-    load: new THREE.BoxGeometry(0.75, 0.38, 0.9),
     torso: new THREE.BoxGeometry(0.42, 0.55, 0.26),
     head: new THREE.BoxGeometry(0.26, 0.28, 0.26),
     hat: new THREE.CylinderGeometry(0.26, 0.28, 0.06, 10),
@@ -73,9 +67,7 @@ export class Carts {
     trousers: new THREE.MeshStandardMaterial({ color: 0x4d463a, roughness: 0.9 }),
     skin: new THREE.MeshStandardMaterial({ color: 0xa8774f, roughness: 0.8 }),
     straw: new THREE.MeshStandardMaterial({ color: 0xcbb475, roughness: 0.9 }),
-    crate: new THREE.MeshStandardMaterial({ color: 0xb8925b, roughness: 0.85 }),
   };
-  private readonly loadMaterials = new Map<number, THREE.MeshStandardMaterial>();
 
   private readonly scene: THREE.Scene;
   private readonly ground: (x: number, z: number) => number | null;
@@ -270,13 +262,10 @@ export class Carts {
       const handle = mesh(g.handle, m.wood, side * 0.3, 0.72, 0.15);
       handle.rotation.x = 0.25;
     }
-    const color = loadColors[good];
-    let material = m.crate;
-    if (color !== undefined) {
-      material = this.loadMaterials.get(color) ?? new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
-      this.loadMaterials.set(color, material);
-    }
-    const load = mesh(g.load, material, 0, 0.75, 0.95);
+    // The load looks like the good itself: logs, planks, sacks, fruit, ore, barrels...
+    const load = createCartLoad(good);
+    load.position.set(0, 0.56, 0.95);
+    model.add(load);
     load.visible = loadedLeg === 0;
     // The teamster, leaning into the handles.
     const legsPivot: THREE.Object3D[] = [];

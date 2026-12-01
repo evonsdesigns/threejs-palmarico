@@ -234,11 +234,8 @@ export function createFreighter(seed = 1): THREE.Group {
   cabinLight.name = "cabin-light";
   ship.add(cabinLight);
 
-  // Foam: a soft V-shaped wake trailing the stern and a bow wave, both fading with speed.
-  const wakeTexture = foamTexture("wake");
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, WAKE_LENGTH), new THREE.MeshBasicMaterial({
-    map: wakeTexture, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
-  }));
+  // Foam: a churning V-shaped wake trailing the stern and a bow wave, both fading with speed.
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, WAKE_LENGTH, 1, 1), wakeMaterial());
   wake.rotation.x = -Math.PI / 2;
   wake.position.set(0, 0.06, -LENGTH / 2 - WAKE_LENGTH / 2 + 0.4);
   wake.name = "wake";
@@ -255,8 +252,65 @@ export function createFreighter(seed = 1): THREE.Group {
   return ship;
 }
 
-/** Sets the foam to the ship's speed, 0 when stopped to 1 at full speed. */
-export function setWake(ship: THREE.Object3D, speed: number) {
+/**
+ * A procedural wake: churned propeller foam down the middle that drifts away from the stern,
+ * two rippling Kelvin arms spreading out behind, and faint transverse swells between them.
+ * The foam pattern moves with `uTime`, so the water never looks frozen.
+ */
+function wakeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uSpeed: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uOpacity;
+      uniform float uSpeed;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      float fbm(vec2 p) {
+        float total = 0.0;
+        float amplitude = 0.55;
+        for (int i = 0; i < 4; i++) { total += noise(p) * amplitude; p *= 2.03; amplitude *= 0.5; }
+        return total;
+      }
+      void main() {
+        // vUv.y is 0 at the stern and 1 at the far end of the trail; x is 0 on the centreline.
+        float d = vUv.y;
+        float x = abs(vUv.x - 0.5) * 2.0;
+        // Foam flows back from the stern as the ship pushes on.
+        float flow = d * 9.0 - uTime * (0.6 + 1.4 * uSpeed);
+        // Centre trail: wide, bubbling foam that spreads and breaks up with distance.
+        float trailWidth = 0.08 + d * 0.32;
+        float churn = fbm(vec2(vUv.x * 10.0 + sin(flow * 0.7) * 0.3, flow * 1.6));
+        float trail = smoothstep(trailWidth, trailWidth * 0.25, x) * smoothstep(0.32, 0.75, churn + (1.0 - d) * 0.25);
+        // Kelvin arms: thin wavering lines diverging from the stern.
+        float arm = 0.14 + d * 0.8 + sin(d * 38.0 - uTime * 2.6) * 0.012 + (noise(vec2(d * 30.0, uTime * 0.8)) - 0.5) * 0.03;
+        float armWidth = 0.025 + d * 0.03;
+        float arms = exp(-pow((x - arm) / armWidth, 2.0)) * (0.55 + 0.45 * noise(vec2(d * 60.0 - uTime * 3.0, x * 4.0)));
+        // Transverse swells: soft bands between the arms that roll away from the ship.
+        float inside = smoothstep(arm, arm - 0.12, x);
+        float swells = inside * pow(0.5 + 0.5 * sin(d * 70.0 - uTime * 3.4), 6.0) * 0.35;
+        float fade = pow(1.0 - d, 1.3) * smoothstep(0.0, 0.03, d + 0.01);
+        float alpha = (trail * 0.75 + arms * 0.8 + swells) * fade * uOpacity;
+        gl_FragColor = vec4(vec3(0.97, 0.99, 1.0), alpha);
+      }`,
+  });
+}
+
+/** Sets the foam to the ship's speed, 0 when stopped to 1 at full speed; `time` animates it. */
+export function setWake(ship: THREE.Object3D, speed: number, time = 0) {
   const s = Math.max(0, Math.min(1, speed));
   const moving = s > 0.02;
   // The trail stays short and steady near the dock and stretches out to full size at sea,
@@ -267,12 +321,16 @@ export function setWake(ship: THREE.Object3D, speed: number) {
     const width = 0.45 + 0.55 * s;
     wake.scale.set(width, length, 1);
     wake.position.z = -LENGTH / 2 + 0.4 - WAKE_LENGTH * length / 2;
-    wake.material.opacity = moving ? 0.4 + 0.35 * s : 0;
+    const material = wake.material as unknown as THREE.ShaderMaterial;
+    material.uniforms.uOpacity.value = moving ? 0.55 + 0.4 * s : 0;
+    material.uniforms.uSpeed.value = s;
+    material.uniforms.uTime.value = time;
     wake.visible = moving;
   }
   const bow = ship.getObjectByName("bow-wave") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
   if (bow) {
-    bow.scale.setScalar(0.6 + 0.4 * s);
+    // The bow wave surges and slackens a little as the hull rides the swell.
+    bow.scale.setScalar((0.6 + 0.4 * s) * (1 + Math.sin(time * 2.1) * 0.06));
     bow.material.opacity = moving ? 0.25 + 0.35 * s : 0;
     bow.visible = moving;
   }

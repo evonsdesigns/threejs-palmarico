@@ -10,8 +10,8 @@ import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTile
 import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
-import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
-import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
+import { buildingCost, buildingFootprint, buildingGap, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
+import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
 import { WaterScene } from "./water";
@@ -746,12 +746,17 @@ class GameScene {
       : anchor;
     const sites: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
     const taken = () => [...(dockBuilding ? [dockBuilding] : []), ...sites.map((entry) => entry.building)];
+    // The founders' town is laid out loosely: each building keeps a little extra room from its
+    // neighbours, picks one of several nearby spots and may face any way, so it never looks gridded.
+    const random = seededRandom(this.setup.seed * 31 + 7);
     const add = (type: BuildingType) => {
       const definition = buildings.find((item) => item.id === type)!;
-      const site = this.findSite(definition, taken(), town.x, town.z);
+      const rotation = (type === "palace" ? 0 : Math.floor(random() * 4)) as Rotation;
+      const site = this.scatterSite(definition, taken(), town.x, town.z, random, { extraGap: 1 + Math.floor(random() * 2), rotation });
+      const footprint = footprintAt(site.x, site.z, ...rotatedTiles(definition.tiles, rotation));
       const building: PlacedBuilding = type === "farm"
-        ? { type, x: site.x, z: site.z, crop: "corn", soil: this.surveySite(definition, footprintAt(site.x, site.z, ...definition.tiles), 0).soil }
-        : { type, x: site.x, z: site.z };
+        ? { type, x: site.x, z: site.z, rotation, crop: "corn", soil: this.surveySite(definition, footprint, rotation).soil }
+        : { type, x: site.x, z: site.z, ...(rotation ? { rotation } : {}) };
       sites.push({ building, site });
     };
     // Bigger founding populations get more farms, as in the original.
@@ -885,6 +890,45 @@ class GameScene {
     throw new Error(`Unable to find buildable land for ${definition.name}.`);
   }
 
+  /**
+   * Like findSite, but chooses at random among the open spots in the nearest few rings
+   * (`spread`), optionally keeping `extraGap` more tiles from other buildings and favouring
+   * spots by `weight`. Falls back to findSite when nothing qualifies.
+   */
+  private scatterSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX: number, originZ: number, random: () => number,
+    options: { extraGap?: number; spread?: number; rotation?: Rotation; maxRing?: number; weight?: (footprint: GridFootprint) => number } = {}): THREE.Vector3 {
+    const { extraGap = 0, spread = 3, rotation = 0, maxRing = 48, weight } = options;
+    const tiles = rotatedTiles(definition.tiles, rotation);
+    const neighbours = placed.filter((building) => building.type !== "road").map(buildingFootprint);
+    const candidates: { site: THREE.Vector3; weight: number }[] = [];
+    let first = -1;
+    for (let ring = 0; ring <= maxRing; ring++) {
+      if (first >= 0 && ring > first + spread) break;
+      for (let x = -ring; x <= ring; x++) {
+        for (let z = -ring; z <= ring; z++) {
+          if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
+          const footprint = footprintAt((originX + x) * GRID_TILE_SIZE, (originZ + z) * GRID_TILE_SIZE, ...tiles);
+          const center = footprintCenter(footprint);
+          if (this.terrainHeight(center.x, center.z) === null) continue;
+          if (extraGap && neighbours.some((other) => footprintsCrowd(footprint, other, buildingGap + extraGap))) continue;
+          const height = this.terrain.evaluate(footprint, rotation, !!definition.coastal).height;
+          const candidate = new THREE.Vector3(center.x, height, center.z);
+          if (this.validate(candidate, definition, rotation, placed, true, true)) continue;
+          if (first < 0) first = ring;
+          // Nearer rings stay likelier, so the town remains compact.
+          candidates.push({ site: candidate, weight: (weight?.(footprint) ?? 1) / (1 + ring - first) });
+        }
+      }
+    }
+    if (!candidates.length) return this.findSite(definition, placed, originX, originZ, maxRing, rotation);
+    let roll = random() * candidates.reduce((sum, entry) => sum + entry.weight, 0);
+    for (const entry of candidates) {
+      roll -= entry.weight;
+      if (roll <= 0) return entry.site;
+    }
+    return candidates[candidates.length - 1].site;
+  }
+
   private syncShacks = () => {
     if (this.restoring || this.syncingShacks || !this.settlementReady) return;
     if (game.shelterShortfall() <= 0) return;
@@ -892,10 +936,15 @@ class GameScene {
     try {
       const definition = buildings.find((item) => item.id === "shack")!;
       for (let guard = 0; guard < 500 && game.shelterShortfall() > 0; guard++) {
-        // Founders' shacks gather around the palace rather than the middle of the map.
-        const palace = game.getSnapshot().placed.find((building) => building.type === "palace");
-        const site = this.findSite(definition, game.getSnapshot().placed,
-          palace ? Math.round(palace.x / GRID_TILE_SIZE) : 0, palace ? Math.round(palace.z / GRID_TILE_SIZE) : 0);
+        // Founders' shacks gather around the palace rather than the middle of the map, in
+        // irregular clumps: any nearby open spot will do, but one beside another shack is likelier.
+        const { placed } = game.getSnapshot();
+        const palace = placed.find((building) => building.type === "palace");
+        const shacks = placed.filter((building) => building.type === "shack").map(buildingFootprint);
+        const random = seededRandom(this.setup.seed * 17 + placed.length);
+        const site = this.scatterSite(definition, placed,
+          palace ? Math.round(palace.x / GRID_TILE_SIZE) : 0, palace ? Math.round(palace.z / GRID_TILE_SIZE) : 0, random,
+          { spread: 4, weight: (footprint) => shacks.some((shack) => footprintsCrowd(footprint, shack, 1)) ? 5 : 1 });
         if (!game.addShack(site.x, site.z)) break;
       }
     } finally {
@@ -1571,3 +1620,15 @@ class GameScene {
 }
 
 export default GameScene;
+
+/** A small deterministic random sequence (mulberry32) for repeatable layouts. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

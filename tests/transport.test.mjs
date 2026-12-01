@@ -52,8 +52,9 @@ test("teamsters walk out from their office with handcarts, haul the load and wal
   carts.sync(snapshot);
   assert.equal(carts.count, started, "the same month does not spawn twice");
   const teamster = scene.children[0];
-  // The load is the box riding in the cart bed.
-  const load = () => teamster.children.find((child) => child.isMesh && child.geometry.parameters?.height === 0.38);
+  // The load rides in the cart bed and looks like the good being hauled.
+  const load = () => teamster.getObjectByName("load");
+  assert.equal(load().userData.good, "coffee");
   assert.equal(load().visible, false, "the cart goes out empty");
   for (let step = 0; step < 30 && !load().visible; step++) carts.update(0.5);
   assert.equal(load().visible, true, "it is loaded at the farm");
