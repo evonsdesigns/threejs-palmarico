@@ -45,11 +45,11 @@ export interface IslandSetup {
 }
 
 export const defaultSeed = 1959;
-export const difficultyMoney: Record<Difficulty, number> = { easy: 10000, normal: 3000, hard: 1000 };
+export const difficultyMoney: Record<Difficulty, number> = { easy: 10000, normal: 4000, hard: 1000 };
 export const sandboxMoney = 1_000_000;
 export const difficultyDetails: Record<Difficulty, string> = {
   easy: "$10,000 to start",
-  normal: "$3,000 to start",
+  normal: "$4,000 to start",
   hard: "$1,000 to start",
 };
 export const stabilityDetails: Record<Stability, { label: string; approval: number; rebels: number }> = {
