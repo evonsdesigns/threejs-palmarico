@@ -12,6 +12,8 @@ import * as THREE from "three";
 const LENGTH = 24;
 const BEAM = 5;
 const DECK = 1.7;
+/** Full length of the foam trail behind the stern at sea speed. */
+const WAKE_LENGTH = 30;
 /** Containers: width across the ship, height and length (feeder-ship scale). */
 const BOX_W = 0.66;
 const BOX_H = 0.6;
@@ -234,11 +236,11 @@ export function createFreighter(seed = 1): THREE.Group {
 
   // Foam: a soft V-shaped wake trailing the stern and a bow wave, both fading with speed.
   const wakeTexture = foamTexture("wake");
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, 30), new THREE.MeshBasicMaterial({
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, WAKE_LENGTH), new THREE.MeshBasicMaterial({
     map: wakeTexture, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
   }));
   wake.rotation.x = -Math.PI / 2;
-  wake.position.set(0, 0.06, -LENGTH / 2 - 14.6);
+  wake.position.set(0, 0.06, -LENGTH / 2 - WAKE_LENGTH / 2 + 0.4);
   wake.name = "wake";
   wake.renderOrder = 1;
   ship.add(wake);
@@ -255,11 +257,24 @@ export function createFreighter(seed = 1): THREE.Group {
 
 /** Sets the foam to the ship's speed, 0 when stopped to 1 at full speed. */
 export function setWake(ship: THREE.Object3D, speed: number) {
-  for (const [name, strength] of [["wake", 0.75], ["bow-wave", 0.6]] as const) {
-    const foam = ship.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
-    if (!foam) continue;
-    foam.material.opacity = Math.max(0, Math.min(1, speed)) * strength;
-    foam.visible = speed > 0.02;
+  const s = Math.max(0, Math.min(1, speed));
+  const moving = s > 0.02;
+  // The trail stays short and steady near the dock and stretches out to full size at sea,
+  // anchored at the stern so it never reaches back over the shore.
+  const wake = ship.getObjectByName("wake") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+  if (wake) {
+    const length = 0.12 + 0.88 * s ** 1.5;
+    const width = 0.45 + 0.55 * s;
+    wake.scale.set(width, length, 1);
+    wake.position.z = -LENGTH / 2 + 0.4 - WAKE_LENGTH * length / 2;
+    wake.material.opacity = moving ? 0.4 + 0.35 * s : 0;
+    wake.visible = moving;
+  }
+  const bow = ship.getObjectByName("bow-wave") as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+  if (bow) {
+    bow.scale.setScalar(0.6 + 0.4 * s);
+    bow.material.opacity = moving ? 0.25 + 0.35 * s : 0;
+    bow.visible = moving;
   }
 }
 

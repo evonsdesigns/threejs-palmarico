@@ -119,7 +119,9 @@ export class Freighters {
     ship.model.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0);
     ship.model.rotateZ(Math.sin(time * 0.9) * (0.018 + speed * 0.01));
     ship.model.rotateX(Math.sin(time * 0.7 + 1.1) * 0.01);
-    setWake(ship.model, speed);
+    // Near the dock the wake stays small; it reaches full size only out at sea.
+    const berth = ship.arrival.v3;
+    setWake(ship.model, Math.min(speed, Math.hypot(position.x - berth.x, position.z - berth.z) / 60));
   }
 
   /** Removes every ship after loading a save; the loaded month's visit is not replayed. */
