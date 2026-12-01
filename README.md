@@ -150,6 +150,10 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Smoke.** Working factories, power plants, mines and logging camps puff grey smoke
+that drifts on the wind, thicker the more fully staffed they are; idle or unfinished
+ones stay clear, so you can see where pollution comes from.
+
 **Coverage rings.** While placing a building, rings on the ground show what it would
 cover: a solid green ring where its service is in easy reach and a dashed one where reach
 ends, police patrol range or power supply, and an orange ring for how far its crime or

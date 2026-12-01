@@ -480,6 +480,8 @@ stock is conserved and revenue is credited exactly once.
   transport/tourist animations as the corresponding mechanics become real.
 - [ ] Complete spatial pollution/beauty feedback and appropriate environmental
   visuals without using island-wide ratings as fake local measurements.
+  Working factories, power plants, mines and logging camps now puff grey smoke,
+  thicker when fully staffed; idle or unfinished ones stay clear.
 - [ ] Profile rendered CPU/GPU frame time, draw calls, shadows, pathfinding spikes
   and memory over long sessions. Current CPU microbenchmarks do not establish FPS.
 - [ ] Apply measured instancing/LOD/caching improvements and optional quality

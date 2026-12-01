@@ -30,6 +30,7 @@ import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
+import { Smoke } from "./smoke";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
 import { createOreOutcrops } from "./ore-outcrops";
@@ -137,6 +138,7 @@ class GameScene {
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly freighters = new Freighters(this.scene);
+  private readonly smoke = new Smoke(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
   private pointerDown: { x: number; y: number } | null = null;
@@ -367,6 +369,7 @@ class GameScene {
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
+    if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.controls.update();
