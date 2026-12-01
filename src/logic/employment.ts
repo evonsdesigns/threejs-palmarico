@@ -4,6 +4,8 @@ import type { CitizenEducation, CitizenProfile } from "./citizen-profiles";
 import { currentMonthIndex } from "./edicts";
 import { schoolCourse } from "./education";
 import { canWork } from "./households";
+import { citizenHome, isHome } from "./housing";
+import { GRID_TILE_SIZE } from "./grid";
 
 export type CitizenWorkplaces = Record<number, number | null>;
 export interface CitizenWorkEvent {
@@ -55,6 +57,27 @@ export function overseasRecruitmentCost(education: RecruitmentOrder["education"]
   return (education === "college" ? 1500 : 500) + previousHires * 100;
 }
 
+/** Tiles a citizen walks to work without minding; beyond it each 2 tiles costs a point of job satisfaction (estimate). */
+export const freeCommuteTiles = 20;
+export const maxCommutePenalty = 20;
+
+/** Tiles between a citizen's home and workplace, or null when either is missing. */
+export function commuteTiles(state: GameSnapshot, citizenId: number): number | null {
+  const workplace = state.citizenWorkplaces[citizenId];
+  if (workplace === null || workplace === undefined) return null;
+  const home = citizenHome(state, citizenId);
+  const work = state.placed.find((building) => building.id === workplace);
+  // Only a real home counts; the homeless sleeping at the palace have no commute.
+  if (home === null || !work || !state.placed[home] || !isHome(state.placed[home].type)) return null;
+  return Math.round(Math.hypot(state.placed[home].x - work.x, state.placed[home].z - work.z) / GRID_TILE_SIZE);
+}
+
+/** Job satisfaction lost to a long walk to work. */
+export function commutePenalty(tiles: number | null): number {
+  if (tiles === null) return 0;
+  return Math.min(maxCommutePenalty, Math.max(0, Math.round((tiles - freeCommuteTiles) / 2)));
+}
+
 export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
   if (state.employmentMode === "pooled" || state.citizenSchools[citizenId] !== null
     || state.prisoners.some((entry) => entry.citizenId === citizenId) || !canWork(state, citizenId)) return null;
@@ -62,7 +85,8 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   if (workplace === null) return 20;
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
-  return Math.max(0, Math.min(100, Math.round(50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education])));
+  const pay = 50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education];
+  return Math.max(0, Math.min(100, Math.round(pay - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {

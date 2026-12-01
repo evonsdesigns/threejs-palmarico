@@ -4,6 +4,7 @@ import { citizenNeedIds, citizenServiceNeeds, type CitizenNeed } from "./citizen
 import { buildingRent, homeQuality, housingMarket, isHome } from "./housing";
 import { citizenLifeStage } from "./households";
 import { servicePrice } from "./services";
+import { commutePenalty, commuteTiles } from "./employment";
 
 export interface CitizenThought {
   text: string;
@@ -80,6 +81,7 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
     if (plan.work === null) thoughts.push({ text: "I need a job.", tone: "bad" });
     else if (status.jobSatisfaction !== null && status.jobSatisfaction < 40) thoughts.push({ text: "My wage is too low for my education.", tone: "bad" });
     else if (status.jobSatisfaction !== null && status.jobSatisfaction >= 75) thoughts.push({ text: "My job pays well.", tone: "good" });
+    if (commutePenalty(commuteTiles(state, citizenId)) >= 8) thoughts.push({ text: "It's a long walk to work.", tone: "bad" });
   }
   if (state.citizenSchools[citizenId] !== null) thoughts.push({ text: "I'm studying for a better job.", tone: "good" });
   if (status.respect < 30) thoughts.push({ text: "El Presidente has failed people like me.", tone: "bad" });

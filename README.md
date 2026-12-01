@@ -441,6 +441,8 @@ building creates a different employer. These controls and restrictions survive s
 version-3 saves migrate with their existing jobs and an empty dismissal history.
 Citizen inspection shows reapplication restrictions and estimated job satisfaction:
 pay relative to education and unemployment affect personal respect and election support.
+A long walk from home to work also lowers it: past 20 tiles each 2 more tiles cost a
+point (up to 20), so housing near jobs keeps workers content.
 Detained citizens and enrolled students receive no extra unemployment penalty; pooled islands retain their
 previous ratings. Educated-worker delegation rewards create two real high-school
 graduates in individual mode; these delegation gifts still arrive immediately.

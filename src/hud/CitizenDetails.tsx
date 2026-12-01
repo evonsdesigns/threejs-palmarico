@@ -5,7 +5,7 @@ import { citizenNeedIds, citizenNeedLabels } from "../logic/citizen-needs";
 import { currentMonthIndex, edictDefinitions } from "../logic/edicts";
 import GameScene from "../scene/GameScene";
 import { citizenAge } from "../logic/citizen-profiles";
-import { buildingWage } from "../logic/employment";
+import { buildingWage, commutePenalty, commuteTiles } from "../logic/employment";
 import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "../logic/households";
 import { citizenThoughts } from "../logic/thoughts";
 import { citizenBeliefs, factionName, membershipThreshold, personalPolitics, strengthLabel, voterLean } from "../logic/politics";
@@ -90,8 +90,8 @@ const CitizenDetails: React.FC = () => {
               <span>Housing satisfaction <b>{status.housingSatisfaction}%</b></span>
               <meter min={0} max={100} low={30} high={65} optimum={100} value={status.housingSatisfaction} aria-label="Housing satisfaction">{status.housingSatisfaction}%</meter>
             </label>}
-            {status.jobSatisfaction !== null && <label title="Estimated from pay relative to your education; unemployment lowers satisfaction.">
-              <span>Job satisfaction <b>{status.jobSatisfaction}%</b></span>
+            {status.jobSatisfaction !== null && <label title={`Estimated from pay relative to education, less ${commutePenalty(commuteTiles(state, id))} for a ${commuteTiles(state, id) ?? 0}-tile walk to work; unemployment lowers satisfaction.`}>
+              <span>Job satisfaction <b>{status.jobSatisfaction}%</b>{commutePenalty(commuteTiles(state, id)) > 0 && <> · {commuteTiles(state, id)}-tile commute −{commutePenalty(commuteTiles(state, id))}</>}</span>
               <meter min={0} max={100} low={30} high={65} optimum={100} value={status.jobSatisfaction} aria-label="Job satisfaction">{status.jobSatisfaction}%</meter>
             </label>}
           </div>

@@ -174,7 +174,9 @@ reload, and continue with the same identities and no duplicated effects.
   ships, disembarkation schedules and universal gateway queues remain transport work.
 - [ ] Make time spent working and worker skill affect output, construction speed
   and service quality. Construction Office experience now speeds the structure
-  phase of construction sites (estimated); clearing and leveling are unaffected. Long commutes should have understandable consequences.
+  phase of construction sites (estimated); clearing and leveling are unaffected.
+  Long commutes now cost job satisfaction: beyond 20 tiles from a real home each 2 tiles
+  cost a point, up to 20, shown in the citizen inspector and their thoughts.
   Actual assigned workers' retained profession experience now improves completed
   citizen services through a bounded estimated quality bonus. Novices dilute the
   bonus; it survives save/load and same-profession job changes. Completed shifts
