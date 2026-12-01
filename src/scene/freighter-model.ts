@@ -1,13 +1,21 @@
 import * as THREE from "three";
 
 /**
- * An original small coastal freighter: a smooth tapered hull with a pointed bow and
- * rounded stern, terracotta topsides over a dark waterline, a pale deck with cargo
- * hatches and a mast forward, and a white superstructure with a funnel aft.
- * The bow points along +z so `lookAt` aims it at its destination.
+ * An original container feeder ship: a long pale-blue hull with a dark red boot-topping
+ * band, a raised flared bow and a flat transom stern; stacks of corrugated containers
+ * between red lashing frames; and a tall white accommodation block aft with bridge wings,
+ * a black-topped funnel, a radar mast and an orange lifeboat. At night its windows glow
+ * and it shows red (port) and green (starboard) sidelights, white masthead and stern
+ * lights and deck floodlights. The bow points along +z so `lookAt` aims it at its
+ * destination.
  */
-const LENGTH = 18;
-const BEAM = 4.6;
+const LENGTH = 24;
+const BEAM = 5;
+const DECK = 1.7;
+/** Containers: width across the ship, height and length (feeder-ship scale). */
+const BOX_W = 0.66;
+const BOX_H = 0.6;
+const BOX_L = 1.5;
 
 /** Top-view hull outline, bow at +z, scaled toward the centre by `inset`. */
 function hullShape(inset = 0) {
@@ -15,85 +23,222 @@ function hullShape(inset = 0) {
   const stern = -LENGTH / 2 + inset;
   const bow = LENGTH / 2 - inset;
   const shape = new THREE.Shape();
-  // Shape space (x, y) becomes world (x, -z) after rotating the extrusion upright, so
-  // the outline is drawn with the bow at negative y.
-  shape.moveTo(-half, -(bow - 4.5));
-  shape.quadraticCurveTo(-half * 0.9, -(bow - 1.2), 0, -bow);
-  shape.quadraticCurveTo(half * 0.9, -(bow - 1.2), half, -(bow - 4.5));
-  shape.lineTo(half, -(stern + 1.4));
-  shape.quadraticCurveTo(half, -stern, 0, -stern);
-  shape.quadraticCurveTo(-half, -stern, -half, -(stern + 1.4));
+  // Shape space (x, y) becomes world (x, -z) once the extrusion is stood upright, so the
+  // bow is drawn at negative y. A long fine entry, parallel sides and a square transom.
+  shape.moveTo(-half, -(bow - 6));
+  shape.bezierCurveTo(-half, -(bow - 2.4), -half * 0.35, -(bow - 0.4), 0, -bow);
+  shape.bezierCurveTo(half * 0.35, -(bow - 0.4), half, -(bow - 2.4), half, -(bow - 6));
+  shape.lineTo(half, -(stern + 0.6));
+  shape.quadraticCurveTo(half, -stern, half - 0.5, -stern);
+  shape.lineTo(-half + 0.5, -stern);
+  shape.quadraticCurveTo(-half, -stern, -half, -(stern + 0.6));
   shape.closePath();
   return shape;
 }
 
-function upright(geometry: THREE.ExtrudeGeometry, y: number) {
+function upright(geometry: THREE.BufferGeometry, y: number) {
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, y, 0);
   return geometry;
 }
 
+/** Vertical ribs for container sides, tinted per container by instance colour. */
+function corrugatedTexture(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 16;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, 64, 16);
+  for (let x = 0; x < 64; x += 4) {
+    context.fillStyle = "#c9c9c9";
+    context.fillRect(x, 0, 1.5, 16);
+  }
+  context.fillStyle = "#9a9a9a";
+  context.fillRect(0, 0, 64, 1);
+  context.fillRect(0, 15, 64, 1);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.repeat.set(2, 1);
+  return texture;
+}
+
+const lit = (color: number, emissive: number) => new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: 0, roughness: 0.4 });
+let containerMaterial: THREE.MeshStandardMaterial | null = null;
 const materials = {
-  topsides: new THREE.MeshStandardMaterial({ color: 0xa9472f, roughness: 0.75 }),
-  waterline: new THREE.MeshStandardMaterial({ color: 0x2b2522, roughness: 0.8 }),
-  deck: new THREE.MeshStandardMaterial({ color: 0xd9ccaa, roughness: 0.9 }),
-  rail: new THREE.MeshStandardMaterial({ color: 0xf1ede2, roughness: 0.6 }),
-  hatch: new THREE.MeshStandardMaterial({ color: 0x55616a, roughness: 0.8 }),
-  cabin: new THREE.MeshStandardMaterial({ color: 0xf3f0e6, roughness: 0.55 }),
-  window: new THREE.MeshStandardMaterial({ color: 0x23323d, roughness: 0.3, metalness: 0.2 }),
-  funnel: new THREE.MeshStandardMaterial({ color: 0xc8a14a, roughness: 0.6 }),
-  funnelTop: new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.7 }),
-  mast: new THREE.MeshStandardMaterial({ color: 0xe6e1d3, roughness: 0.6 }),
+  hull: new THREE.MeshStandardMaterial({ color: 0x4f8fc2, roughness: 0.55 }),
+  bootTop: new THREE.MeshStandardMaterial({ color: 0x7e2a24, roughness: 0.8 }),
+  bootLine: new THREE.MeshStandardMaterial({ color: 0xf0ede4, roughness: 0.6 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0x8a5145, roughness: 0.9 }),
+  lashing: new THREE.MeshStandardMaterial({ color: 0xc0503a, roughness: 0.7 }),
+  rail: new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.6 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xeceae2, roughness: 0.55 }),
+  gallery: new THREE.MeshStandardMaterial({ color: 0x8d918f, roughness: 0.7 }),
+  funnel: new THREE.MeshStandardMaterial({ color: 0xbfd9e8, roughness: 0.5 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.7 }),
+  mast: new THREE.MeshStandardMaterial({ color: 0xdedbd1, roughness: 0.5 }),
+  lifeboat: new THREE.MeshStandardMaterial({ color: 0xf07a2a, roughness: 0.5 }),
+  window: lit(0x26343f, 0xffd08a),
+  port: lit(0x5a1712, 0xff2a1a),
+  starboard: lit(0x10461f, 0x2aff5a),
+  white_light: lit(0xd8d4c8, 0xfff4d8),
+  flood: lit(0xd8d4c8, 0xfff0c0),
   wake: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
 };
+const nightMaterials: [THREE.MeshStandardMaterial, number][] = [
+  [materials.window, 1.1], [materials.port, 2.2], [materials.starboard, 2.2], [materials.white_light, 2.2], [materials.flood, 1.6],
+];
 
-export function createFreighter(): THREE.Group {
+/** Mixed container colours: blues, greys, salmon, rust, green and navy. */
+const containerColours = [0x3f6fae, 0xc9c6bd, 0xd5776a, 0xc6662c, 0x4f9e5e, 0x2e3f72, 0xb8b4aa, 0x5a86c0, 0xb5463c];
+
+function seeded(seed: number) {
+  let value = seed;
+  return () => {
+    value = (value * 1664525 + 1013904223) >>> 0;
+    return value / 0x100000000;
+  };
+}
+
+export function createFreighter(seed = 1): THREE.Group {
   const ship = new THREE.Group();
-  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) => {
+  const random = seeded(seed * 7919 + 17);
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, shadow = true) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    mesh.castShadow = shadow;
     mesh.receiveShadow = true;
     ship.add(mesh);
     return mesh;
   };
-  const bevel = { bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.25, bevelSegments: 3, curveSegments: 16 };
-  // Dark band at and below the waterline, then the topsides, then the deck.
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0.15), { depth: 0.55, ...bevel }), -0.45), materials.waterline);
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0), { depth: 1.1, ...bevel }), 0.15), materials.topsides);
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0.3), { depth: 0.06, bevelEnabled: false, curveSegments: 16 }), 1.42), materials.deck);
-  // A low white rail around the deck edge.
+  const box = (material: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, shadow = true) =>
+    add(new THREE.BoxGeometry(w, h, d), material, x, y, z, shadow);
+  const bevel = { bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 2, curveSegments: 20 };
+
+  // Hull: dark red below the waterline, a thin white boot line, pale-blue topsides.
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.2), { depth: 0.6, ...bevel }), -0.55), materials.bootTop);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.06), { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), 0.05), materials.bootLine);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0), { depth: DECK - 0.25, ...bevel }), 0.12), materials.hull);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.18), { depth: 0.05, bevelEnabled: false, curveSegments: 20 }), DECK), materials.deck);
+  // Raised forecastle: the bow sweeps up above the deck line.
+  const forecastle = new THREE.Shape();
+  const fore = hullShape(0).getPoints(80).filter((point) => -point.y > LENGTH / 2 - 4.2);
+  forecastle.setFromPoints(fore);
+  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.75, bevelEnabled: false }), DECK - 0.1), materials.hull);
+  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.05, bevelEnabled: false }), DECK + 0.66), materials.deck);
+  // A low white rail along the deck edge.
   const rail = new THREE.Shape();
-  rail.add(hullShape(0.08));
-  rail.holes.push(new THREE.Path(hullShape(0.22).getPoints(48).reverse()));
-  add(upright(new THREE.ExtrudeGeometry(rail, { depth: 0.35, bevelEnabled: false, curveSegments: 16 }), 1.45), materials.rail);
+  rail.add(hullShape(0.05));
+  rail.holes.push(new THREE.Path(hullShape(0.14).getPoints(60).reverse()));
+  add(upright(new THREE.ExtrudeGeometry(rail, { depth: 0.22, bevelEnabled: false, curveSegments: 20 }), DECK + 0.02), materials.rail, 0, 0, 0, false);
 
-  // Cargo hatches on the foredeck, with a raised coaming each.
-  for (const z of [4.6, 1.6, -1.4]) {
-    add(new THREE.BoxGeometry(2.8, 0.35, 2.2), materials.hatch, 0, 1.65, z);
-    add(new THREE.BoxGeometry(3.0, 0.12, 2.4), materials.rail, 0, 1.5, z);
+  // Container bays forward of the accommodation, separated by red lashing bridges.
+  const containers: { x: number; y: number; z: number; colour: number }[] = [];
+  const rows = 6;
+  const bays = [-3.6, -2.0, -0.4, 1.2, 2.8, 4.4, 6.0, 7.6];
+  for (const [bayIndex, z] of bays.entries()) {
+    box(materials.lashing, 0, DECK + 0.35, z - BOX_L / 2 - 0.06, BEAM - 0.5, 0.7, 0.1);
+    for (const x of [-BEAM / 2 + 0.35, BEAM / 2 - 0.35]) box(materials.lashing, x, DECK + 0.45, z - BOX_L / 2 - 0.06, 0.12, 0.9, 0.12);
+    // The forward bays narrow with the bow.
+    const across = bayIndex >= bays.length - 1 ? rows - 2 : rows;
+    for (let row = 0; row < across; row++) {
+      const x = (row - (across - 1) / 2) * (BOX_W + 0.04);
+      const tiers = 2 + Math.floor(random() * 1.8) - (bayIndex >= bays.length - 1 ? 1 : 0);
+      for (let tier = 0; tier < Math.max(1, Math.min(3, tiers)); tier++) {
+        containers.push({ x, y: DECK + 0.08 + BOX_H / 2 + tier * (BOX_H + 0.02), z, colour: containerColours[Math.floor(random() * containerColours.length)] });
+      }
+    }
   }
-  // Foremast with a crossbar and a derrick boom.
-  add(new THREE.CylinderGeometry(0.09, 0.12, 5.2, 8), materials.mast, 0, 4, 6.4);
-  add(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), materials.mast, 0, 5.6, 6.4).rotation.z = Math.PI / 2;
-  const boom = add(new THREE.CylinderGeometry(0.05, 0.06, 3.6, 6), materials.mast, 0, 3, 4.9);
-  boom.rotation.x = -Math.PI / 3;
+  containerMaterial ??= new THREE.MeshStandardMaterial({ map: corrugatedTexture(), roughness: 0.75 });
+  const stack = new THREE.InstancedMesh(new THREE.BoxGeometry(BOX_W, BOX_H, BOX_L), containerMaterial, containers.length);
+  const matrix = new THREE.Matrix4();
+  const colour = new THREE.Color();
+  containers.forEach((container, index) => {
+    matrix.makeTranslation(container.x, container.y, container.z);
+    stack.setMatrixAt(index, matrix);
+    stack.setColorAt(index, colour.setHex(container.colour).offsetHSL(0, 0, (random() - 0.5) * 0.06));
+  });
+  stack.castShadow = true;
+  stack.receiveShadow = true;
+  ship.add(stack);
 
-  // Superstructure aft: deckhouse, bridge with windows, funnel.
-  add(new THREE.BoxGeometry(3.6, 1.5, 3.4), materials.cabin, 0, 2.2, -5.6);
-  add(new THREE.BoxGeometry(3.2, 1.1, 2.2), materials.cabin, 0, 3.5, -5.3);
-  add(new THREE.BoxGeometry(3.24, 0.32, 0.05), materials.window, 0, 3.65, -4.18);
-  for (const x of [-1.62, 1.62]) add(new THREE.BoxGeometry(0.05, 0.32, 1.6), materials.window, x, 3.65, -5.3);
-  add(new THREE.BoxGeometry(4.2, 0.08, 1.2), materials.cabin, 0, 4.08, -4.7);
-  add(new THREE.CylinderGeometry(0.42, 0.48, 1.7, 14), materials.funnel, 0, 4.7, -6.3);
-  add(new THREE.CylinderGeometry(0.43, 0.43, 0.25, 14), materials.funnelTop, 0, 5.62, -6.3);
+  // Accommodation block aft: five stepped decks with grey galleries and window rows.
+  const blockZ = -7.6;
+  const levels = [
+    { w: 4.4, d: 3.4 }, { w: 4.0, d: 3.2 }, { w: 3.8, d: 3.0 }, { w: 3.6, d: 2.9 }, { w: 3.4, d: 2.7 },
+  ];
+  const windowGeometry = new THREE.BoxGeometry(0.22, 0.2, 0.04);
+  const sideWindowGeometry = new THREE.BoxGeometry(0.04, 0.2, 0.22);
+  const windows: THREE.Matrix4[] = [];
+  const sideWindows: THREE.Matrix4[] = [];
+  let y = DECK;
+  for (const [level, { w, d }] of levels.entries()) {
+    const height = 0.62;
+    box(materials.white, 0, y + height / 2, blockZ, w, height, d);
+    box(materials.gallery, 0, y + height + 0.03, blockZ, w + 0.3, 0.06, d + 0.3, false);
+    for (let x = -w / 2 + 0.4; x <= w / 2 - 0.35; x += 0.5) {
+      if (random() < 0.85) windows.push(new THREE.Matrix4().makeTranslation(x, y + 0.36, blockZ + d / 2 + 0.02));
+    }
+    for (let z = -d / 2 + 0.4; z <= d / 2 - 0.35; z += 0.55) {
+      for (const side of [-1, 1]) if (random() < 0.8) sideWindows.push(new THREE.Matrix4().makeTranslation(side * (w / 2 + 0.02), y + 0.36, blockZ + z));
+    }
+    y += height + 0.06;
+    if (level === levels.length - 1) break;
+  }
+  // Bridge on top: a wide wheelhouse with a band of glass and wings out to the ship's sides.
+  const bridgeY = y;
+  box(materials.white, 0, bridgeY + 0.35, blockZ + 0.3, 3.8, 0.7, 2.0);
+  box(materials.window, 0, bridgeY + 0.42, blockZ + 1.31, 3.7, 0.3, 0.04, false);
+  box(materials.white, 0, bridgeY + 0.25, blockZ + 0.9, BEAM + 0.1, 0.12, 0.8);
+  for (const side of [-1, 1]) box(materials.rail, side * (BEAM / 2), bridgeY + 0.45, blockZ + 0.9, 0.06, 0.3, 0.8, false);
+  box(materials.gallery, 0, bridgeY + 0.74, blockZ + 0.3, 4.0, 0.06, 2.2, false);
+  const windowMesh = new THREE.InstancedMesh(windowGeometry, materials.window, windows.length);
+  windows.forEach((transform, index) => windowMesh.setMatrixAt(index, transform));
+  ship.add(windowMesh);
+  const sideWindowMesh = new THREE.InstancedMesh(sideWindowGeometry, materials.window, sideWindows.length);
+  sideWindows.forEach((transform, index) => sideWindowMesh.setMatrixAt(index, transform));
+  ship.add(sideWindowMesh);
+
+  // Funnel behind the bridge: pale blue with a black top, and a radar mast in front.
+  box(materials.funnel, 0, bridgeY + 0.75, blockZ - 1.0, 1.3, 1.5, 1.0);
+  box(materials.black, 0, bridgeY + 1.58, blockZ - 1.0, 1.32, 0.2, 1.02);
+  add(new THREE.CylinderGeometry(0.06, 0.08, 1.8, 8), materials.mast, 0, bridgeY + 1.65, blockZ + 0.3);
+  box(materials.mast, 0, bridgeY + 2.2, blockZ + 0.3, 1.2, 0.05, 0.05, false);
+  box(materials.mast, 0, bridgeY + 2.45, blockZ + 0.45, 0.9, 0.06, 0.16, false);
+  // Mooring deck at the stern and an orange lifeboat in davits on the port quarter.
+  box(materials.white, BEAM / 2 - 0.55, DECK + 0.45, -LENGTH / 2 + 1.6, 0.5, 0.9, 1.2);
+  const boat = add(new THREE.CapsuleGeometry(0.32, 1.3, 4, 10), materials.lifeboat, BEAM / 2 - 0.25, DECK + 1.15, -LENGTH / 2 + 2.0);
+  boat.rotation.x = Math.PI / 2 + 0.25;
+  // Foremast on the forecastle.
+  add(new THREE.CylinderGeometry(0.05, 0.07, 1.6, 8), materials.mast, 0, DECK + 1.5, LENGTH / 2 - 2.0);
+
+  // Lights: red to port (+x when facing the bow), green to starboard, white masthead,
+  // foremast and stern lights, and floodlights on the bridge front looking over the cargo.
+  const lamp = (material: THREE.Material, x: number, ly: number, z: number, size = 0.13) =>
+    add(new THREE.SphereGeometry(size, 8, 6), material, x, ly, z, false);
+  lamp(materials.port, BEAM / 2 + 0.02, bridgeY + 0.5, blockZ + 0.9);
+  lamp(materials.starboard, -BEAM / 2 - 0.02, bridgeY + 0.5, blockZ + 0.9);
+  lamp(materials.white_light, 0, bridgeY + 2.6, blockZ + 0.3);
+  lamp(materials.white_light, 0, DECK + 2.35, LENGTH / 2 - 2.0);
+  lamp(materials.white_light, 0, DECK + 0.5, -LENGTH / 2 - 0.05, 0.1);
+  for (const x of [-1.2, 1.2]) lamp(materials.flood, x, bridgeY + 0.15, blockZ + 1.75, 0.1);
+  const deckLight = new THREE.PointLight(0xffe2b0, 0, 16, 2);
+  deckLight.position.set(0, bridgeY + 1.2, blockZ + 5);
+  deckLight.name = "deck-light";
+  ship.add(deckLight);
+  const cabinLight = new THREE.PointLight(0xffc580, 0, 9, 2);
+  cabinLight.position.set(0, bridgeY - 1, blockZ + 2.6);
+  cabinLight.name = "cabin-light";
+  ship.add(cabinLight);
 
   // A foam wake behind the stern, shown only while under way.
   const wakeShape = new THREE.Shape();
-  wakeShape.moveTo(-1.4, 0);
-  wakeShape.lineTo(1.4, 0);
-  wakeShape.lineTo(4.2, -9);
-  wakeShape.lineTo(-4.2, -9);
+  wakeShape.moveTo(-1.8, 0);
+  wakeShape.lineTo(1.8, 0);
+  wakeShape.lineTo(5, -11);
+  wakeShape.lineTo(-5, -11);
   wakeShape.closePath();
   const wake = new THREE.Mesh(new THREE.ShapeGeometry(wakeShape), materials.wake);
   wake.rotation.x = -Math.PI / 2;
@@ -108,4 +253,13 @@ export function createFreighter(): THREE.Group {
 export function setUnderWay(ship: THREE.Object3D, underWay: boolean) {
   const wake = ship.getObjectByName("wake");
   if (wake) wake.visible = underWay;
+}
+
+/** Turns the ship's lights up as night falls (`night` 0 by day to 1 at midnight). */
+export function setShipLights(ship: THREE.Object3D, night: number) {
+  for (const [material, strength] of nightMaterials) material.emissiveIntensity = night * strength;
+  const deck = ship.getObjectByName("deck-light") as THREE.PointLight | undefined;
+  const cabin = ship.getObjectByName("cabin-light") as THREE.PointLight | undefined;
+  if (deck) deck.intensity = night * 14;
+  if (cabin) cabin.intensity = night * 6;
 }

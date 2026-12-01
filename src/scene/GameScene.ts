@@ -364,7 +364,7 @@ class GameScene {
     }
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
-    this.freighters.update(simulationDelta);
+    this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));

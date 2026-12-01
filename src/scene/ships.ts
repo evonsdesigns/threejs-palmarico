@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
-import { createFreighter, setUnderWay } from "./freighter-model";
+import { createFreighter, setShipLights, setUnderWay } from "./freighter-model";
 
 type Phase = "arriving" | "moored" | "leaving";
 
@@ -26,6 +26,8 @@ const SEA_DISTANCE = 140;
  */
 export class Freighters {
   private readonly ships: Ship[] = [];
+  private night = 0;
+  private shipCount = 0;
   private lastTrade: GameSnapshot["lastTrade"] = null;
 
   private readonly scene: THREE.Scene;
@@ -47,19 +49,23 @@ export class Freighters {
       const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
       // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
       // edge and carry on the same way, so the hull never runs into the pier.
-      const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 3.5);
+      const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 3.8);
       const sea = berth.clone().addScaledVector(side, -SEA_DISTANCE).addScaledVector(front, 25);
       const exit = berth.clone().addScaledVector(side, SEA_DISTANCE).addScaledVector(front, 25);
       const model = this.createShip();
       model.position.copy(sea);
       model.lookAt(berth);
       setUnderWay(model, true);
+      setShipLights(model, this.night);
       this.scene.add(model);
       this.ships.push({ model, sea, berth, exit, phase: "arriving", time: 0 });
     });
   }
 
-  update(delta: number) {
+  /** `daylight` 1 at noon to 0 at night switches the ships' lights on after dusk. */
+  update(delta: number, daylight = 1) {
+    this.night = 1 - daylight;
+    for (const ship of this.ships) setShipLights(ship.model, this.night);
     for (let index = this.ships.length - 1; index >= 0; index--) {
       const ship = this.ships[index];
       ship.time += delta;
@@ -104,8 +110,8 @@ export class Freighters {
     return this.ships.length;
   }
 
-  /** An original coastal freighter model (see freighter-model.ts). */
+  /** An original container feeder (see freighter-model.ts); each ship's cargo differs. */
   private createShip() {
-    return createFreighter();
+    return createFreighter(++this.shipCount);
   }
 }
