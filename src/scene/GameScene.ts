@@ -5,7 +5,7 @@ import { frontDirection, Terrain } from "../logic/terrain";
 import { islandSizeOf, islandSizeTiles, parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
 import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
-import { overlayColor, overlayScore } from "../logic/overlays";
+import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -295,6 +295,7 @@ class GameScene {
     this.footprintOutline.visible = false;
     this.footprintOutline.renderOrder = 1;
     this.scene.add(this.footprintOutline);
+    this.scene.add(this.coverageGroup);
     this.scene.add(this.qualityTiles);
 
     window.addEventListener("resize", this.resize);
@@ -476,6 +477,7 @@ class GameScene {
     this.placement = null;
     this.footprintOutline.visible = false;
     this.hideQualityTiles();
+    this.showCoverage(null, null);
     if (selected) {
       this.ghost = createBuilding(selected, true, farmCrop);
       this.ghost.visible = false;
@@ -1016,6 +1018,53 @@ class GameScene {
     this.qualityTiles.visible = count > 0;
   }
 
+  private readonly coverageGroup = new THREE.Group();
+  private coverageKey = "";
+  private readonly coverageMaterials = {
+    good: new THREE.LineBasicMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.9, depthTest: false }),
+    goodDashed: new THREE.LineDashedMaterial({ color: 0x8be4b0, transparent: true, opacity: 0.75, dashSize: 3, gapSize: 2.5, depthTest: false }),
+    bad: new THREE.LineBasicMaterial({ color: 0xf08a5d, transparent: true, opacity: 0.9, depthTest: false }),
+    faint: new THREE.LineBasicMaterial({ color: 0xeee3c5, transparent: true, opacity: 0.35, depthTest: false }),
+  };
+
+  /**
+   * Rings over the ground showing what a building being placed would cover: service
+   * reach, patrol range or power supply in green, crime or pollution reach in orange,
+   * and faint rings around existing buildings of the same type to help spacing.
+   */
+  private showCoverage(type: BuildingType | null, center: THREE.Vector3 | null) {
+    const rings = type && center ? coverageRings(type) : [];
+    const key = rings.length && center ? `${type}:${Math.round(center.x)},${Math.round(center.z)}:${game.getSnapshot().placed.length}` : "";
+    if (key === this.coverageKey) return;
+    this.coverageKey = key;
+    for (const child of [...this.coverageGroup.children]) {
+      this.coverageGroup.remove(child);
+      (child as THREE.Line).geometry.dispose();
+    }
+    if (!rings.length || !center || !type) return;
+    const circle = (x: number, z: number, radius: number, material: THREE.LineBasicMaterial | THREE.LineDashedMaterial) => {
+      const points: THREE.Vector3[] = [];
+      const segments = Math.max(48, Math.round(radius / 2));
+      for (let i = 0; i <= segments; i++) {
+        const angle = i / segments * Math.PI * 2;
+        const px = x + Math.cos(angle) * radius;
+        const pz = z + Math.sin(angle) * radius;
+        points.push(new THREE.Vector3(px, Math.max(0.2, (this.terrainHeight(px, pz) ?? 0) + 0.3), pz));
+      }
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
+      if (material instanceof THREE.LineDashedMaterial) line.computeLineDistances();
+      line.renderOrder = 3;
+      this.coverageGroup.add(line);
+    };
+    for (const ring of rings) {
+      circle(center.x, center.z, ring.radius, ring.tone === "bad" ? this.coverageMaterials.bad : ring.dashed ? this.coverageMaterials.goodDashed : this.coverageMaterials.good);
+    }
+    const reach = rings[0].radius;
+    for (const building of game.getSnapshot().placed) {
+      if (building.type === type) circle(building.x, building.z, reach, this.coverageMaterials.faint);
+    }
+  }
+
   private hideQualityTiles() {
     this.qualityTiles.visible = false;
     this.lastSurveyKey = "";
@@ -1263,6 +1312,7 @@ class GameScene {
       this.placement = null;
       this.footprintOutline.visible = false;
       this.hideQualityTiles();
+      this.showCoverage(null, null);
       return;
     }
     const definition = buildings.find((item) => item.id === this.ghostType)!;
@@ -1276,6 +1326,7 @@ class GameScene {
       this.placement = null;
       this.footprintOutline.visible = false;
       this.hideQualityTiles();
+      this.showCoverage(null, null);
       return;
     }
     this.placement = new THREE.Vector3(center.x, height, center.z);
@@ -1285,6 +1336,7 @@ class GameScene {
     const invalid = this.ghostType === "road" && this.roadStroke && this.removingRoads
       ? null : this.validate(this.placement, definition, rotation);
     this.showFootprint(footprint, invalid !== null);
+    this.showCoverage(this.ghostType, this.placement);
     const surveyKey = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}:${game.getSnapshot().farmCrop}`;
     if (surveyKey !== this.lastSurveyKey) {
       this.lastSurveyKey = surveyKey;

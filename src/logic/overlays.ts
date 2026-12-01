@@ -1,8 +1,9 @@
-import { buildings, buildingUpkeep, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildings, buildingUpkeep, type BuildingType, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildingEffects } from "./building-effects";
 import { GRID_TILE_SIZE } from "./grid";
 import { citizenNeedIds, citizenServiceNeeds } from "./citizen-needs";
 import { policeCoverage } from "./crime";
-import { neighborhoodAtPoint } from "./neighborhood";
+import { crimeSources, factoryPollution, neighborhoodAtPoint, neighborhoodRadius, policing, policingRadius } from "./neighborhood";
 import { cropTileScore, oreTileScore, type TileSample } from "./resources";
 
 /**
@@ -110,4 +111,34 @@ export function overlayColor(score: number): number {
   const green = t < 0.5 ? Math.round(0x52 + t * 2 * (0xc5 - 0x52)) : Math.round(0xc5 - (t - 0.5) * 2 * (0xc5 - 0xc3));
   const blue = t < 0.5 ? Math.round(0x3f + t * 2 * (0x47 - 0x3f)) : Math.round(0x47 + (t - 0.5) * 2 * (0x5a - 0x47));
   return (red << 16) | (green << 8) | blue;
+}
+
+export interface CoverageRing {
+  /** World-unit radius around the building's centre. */
+  radius: number;
+  /** "good" reach (services, policing, power) or "bad" reach (crime, pollution). */
+  tone: "good" | "bad";
+  /** Dashed rings mark where an effect fades out. */
+  dashed: boolean;
+  label: string;
+}
+
+/**
+ * The areas a building affects, drawn as rings while placing it: how far its service
+ * is in easy reach and where that reach ends, police patrol range, power supply, and
+ * how far its crime or pollution spoils nearby homes.
+ */
+export function coverageRings(type: BuildingType): CoverageRing[] {
+  const rings: CoverageRing[] = [];
+  if (citizenServiceNeeds({ type, x: 0, z: 0 }).length) {
+    rings.push({ radius: serviceReach.full, tone: "good", dashed: false, label: "Easy reach" });
+    rings.push({ radius: serviceReach.none, tone: "good", dashed: true, label: "Reach ends" });
+  }
+  if (policing[type]) rings.push({ radius: policingRadius, tone: "good", dashed: false, label: "Patrols" });
+  if (type === "electric-power-plant") rings.push({ radius: 24 * GRID_TILE_SIZE, tone: "good", dashed: false, label: "Power supply" });
+  if (type === "electric-substation") rings.push({ radius: 10 * GRID_TILE_SIZE, tone: "good", dashed: false, label: "Power supply" });
+  if (crimeSources[type] || factoryPollution[type] || buildingEffects[type].pollution) {
+    rings.push({ radius: neighborhoodRadius, tone: "bad", dashed: false, label: crimeSources[type] ? "Crime nearby" : "Pollution nearby" });
+  }
+  return rings;
 }

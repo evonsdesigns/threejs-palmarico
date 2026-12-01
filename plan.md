@@ -442,9 +442,12 @@ stock is conserved and revenue is credited exactly once.
   (construction, demolition, edict closure, prerequisites, power, staffing, crops,
   exhausted deposits or forest, full storage, missing raw materials, empty homes),
   each with a suggested fix.
-- [ ] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.
+- [x] Add terrain-aware placement guidance for resource/coverage-sensitive buildings.
   Placing a farm, mine, logging camp or wharf shows its site survey in the status bar;
   farms and mines also color each surrounding tile green, yellow or red by quality.
+  Placing a service, police, power or polluting building draws rings on the ground for
+  its reach (green) or the homes its crime or pollution would spoil (orange), with faint
+  rings around existing buildings of the same type.
 
 ### 13. New-game setup, leader creation and scenarios
 

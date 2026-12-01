@@ -150,6 +150,12 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Coverage rings.** While placing a building, rings on the ground show what it would
+cover: a solid green ring where its service is in easy reach and a dashed one where reach
+ends, police patrol range or power supply, and an orange ring for how far its crime or
+pollution would spoil homes. Existing buildings of the same type get faint rings so you
+can space them out.
+
 **Citizen ratings.** The View panel's Citizen ratings buttons put a coloured arrow over
 every citizen, as in the original's info mode: pick happiness, respect for El Presidente,
 or one factor (food, health care, religion, entertainment, housing, job, environment,
