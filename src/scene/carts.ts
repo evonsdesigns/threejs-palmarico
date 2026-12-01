@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { GameSnapshot } from "../logic/game";
 import type { Commodity } from "../logic/inventory";
+import { citizenAppearance } from "../logic/citizen-appearance";
 
 type Point = { x: number; z: number };
 
@@ -18,7 +19,12 @@ interface Cart {
   stride: number;
   /** Teamster's Office the hauler belongs to, or null when a producer's worker hauls. */
   office: number | null;
+  /** The office's own teamster pushing this cart, when employment is individual. */
+  citizenId: number | null;
 }
+
+/** Tells the residents that a teamster is out on a trip for `seconds` and should wait in their office. */
+export type DispatchTeamster = (citizenId: number, officeIndex: number, seconds: number) => void;
 
 /** Walking speed of a teamster pushing a handcart, in world units per simulated second. */
 const WALK_SPEED = 5;
@@ -71,11 +77,13 @@ export class Carts {
   private readonly scene: THREE.Scene;
   private readonly ground: (x: number, z: number) => number | null;
   private readonly route: (from: number, to: number) => Point[] | null;
+  private readonly dispatch: DispatchTeamster | null;
 
-  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null) {
+  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null, dispatch: DispatchTeamster | null = null) {
     this.scene = scene;
     this.ground = ground;
     this.route = route;
+    this.dispatch = dispatch;
   }
 
   /** Sends teamsters out for a new month's deliveries. */
@@ -89,8 +97,14 @@ export class Carts {
     const indices = new Map(state.placed.map((building, index) => [building.id, index]));
     const offices = state.placed.flatMap((building, index) => building.type === "teamsters-office" && !building.underConstruction
       && (state.buildingOperation[index] ?? 0) > 0 ? [index] : []);
-    // Teamsters on hand at each office: staffing share of its eight jobs.
-    const free = new Map(offices.map((index) => [index, Math.max(0, Math.round((state.buildingOperation[index] ?? 0) * 8))
+    // Teamsters on hand at each office: its own employees (individual employment) who are
+    // not already out with a cart, or else the staffing share of its eight jobs.
+    const busy = new Set(this.carts.flatMap((cart) => cart.citizenId === null ? [] : [cart.citizenId]));
+    const crews = new Map(offices.map((index) => [index, state.employmentMode === "individual"
+      ? state.citizenIds.filter((id) => state.citizenWorkplaces[id] === state.placed[index].id && !busy.has(id)
+        && !state.prisoners?.some((entry) => entry.citizenId === id))
+      : null]));
+    const free = new Map(offices.map((index) => [index, crews.get(index)?.length ?? Math.max(0, Math.round((state.buildingOperation[index] ?? 0) * 8))
       - this.carts.filter((cart) => cart.office === index).length]));
     let stagger = 0;
     for (const haul of state.goodsFlow.routes) {
@@ -102,10 +116,16 @@ export class Carts {
       for (let trip = 0; trip < trips && this.carts.length < MAX_CARTS; trip++) {
         const office = offices.filter((index) => (free.get(index) ?? 0) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
         if (office !== null) free.set(office, free.get(office)! - 1);
+        const citizenId = office === null ? null : crews.get(office)?.shift() ?? null;
         const legs = office === null
           ? [this.pathFor(from, to, state), this.pathFor(to, from, state)]
           : [this.pathFor(office, from, state), this.pathFor(from, to, state), this.pathFor(to, office, state)];
-        this.spawn(legs, office === null ? 0 : 1, office, haul.good, stagger);
+        this.spawn(legs, office === null ? 0 : 1, office, haul.good, stagger, citizenId);
+        // The teamster leaves the street crowd for the whole trip and reappears at the office.
+        if (citizenId !== null && office !== null && this.dispatch) {
+          const length = legs.reduce((sum, path) => sum + path.reduce((total, point, i) => i ? total + Math.hypot(point.x - path[i - 1].x, point.z - path[i - 1].z) : 0, 0), 0);
+          this.dispatch(citizenId, office, stagger + length / WALK_SPEED);
+        }
         stagger += 1.1 + Math.random() * 0.6;
       }
     }
@@ -178,6 +198,21 @@ export class Carts {
     return this.carts.filter((cart) => cart.office !== null).length;
   }
 
+  /** The citizens out hauling right now. */
+  get haulers(): number[] {
+    return this.carts.flatMap((cart) => cart.citizenId === null ? [] : [cart.citizenId]);
+  }
+
+  /** The nearest cart under the pointer whose teamster can be inspected. */
+  pick(raycaster: THREE.Raycaster): { citizenId: number; distance: number } | null {
+    const models = this.carts.filter((cart) => cart.citizenId !== null && cart.model.visible).map((cart) => cart.model);
+    const hit = raycaster.intersectObjects(models, true)[0];
+    if (!hit) return null;
+    let object: THREE.Object3D | null = hit.object;
+    while (object && object.userData.citizenId === undefined) object = object.parent;
+    return object ? { citizenId: object.userData.citizenId, distance: hit.distance } : null;
+  }
+
   /** Where each cart's trip starts, for tests. */
   get origins(): Point[] {
     return this.carts.map((cart) => cart.legs[0][0]);
@@ -196,9 +231,12 @@ export class Carts {
   }
 
   /** A teamster in work clothes and a straw hat pushing a two-wheeled handcart (cart ahead, along +z). */
-  private spawn(legs: Point[][], loadedLeg: number, office: number | null, good: Commodity, delay: number) {
+  private spawn(legs: Point[][], loadedLeg: number, office: number | null, good: Commodity, delay: number, citizenId: number | null = null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
+    if (citizenId !== null) model.userData.citizenId = citizenId;
+    // A named teamster keeps their own face; everyone wears the teamsters' work shirt.
+    const skin = citizenId === null ? m.skin : this.skinMaterial(citizenAppearance(citizenId).skin);
     const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = model) => {
       const part = new THREE.Mesh(geometry, material);
       part.position.set(x, y, z);
@@ -236,7 +274,7 @@ export class Carts {
     }
     const torso = mesh(g.torso, m.shirt, 0, 0.98, -0.3);
     torso.rotation.x = 0.18;
-    mesh(g.head, m.skin, 0, 1.42, -0.24);
+    mesh(g.head, skin, 0, 1.42, -0.24);
     mesh(g.hat, m.straw, 0, 1.58, -0.24);
     mesh(g.crown, m.straw, 0, 1.66, -0.24);
     model.scale.setScalar(1.3);
@@ -244,6 +282,13 @@ export class Carts {
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, legsPivot, stride: Math.random() * 6, office });
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, legsPivot, stride: Math.random() * 6, office, citizenId });
+  }
+
+  private readonly skins = new Map<number, THREE.MeshStandardMaterial>();
+  private skinMaterial(color: number) {
+    let material = this.skins.get(color);
+    if (!material) this.skins.set(color, material = new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+    return material;
   }
 }

@@ -275,8 +275,10 @@ actual attendance and operating output agree; education is not allocated twice.
   producers, factories, the Airport and Docks with a distance cost. Teamsters from the
   nearest staffed Teamster's Office now walk out with handcarts, load at the producer,
   deliver and walk back (no more carts at once than the office has teamsters); without
-  an office the producer's worker hauls. Capacity still uses straight-line distance, the
-  walkers are not yet the office's actual citizens, and marketplace food delivery remains.
+  an office the producer's worker hauls. Each cart is pushed by one of the office's own
+  teamsters, who waits inside the office (out of the street crowd) for the trip and can be
+  inspected by clicking the cart. Capacity still uses straight-line distance, and
+  marketplace food delivery remains.
 - [x] Add destination stockpiles and reservation rules so multiple haulers cannot
   collect or deliver the same goods.
   Factory input, Dock and Airport stockpiles have limits; the monthly allocator moves

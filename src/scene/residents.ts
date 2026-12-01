@@ -409,6 +409,24 @@ export class Residents {
     }
   }
 
+  /**
+   * Keeps a citizen inside a building (out of the street crowd) for `seconds`: a teamster
+   * out with a handcart is drawn by the cart instead and walks out of the office afterwards.
+   */
+  holdInside(citizenId: number, buildingIndex: number, seconds: number) {
+    const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
+    if (!person || person.detained) return;
+    if (person.inside === null) {
+      this.peopleIndex.delete(person);
+      person.model.visible = false;
+    }
+    person.inside = buildingIndex;
+    person.insideRole = "staff";
+    person.path = null;
+    person.visit = null;
+    person.wait = Math.max(person.wait, seconds);
+  }
+
   positionOf(citizenId: number): THREE.Vector3 | null {
     const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
     if (!person || (person.plan.home === null && !person.detained)) return null;

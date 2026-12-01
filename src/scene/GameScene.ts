@@ -138,7 +138,8 @@ class GameScene {
   private readonly placedModels: THREE.Group[] = [];
   private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
-  private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
+  private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
+    (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds));
   private readonly freighters = new Freighters(this.scene);
   private readonly smoke = new Smoke(this.scene);
   private readonly cargoPlanes = new CargoPlanes(this.scene);
@@ -1473,7 +1474,10 @@ class GameScene {
     if (targetingEdict || !type) {
       const mouse = new THREE.Vector2(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1);
       this.raycaster.setFromCamera(mouse, this.camera);
-      const person = this.residents.pick(this.raycaster);
+      // A teamster pushing a handcart is the same citizen, so clicking the cart inspects them.
+      const walker = this.residents.pick(this.raycaster);
+      const hauler = this.carts.pick(this.raycaster);
+      const person = hauler && (!walker || hauler.distance < walker.distance) ? hauler : walker;
       const building = this.raycaster.intersectObjects(this.placedModels, true)[0];
       const ground = this.groundHit(this.raycaster.ray);
       const visiblePerson = person && (!building || building.distance > person.distance) && (!ground || ground.distance > person.distance);

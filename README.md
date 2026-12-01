@@ -316,7 +316,8 @@ to see its stock, storage and trade status; the Almanac summarizes stock and las
 month's trade. Storage, hauling, freighter timing and prices are Palmarico estimates.
 Teamsters walk out from their Teamster's Office pushing handcarts, load up at the
 producer, deliver along walkable, road-aware routes and walk back; an office sends out no
-more carts than it has teamsters, and without one a producer's own worker hauls. And
+more carts than it has teamsters, and without one a producer's own worker hauls. Each
+cart is pushed by one of the office's own employees: click the cart to open their details. And
 freighters visibly sail in to each staffed Dock, moor while loading and sail away.
 Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**
