@@ -5,7 +5,8 @@ import StatsPanel from "./stats/StatsPanel";
 import ActionHud, { type ActionMenu } from "./action-hud/ActionHud";
 import GameMenu from "./GameMenu";
 import NotificationsPanel from "./notifications/NotificationsPanel";
-import { buildings, game, restaurantTableSettingDetails, teamsterWorkModeDetails } from "../logic/game";
+import { buildings, game, gameSpeeds, restaurantTableSettingDetails, teamsterWorkModeDetails, type GameSpeed } from "../logic/game";
+import { shortcutList, typingTarget } from "./shortcuts";
 import { edictDefinitions } from "../logic/edicts";
 import ElectionPanel from "./ElectionPanel";
 import GameScene from "../scene/GameScene";
@@ -16,6 +17,39 @@ import "./hud-frame.css";
 const HUD: React.FC = () => {
   const [gameMenuOpen, setGameMenuOpen] = useState(false);
   const [selectedMenu, setSelectedMenu] = useState<ActionMenu>("build");
+  const [helpOpen, setHelpOpen] = useState(false);
+  // Keyboard shortcuts (listed in shortcuts.ts); the scene keeps its own keys for grids and rotation.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || typingTarget(event.target)) return;
+      const key = event.key;
+      const pan = 24;
+      const actions: Record<string, () => void> = {
+        " ": () => game.togglePause(),
+        b: () => { game.inspectBuilding(null); setSelectedMenu("build"); },
+        e: () => { game.inspectBuilding(null); setSelectedMenu("edicts"); },
+        v: () => { game.inspectBuilding(null); setSelectedMenu("viewMenu"); },
+        o: () => { game.inspectBuilding(null); setGameMenuOpen(true); },
+        h: () => setHelpOpen((open) => !open),
+        "?": () => setHelpOpen((open) => !open),
+        ArrowLeft: () => GameScene.instance.pan(-pan, 0), a: () => GameScene.instance.pan(-pan, 0),
+        ArrowRight: () => GameScene.instance.pan(pan, 0), d: () => GameScene.instance.pan(pan, 0),
+        ArrowUp: () => GameScene.instance.pan(0, pan), w: () => GameScene.instance.pan(0, pan),
+        ArrowDown: () => GameScene.instance.pan(0, -pan), s: () => GameScene.instance.pan(0, -pan),
+        ",": () => GameScene.instance.rotate(Math.PI / 8), ".": () => GameScene.instance.rotate(-Math.PI / 8),
+        "+": () => GameScene.instance.zoom(1.15), "=": () => GameScene.instance.zoom(1.15), "-": () => GameScene.instance.zoom(1 / 1.15),
+      };
+      const speed = Number(key);
+      const action = actions[key.length === 1 ? key.toLowerCase() : key]
+        ?? (gameSpeeds.some((option) => option === speed) ? () => game.setSpeed(speed as GameSpeed) : undefined);
+      if (key === "Escape" && helpOpen) { setHelpOpen(false); return; }
+      if (!action) return;
+      event.preventDefault();
+      action();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [helpOpen]);
   // The Options popup pauses the island while it is open, like the original.
   const pausedByMenu = useRef(false);
   useEffect(() => {
@@ -92,6 +126,11 @@ const HUD: React.FC = () => {
       <Minimap />
       <NotificationsPanel />
       <ElectionPanel />
+      {helpOpen && <section className="hud-shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(false)}>
+        <strong>Keyboard shortcuts</strong>
+        <dl>{shortcutList.map((entry) => <React.Fragment key={entry.keys}><dt>{entry.keys}</dt><dd>{entry.action}</dd></React.Fragment>)}</dl>
+        <small>Click or press H to close.</small>
+      </section>}
       <StatsPanel onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
       <ActionHud selectedMenu={selectedMenu} onSelectMenu={setSelectedMenu} />
       {gameMenuOpen && <GameMenu onClose={closeGameMenu}

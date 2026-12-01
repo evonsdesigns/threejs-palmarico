@@ -411,6 +411,15 @@ class GameScene {
     this.controls.update();
   }
 
+  /** Pans the view across the ground, `right` and `forward` in screen terms (world units scaled by zoom). */
+  public pan(right: number, forward: number) {
+    const ahead = this.controls.target.clone().sub(this.camera.position).setY(0).normalize();
+    const side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+    const scale = 1 / Math.max(0.2, this.camera.zoom);
+    const target = this.controls.target.clone().addScaledVector(side, right * scale).addScaledVector(ahead, forward * scale);
+    this.moveCameraTo(target.x, target.z);
+  }
+
   public moveCameraTo(x: number, z: number) {
     const half = this.terrain.worldSize / 2;
     const targetX = THREE.MathUtils.clamp(x, -half, half);

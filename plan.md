@@ -488,6 +488,8 @@ stock is conserved and revenue is credited exactly once.
   settings without silently lowering simulation frequency or visual quality.
 - [ ] Complete keyboard navigation, readable tooltips, accessible controls and
   responsive inspection with larger staff/guest lists; retain the bottom layout.
+  Keyboard shortcuts (pause, speed, panels, Options, pan, rotate, zoom) with a help card
+  on H or ?.
 - [ ] Polish event notices and relevant sound/animation feedback; keep the existing
   music player.
   The notice box now keeps a dated history of the last 40 notices (UI only).

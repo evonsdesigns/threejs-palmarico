@@ -19,7 +19,7 @@ const NotificationsPanel: React.FC = () => {
         </li>)}
       </ol>}
       <Typography variant="caption" color="text.primary">{state.notice}</Typography>
-      <button type="button" aria-expanded={open} aria-label={open ? "Hide notice history" : `Show notice history (${history.length})`} title="Notice history (N)"
+      <button type="button" aria-expanded={open} aria-label={open ? "Hide notice history" : `Show notice history (${history.length})`}
         onClick={() => setOpen(!open)}
         style={{ display: "block", marginTop: 6, padding: 0, border: 0, background: "none", color: "#6b4d2c", font: "bold 10px Georgia, serif", cursor: "pointer", textDecoration: "underline" }}>
         {open ? "Hide history" : `History (${history.length})`}

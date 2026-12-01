@@ -150,6 +150,11 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Keyboard shortcuts.** Press **H** or **?** for the list. Space pauses, 1–5 set the
+speed, B/E/V open the Build, Edicts and View panels, O opens Options, the arrow keys or
+WASD pan, comma and period rotate, + and − zoom, [ and ] rotate a building before placing,
+and G and C toggle the grids. Shortcuts are ignored while typing or while a popup is open.
+
 **Notice history.** The notice box keeps the last 40 notices; click **History** under the
 current notice to read them, newest first, with their dates. Placement prompts are left
 out, and the history starts fresh when you load a save.
