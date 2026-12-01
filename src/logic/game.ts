@@ -204,7 +204,7 @@ export const buildings: BuildingDefinition[] = [
   { id: "small-fountain", name: "Small Fountain", icon: "❀", cost: 200, upkeep: 2, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A small fountain that raises local beauty." },
   { id: "large-fountain", name: "Large Fountain", icon: "❀", cost: 600, upkeep: 5, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [2, 2], description: "A tiered fountain that raises local beauty more widely." },
   { id: "statue", name: "Statue", icon: "❀", cost: 500, upkeep: 2, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A statue of El Presidente that raises beauty and loyalist respect." },
-  { id: "road", name: "Road", icon: "=", cost: 10, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A 1×1 road tile. Pedestrians move 50% faster on roads. Drag to pave; Shift-drag to remove. Roads are optional. Price and speed are Palmarico estimates." },
+  { id: "road", name: "Road", icon: "=", cost: 10, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A 1×1 dirt road tile. Pedestrians and teamsters move 50% faster on roads. Drag to lay road; Shift-drag to remove. Roads are optional. Price and speed are Palmarico estimates." },
 ];
 
 export function buildingUpkeep(building: PlacedBuilding): number {
@@ -549,6 +549,12 @@ export interface GameSnapshot {
   crimeLog: CrimeIncident[];
   /** Citizens recently evicted when their home was demolished. */
   evictions: Eviction[];
+  /**
+   * Buildings (ids) that walkers found no path to since the map last changed. Reported by
+   * the scene and never saved; construction crews skip such sites instead of finishing
+   * them from afar.
+   */
+  unreachableBuildings: number[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -564,7 +570,7 @@ export interface GameSnapshot {
   /** Fractional immigrants carried between months on islands with migration decisions. */
   immigrationCredit: number;
   /** Last month's migration: attractiveness, arrivals and departures. */
-  lastMigration: { month: number; attractiveness: Attractiveness; capacity: number; arrivals: number; departures: number } | null;
+  lastMigration: { month: number; attractiveness: Attractiveness; capacity: number; arrivals: number; departures: number; emigrants?: number[] } | null;
   /** Parts of the estimated monthly operating balance; they sum to `balance`. */
   balanceBreakdown: BalanceBreakdown;
   /** The current month's treasury ledger and the last twelve closed months. */
@@ -974,7 +980,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -998,6 +1004,23 @@ export class GameState {
       nextCitizenOrderId: this.nextCitizenOrderId, nextBuildingId: this.nextBuildingId,
       baseModifiers: this.baseModifiers,
     });
+  }
+
+  /** The scene's walkers could not find a path to this building. */
+  reportUnreachable(buildingId: number) {
+    if (this.state.unreachableBuildings.includes(buildingId) || !this.state.placed.some((building) => building.id === buildingId)) return;
+    const site = this.state.constructionSites.find((entry) => entry.buildingId === buildingId);
+    const building = this.state.placed.find((entry) => entry.id === buildingId)!;
+    const name = buildings.find((item) => item.id === building.type)!.name;
+    this.update({
+      unreachableBuildings: [...this.state.unreachableBuildings, buildingId],
+      ...(site ? { notice: `Builders cannot reach the ${name} site, so work on it has stopped. Clear the way or lay a road to it.` } : {}),
+    });
+  }
+
+  /** The map changed, so every building is worth trying to reach again. */
+  clearUnreachable() {
+    if (this.state.unreachableBuildings.length) this.update({ unreachableBuildings: [] });
   }
 
   restoreSave(value: unknown) {
@@ -1027,7 +1050,7 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.", noticeLog: [],
+      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [],
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
@@ -1492,7 +1515,8 @@ export class GameState {
     const names = leaving.map((group) => this.state.citizenProfiles[group[0]].name.split(" ").slice(1).join(" "));
     this.update({
       citizenIds, population: citizenIds.length,
-      lastMigration: { ...this.state.lastMigration, departures: gone.size },
+      // Who left, so the scene can walk them down to the Dock instead of having them vanish.
+      lastMigration: { ...this.state.lastMigration, departures: gone.size, emigrants: [...gone] },
       ...this.simulate(this.state.placed, citizenIds.length),
       notice: `${gone.size} unhappy resident(s) left the island (${names.map((name) => `the ${name}s`).join(", ")}), citing no work or no proper home.`,
     });
@@ -2654,7 +2678,7 @@ export class GameState {
       placed, money: this.state.money - cost,
       slushFund: this.state.slushFund + fresh.length * Math.floor(tileCost * this.state.modifiers.swissSkimRate),
       ...this.simulate(placed, this.state.population, this.state.money - cost),
-      notice: `${fresh.length} road tile(s) paved for $${cost}. Drag to pave more; Shift-drag removes roads.`,
+      notice: `${fresh.length} road tile(s) laid for $${cost}. Drag to lay more; Shift-drag removes roads.`,
     });
     return null;
   }

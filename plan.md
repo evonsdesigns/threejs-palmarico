@@ -118,7 +118,8 @@ reload, and continue with the same identities and no duplicated effects.
   policy; arrivals should enter through appropriate gateways.
   Attractiveness from vacancies, pay, free rooms, wellbeing and approval sets arrivals
   through Dock, Airport and Immigration Office capacity; unhappy households without work
-  or a proper home emigrate. Emigrants do not yet walk to a gateway before leaving.
+  or a proper home emigrate. Emigrants walk to the nearest finished Dock and leave
+  aboard (they vanish where they stand only when the island has no Dock or no path).
 - [ ] Give professions and life stages their own appearances, reflected consistently
   in street models and inspector silhouettes. Individual appearance/ID matching
   already exists. Medical, clergy, police/prison, military, office, media and
@@ -197,7 +198,9 @@ reload, and continue with the same identities and no duplicated effects.
   Toolshop and Horticulture Station (logging), Crusher and Screener (mines), Smokehouse
   (ranch), Skylights (cigar and jewelry), Jeweler's Guild and Finishing Shop (jewelry),
   Mulching Machinery (lumber and furniture) and Flash Freezer (cannery); powered ones
-  add electricity demand and idle without power. Upgrades are not yet drawn on models.
+  add electricity demand and idle without power. Each bought upgrade is drawn on the building:
+  an annex in a back corner of the lot (shed, glasshouse, crusher, screen deck, smokehouse,
+  guild hall, finishing annex, mulcher, cold store) or glazed roof lanterns for Skylights.
   Logging camps have the manual's selective harvest (−30% output, half the trees felled).
 
 **Completion check:** the staff shown in a building, its available workforce,
@@ -230,13 +233,19 @@ actual attendance and operating output agree; education is not allocated twice.
 - [x] Implement 1x1 roads, continuous placement/removal and faster pedestrian
   movement. Roads assist travel; they are not mandatory building connections.
   Drag paves gap-free tiles; Shift-drag removes only roads. Actual residents and
-  officers use road-aware routes and an estimated 1.5x paved speed, including
-  correct boundary travel time. Paving is deduplicated and batched, validates
+  officers use road-aware routes and an estimated 1.5x road speed, including
+  correct boundary travel time. Roads are dirt only, as in the original. Laying road is deduplicated and batched, validates
   grading before committing, preserves references on removal, and survives saves.
   Surfaces use one instanced render batch. $10 price/speed are estimates.
-- [ ] Apply road travel to real hauling when teamster/goods jobs are implemented.
-- [ ] Show blocked or unreachable construction/transport jobs with actionable
+- [x] Apply road travel to real hauling when teamster/goods jobs are implemented.
+  Teamsters' handcarts follow the residents' road-aware routes and roll 1.5x faster on
+  road tiles; the teamster's time away from the office uses the same speeds.
+- [x] Show blocked or unreachable construction/transport jobs with actionable
   feedback instead of completing them remotely.
+  When walkers find no path to a building the scene reports it; crews skip such sites
+  (no remote completion), a notice and the bottom panel say builders can't reach it and
+  suggest clearing the way or laying a road. Any map change lets everyone retry; the list
+  is never saved.
 
 ### 5. Agriculture, resources and production
 

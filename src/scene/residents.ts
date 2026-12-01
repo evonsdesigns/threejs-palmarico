@@ -18,6 +18,16 @@ const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
 type CitizenVisitEvent = CitizenServiceEvent | CitizenSchoolEvent | CitizenWorkEvent;
 
+/** An emigrant walking down to the Dock to sail away; no longer a citizen. */
+interface Leaver {
+  model: THREE.Group;
+  limbs: THREE.Group[];
+  points: { x: number; z: number }[];
+  segment: number;
+  stride: number;
+  speed: number;
+}
+
 interface Resident {
   model: THREE.Group;
   limbs: THREE.Group[];
@@ -91,6 +101,8 @@ export class Residents {
   private readonly roadIndex = new SpatialIndex<WalkBounds>(16);
   private readonly terrain = new Map<string, boolean>();
   private readonly reportedUnreachable = new Set<number>();
+  /** Told the id of a building nobody could reach, or null when the map changed and all should be retried. */
+  onUnreachable: ((buildingId: number | null) => void) | null = null;
   private readonly head = new THREE.SphereGeometry(0.22, 12, 10);
   private readonly hair = new THREE.SphereGeometry(0.225, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
   private readonly neck = new THREE.CylinderGeometry(0.085, 0.1, 0.16, 10);
@@ -255,6 +267,7 @@ export class Residents {
         }
       }
       this.reportedUnreachable.clear();
+      this.onUnreachable?.(null);
       this.walkTiles.clear();
       this.obstacles.clear();
       this.bounds = state.placed.map((_, index) => {
@@ -298,9 +311,11 @@ export class Residents {
     }
     const plans = planCitizenAssignments(state);
     const living = new Set(state.citizenIds);
+    const emigrants = new Set(state.lastMigration?.emigrants ?? []);
     for (let index = this.people.length - 1; index >= 0; index--) {
-      if (!living.has(this.people[index].model.userData.citizenId)) {
-        this.scene.remove(this.people[index].model);
+      const person = this.people[index];
+      if (!living.has(person.model.userData.citizenId)) {
+        if (!(emigrants.has(person.model.userData.citizenId) && this.sendToDock(state, person))) this.scene.remove(person.model);
         this.people.splice(index, 1);
       }
     }
@@ -367,23 +382,93 @@ export class Residents {
     this.syncSelection();
   }
 
+  /** Walkable tiles just outside a building's footprint. */
+  private edge(index: number): GridTile[] {
+    const bounds = this.bounds[index];
+    if (!bounds) return [];
+    const min = this.tileAt(bounds.minX, bounds.minZ);
+    const max = this.tileAt(bounds.maxX, bounds.maxZ);
+    const tiles: GridTile[] = [];
+    for (let x = min.x; x <= max.x; x++) tiles.push({ x, z: min.z - 1 }, { x, z: max.z + 1 });
+    for (let z = min.z; z <= max.z; z++) tiles.push({ x: min.x - 1, z }, { x: max.x + 1, z });
+    return tiles.filter((tile) => this.walkable(tile));
+  }
+
+  private readonly leavers: Leaver[] = [];
+
+  /** Emigrants still walking to the Dock. */
+  get leaving() {
+    return this.leavers.length;
+  }
+
+  /**
+   * An emigrant walks from where they are (or their home) to the nearest finished Dock and
+   * disappears aboard. Returns false when there is no Dock or no way there.
+   */
+  private sendToDock(state: GameSnapshot, person: Resident): boolean {
+    const docks = state.placed.flatMap((building, index) => building.type === "dock" && !building.underConstruction ? [index] : []);
+    if (!docks.length) return false;
+    if (!person.model.visible) {
+      const from = person.inside ?? person.plan.home;
+      if (from === null || !state.placed[from]) return false;
+      const point = this.findSpawnPoint(state, from, 24);
+      if (!point) return false;
+      person.model.position.set(point.x, this.ground(point.x, point.z), point.z);
+    }
+    const position = person.model.position;
+    const dock = docks.sort((a, b) => Math.hypot(state.placed[a].x - position.x, state.placed[a].z - position.z)
+      - Math.hypot(state.placed[b].x - position.x, state.placed[b].z - position.z))[0];
+    const start = this.tileAt(position.x, position.z);
+    const goals = this.edge(dock);
+    const path = goals.length ? findWalkPathFromStarts([start], goals, (tile) => this.walkable(tile) || (tile.x === start.x && tile.z === start.z),
+      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b)) : null;
+    if (!path?.length) return false;
+    const dockAt = state.placed[dock];
+    const points = [{ x: position.x, z: position.z }, ...path.map((tile) => this.center(tile)), { x: dockAt.x, z: dockAt.z }];
+    person.model.visible = true;
+    person.tag.visible = false;
+    person.arrow.visible = false;
+    this.leavers.push({ model: person.model, limbs: person.limbs, points, segment: 0, stride: person.stride, speed: person.speed });
+    return true;
+  }
+
+  private updateLeavers(delta: number) {
+    for (let index = this.leavers.length - 1; index >= 0; index--) {
+      const leaver = this.leavers[index];
+      const position = leaver.model.position;
+      let travel = leaver.speed * delta * (this.isRoad(position.x, position.z) ? roadMovementMultiplier : 1);
+      while (travel > 0 && leaver.segment < leaver.points.length - 1) {
+        const target = leaver.points[leaver.segment + 1];
+        const dx = target.x - position.x;
+        const dz = target.z - position.z;
+        const length = Math.hypot(dx, dz);
+        if (length > 0.001) leaver.model.rotation.y = Math.atan2(dx, dz);
+        if (travel >= length) {
+          position.set(target.x, this.ground(target.x, target.z), target.z);
+          travel -= length;
+          leaver.segment++;
+        } else {
+          position.set(position.x + dx * travel / length, 0, position.z + dz * travel / length);
+          position.y = this.ground(position.x, position.z);
+          leaver.stride += travel * 3;
+          travel = 0;
+        }
+      }
+      leaver.limbs.forEach((limb, i) => { limb.rotation.x = Math.sin(leaver.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1); });
+      if (leaver.segment >= leaver.points.length - 1) {
+        this.scene.remove(leaver.model);
+        this.leavers.splice(index, 1);
+      }
+    }
+  }
+
   /**
    * Walkable route between the edges of two buildings, using the residents' road-aware
    * navigation. Returns world points, or null when no route exists.
    */
   routeBetween(from: number, to: number): { x: number; z: number }[] | null {
-    const edge = (index: number) => {
-      const bounds = this.bounds[index];
-      if (!bounds) return [];
-      const min = this.tileAt(bounds.minX, bounds.minZ);
-      const max = this.tileAt(bounds.maxX, bounds.maxZ);
-      const tiles: GridTile[] = [];
-      for (let x = min.x; x <= max.x; x++) tiles.push({ x, z: min.z - 1 }, { x, z: max.z + 1 });
-      for (let z = min.z; z <= max.z; z++) tiles.push({ x: min.x - 1, z }, { x: max.x + 1, z });
-      return tiles.filter((tile) => this.walkable(tile));
-    };
-    const starts = edge(from);
-    const goals = edge(to);
+    const starts = this.edge(from);
+    const goals = this.edge(to);
     if (!starts.length || !goals.length) return null;
     const path = findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile),
       (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
@@ -494,6 +579,7 @@ export class Residents {
       return [];
     }
     const events: (CitizenOrderEvent | CitizenVisitEvent)[] = [];
+    this.updateLeavers(delta);
     this.rebuildPeopleIndex();
     this.people.forEach((person) => {
       if (person.detained) return;
@@ -603,6 +689,7 @@ export class Residents {
             if (!roaming && !this.reportedUnreachable.has(buildingIndex)) {
               console.warn(`Residents cannot reach ${definition.name} at (${building.x}, ${building.z}).`);
               this.reportedUnreachable.add(buildingIndex);
+              if (building.id !== undefined) this.onUnreachable?.(building.id);
             }
             if (!roaming) person.unreachable.add(buildingIndex);
             person.step = (person.step + 1) % route.length;
@@ -716,6 +803,11 @@ export class Residents {
       limb.rotation.x = Math.sin(person.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1);
     });
     return travel;
+  }
+
+  /** Whether a world point is on a road tile. */
+  isRoad(x: number, z: number): boolean {
+    return this.onRoad({ x, z });
   }
 
   private onRoad(point: GridTile): boolean {

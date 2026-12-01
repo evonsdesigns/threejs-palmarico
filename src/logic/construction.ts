@@ -117,7 +117,7 @@ export interface ConstructionCrews {
 }
 
 type CrewState = Pick<GameSnapshot, "placed" | "constructionSites" | "employmentMode" | "citizenIds"
-  | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners">;
+  | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners"> & Partial<Pick<GameSnapshot, "unreachableBuildings">>;
 
 /** Estimated building-phase speed from the office's retained laborer experience (max 2.5x). */
 export function laborerSkillMultiplier(skill: number): number {
@@ -128,7 +128,9 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   const crews: ConstructionCrews = {
     laborers: new Map(), rates: new Map(), baseRates: new Map(), assignments: new Map(), palaceCrewSite: null,
   };
-  const queue = constructionQueue(state.constructionSites);
+  // Sites nobody can walk to are left alone rather than built from afar.
+  const blocked = new Set(state.unreachableBuildings ?? []);
+  const queue = constructionQueue(state.constructionSites).filter((site) => !blocked.has(site.buildingId));
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);

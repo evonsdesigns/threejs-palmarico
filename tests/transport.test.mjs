@@ -122,3 +122,16 @@ test("freighters sail to each operating dock, moor and leave", () => {
   freighters.sync({ ...state, buildingOperation: [1, 0, 1], lastTrade: { ...state.lastTrade, month: 103 } });
   assert.equal(freighters.count, 0, "an unstaffed dock gets no ship");
 });
+
+test("teamsters push their carts faster along roads", () => {
+  const legs = [[{ x: 0, z: 0 }, { x: 60, z: 0 }]];
+  const offRoad = new Carts(new THREE.Scene(), () => 2, () => null);
+  const onRoad = new Carts(new THREE.Scene(), () => 2, () => null, null, () => true);
+  assert.equal(offRoad.tripSeconds(legs), 12);
+  assert.equal(onRoad.tripSeconds(legs), 8, "roads speed carts up by the same 1.5x as walkers");
+  const state = world();
+  const result = advanceInventory(state, 100);
+  const snapshot = { placed: state.placed, buildingOperation: state.buildingOperation, goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes.slice(0, 1) } };
+  const finish = (carts) => { carts.sync(snapshot); let time = 0; while (carts.count && time < 500) { carts.update(0.25); time += 0.25; } return time; };
+  assert.ok(finish(onRoad) < finish(offRoad), "the trip by road ends sooner");
+});

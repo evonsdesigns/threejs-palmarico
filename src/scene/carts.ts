@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { GameSnapshot } from "../logic/game";
+import { roadMovementMultiplier, type GameSnapshot } from "../logic/game";
 import type { Commodity } from "../logic/inventory";
 import { citizenAppearance } from "../logic/citizen-appearance";
 
@@ -28,6 +28,9 @@ export type DispatchTeamster = (citizenId: number, officeIndex: number, seconds:
 
 /** Walking speed of a teamster pushing a handcart, in world units per simulated second. */
 const WALK_SPEED = 5;
+
+/** Whether a world point lies on a road; carts roll faster there, as people walk. */
+export type OnRoad = (x: number, z: number) => boolean;
 /** Trips shown per route each month, and on the island at once. */
 const MAX_TRIPS_PER_ROUTE = 3;
 const MAX_CARTS = 40;
@@ -78,12 +81,26 @@ export class Carts {
   private readonly ground: (x: number, z: number) => number | null;
   private readonly route: (from: number, to: number) => Point[] | null;
   private readonly dispatch: DispatchTeamster | null;
+  private readonly onRoad: OnRoad;
 
-  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null, dispatch: DispatchTeamster | null = null) {
+  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null,
+    dispatch: DispatchTeamster | null = null, onRoad: OnRoad = () => false) {
     this.scene = scene;
     this.ground = ground;
     this.route = route;
     this.dispatch = dispatch;
+    this.onRoad = onRoad;
+  }
+
+  /** Cart speed along a path segment: road segments (judged at their midpoint) are faster. */
+  private speedBetween(a: Point, b: Point) {
+    return WALK_SPEED * (this.onRoad((a.x + b.x) / 2, (a.z + b.z) / 2) ? roadMovementMultiplier : 1);
+  }
+
+  /** Seconds a cart needs to walk the given legs, including the faster road stretches. */
+  tripSeconds(legs: Point[][]) {
+    return legs.reduce((sum, path) => sum + path.reduce((total, point, i) => i
+      ? total + Math.hypot(point.x - path[i - 1].x, point.z - path[i - 1].z) / this.speedBetween(path[i - 1], point) : 0, 0), 0);
   }
 
   /** Sends teamsters out for a new month's deliveries. */
@@ -123,8 +140,7 @@ export class Carts {
         this.spawn(legs, office === null ? 0 : 1, office, haul.good, stagger, citizenId);
         // The teamster leaves the street crowd for the whole trip and reappears at the office.
         if (citizenId !== null && office !== null && this.dispatch) {
-          const length = legs.reduce((sum, path) => sum + path.reduce((total, point, i) => i ? total + Math.hypot(point.x - path[i - 1].x, point.z - path[i - 1].z) : 0, 0), 0);
-          this.dispatch(citizenId, office, stagger + length / WALK_SPEED);
+          this.dispatch(citizenId, office, stagger + this.tripSeconds(legs));
         }
         stagger += 1.1 + Math.random() * 0.6;
       }
@@ -139,8 +155,8 @@ export class Carts {
         if (cart.delay > 0) continue;
         cart.model.visible = true;
       }
-      let travel = WALK_SPEED * delta;
-      while (travel > 0 && cart.leg < cart.legs.length) {
+      let time = delta;
+      while (time > 0 && cart.leg < cart.legs.length) {
         const path = cart.legs[cart.leg];
         if (cart.segment >= path.length - 1) {
           cart.leg++;
@@ -151,14 +167,15 @@ export class Carts {
         const a = path[cart.segment];
         const b = path[cart.segment + 1];
         const length = Math.hypot(b.x - a.x, b.z - a.z);
+        const speed = this.speedBetween(a, b);
         const remaining = length * (1 - cart.progress);
-        if (travel >= remaining || length === 0) {
-          travel -= remaining;
+        if (time * speed >= remaining || length === 0) {
+          time -= remaining / speed;
           cart.segment++;
           cart.progress = 0;
         } else {
-          cart.progress += travel / length;
-          travel = 0;
+          cart.progress += time * speed / length;
+          time = 0;
         }
       }
       if (cart.leg >= cart.legs.length) {

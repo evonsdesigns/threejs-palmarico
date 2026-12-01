@@ -7,6 +7,7 @@ import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
@@ -139,7 +140,7 @@ class GameScene {
   private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
-    (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds));
+    (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds), (x, z) => this.residents.isRoad(x, z));
   private readonly freighters = new Freighters(this.scene);
   private readonly smoke = new Smoke(this.scene);
   private readonly cargoPlanes = new CargoPlanes(this.scene);
@@ -296,6 +297,8 @@ class GameScene {
     this.controls = createMapControls(this.camera, this.renderer);
     this.sky = new SkySunController(this.scene);
     this.applyGraphics(loadGraphicsQuality());
+    // Deferred so the game never updates in the middle of the residents' own sync.
+    this.residents.onUnreachable = (buildingId) => queueMicrotask(() => buildingId === null ? game.clearUnreachable() : game.reportUnreachable(buildingId));
     this.scene.add(this.ambientLight);
     this.updateDaylight(0);
     this.footprintOutline.visible = false;
@@ -586,6 +589,7 @@ class GameScene {
   private makePlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
     const definition = buildings.find((item) => item.id === building.type)!;
     const finished = createBuilding(building.type, false, building.crop);
+    setUpgradeAdditions(finished, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
     const model = building.underConstruction || building.demolishing ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
       if (child instanceof THREE.Mesh) {
@@ -648,6 +652,12 @@ class GameScene {
       if (model && (building.type !== "farm" || model.userData.crop === building.crop)
         && Boolean(model.userData.underConstruction) === Boolean(building.underConstruction || building.demolishing)) {
         this.placedModels[index] = model;
+        // A newly bought upgrade appears on the building without rebuilding it.
+        if (!model.userData.underConstruction && model.userData.upgrades !== upgradeKey(building.upgrades)) {
+          const definition = buildings.find((item) => item.id === building.type)!;
+          setUpgradeAdditions(model, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
+          this.renderer.shadowMap.needsUpdate = true;
+        }
       } else {
         const definition = buildings.find((item) => item.id === building.type)!;
         const site = model?.position.clone() ?? new THREE.Vector3(building.x,

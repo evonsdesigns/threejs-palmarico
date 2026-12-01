@@ -43,12 +43,20 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
     issues.push({ label: "Rubble", tone: "stopped", detail: "This abandoned shack has fallen apart; nobody can live here.", fix: "Demolish it to clear the lot for free." });
     return finish("Rubble");
   }
+  const unreachable = state.unreachableBuildings?.includes(building.id) ?? false;
   if (building.underConstruction) {
     const crew = constructionCrews(state).laborers.get(building.id) ?? 0;
-    issues.push(crew > 0
+    issues.push(unreachable
+      ? { label: "Builders can't reach it", tone: "stopped", detail: "Laborers found no walking path to this site, so work has stopped.", fix: "Clear buildings or trees around it, or lay a road to it." }
+      : crew > 0
       ? { label: "Under construction", tone: "stopped", detail: `${crew} laborer${crew === 1 ? " is" : "s are"} building it; it provides nothing until it is finished.` }
       : { label: "Waiting for builders", tone: "stopped", detail: "No construction crew is working here yet.", fix: "Build or staff a Construction Office, or give this site high priority." });
     return finish("Under construction");
+  }
+  if (unreachable) {
+    issues.push({ label: "Unreachable", tone: building.demolishing ? "stopped" : "warning",
+      detail: building.demolishing ? "Construction workers can't reach it, so demolition has stopped." : "Citizens found no walking path here, so workers and visitors may not arrive.",
+      fix: "Clear buildings or trees around it, or lay a road to it." });
   }
   if (building.demolishing) {
     issues.push({ label: "Being demolished", tone: "warning", detail: "Construction workers are taking it down; it keeps working until they finish.", fix: "Call off demolition to keep it." });

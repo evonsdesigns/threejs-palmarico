@@ -178,6 +178,7 @@ export function parseGameSave(value: unknown): GameSave {
       evictions: arrayValue(objectValue({ citizenId: idValue, month: monthIndex }), 100000),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
+        emigrants: optional(arrayValue(idValue, 1000)),
         attractiveness: objectValue({ score: score, jobs: score, wages: score, housing: score, wellbeing: score, approval: score }),
       })),
       ledgerHistory: arrayValue(objectValue({

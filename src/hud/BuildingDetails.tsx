@@ -300,7 +300,7 @@ const BuildingDetails: React.FC = () => {
               </>
             ) : demolitionId === building.id ? (
               <>
-                <p role="status">Demolish {definition.name}? {state.constructionMode === "sites" && building.type !== "road" ? "Construction workers will come and take it down; it keeps working until they finish." : "Removal is immediate."} There is no construction refund. {building.type === "road" ? "Only paving is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
+                <p role="status">Demolish {definition.name}? {state.constructionMode === "sites" && building.type !== "road" ? "Construction workers will come and take it down; it keeps working until they finish." : "Removal is immediate."} There is no construction refund. {building.type === "road" ? "Only the road is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
                 {displaced > 0 && <p>{displaced} resident(s) will be evicted and resent it for a year (respect −{evictionRespect}, fading); they need another home, and shacks appear if housing is insufficient.</p>}
                 {detained > 0 && <p>{detained} detainee(s) will be released.</p>}
                 {affectedOrders.length > 0 && <p>{affectedOrders.length} security order(s) will be cancelled and ${affectedOrders.reduce((sum, order) => sum + order.cost, 0)} refunded.</p>}

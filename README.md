@@ -454,14 +454,15 @@ now drives personal service satisfaction, but not production or aggregate pub an
 restaurant income estimates. The game has versioned save/load and optional roads.
 Elections and superpower relations create win/loss conditions.
 
-Build → Infrastructure → Road places 1×1 dirt-road tiles. Drag to pave a
-continuous, gap-free route; Shift-drag removes only roads. Paving charges once
+Build → Infrastructure → Road places 1×1 dirt-road tiles (the only kind of road, as in
+the original). Drag to lay a continuous, gap-free route; Shift-drag removes only roads.
+Laying road charges once
 per new tile, including current construction-cost policies; overlapping existing
 roads costs nothing. Roads can also be inspected and demolished in the bottom HUD.
-People and dispatched officers favor faster road routes and move 50% faster on
-paved ground, returning to ordinary speed at road edges. Unpaved travel still
-works. The $10 base price and speed bonus are Palmarico estimates; grading remains
-instant and uses existing dry-land/cliff rules. Actual cart/goods hauling is pending.
+People, dispatched officers and teamsters with their handcarts favor faster road
+routes and move 50% faster on road tiles, returning to ordinary speed at road edges.
+Off-road travel still works. The $10 base price and speed bonus are Palmarico estimates; grading remains
+instant and uses existing dry-land/cliff rules.
 Roads persist in saves and render as a batched surface rather than one
 draw call per tile.
 
