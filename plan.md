@@ -502,8 +502,12 @@ stock is conserved and revenue is credited exactly once.
 ### 15. Balance and end-to-end validation
 
 - [ ] Maintain focused regressions for each new behavior plus existing rules.
-- [ ] Add deterministic integration tests spanning construction, employment,
+- [x] Add deterministic integration tests spanning construction, employment,
   inventory/hauling, services, elections and save/load.
+  `tests/long-run.test.mjs` plays ten years of a normal island through a scripted build
+  order with elections and a midway save that must reload exactly. With the easy
+  $10,000 start the same build order runs the treasury negative by month 20, a data
+  point for the economy rebalance.
 - [ ] Run normal-start islands through early, middle and late game rather than
   validating only the developer showcase.
 - [ ] Test starvation, labor shortages, bankruptcy, blackouts, closed facilities,
