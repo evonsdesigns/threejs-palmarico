@@ -291,6 +291,16 @@ export interface PlacedBuilding {
   vacantSince?: number;
 }
 
+/** One line in the notice history. */
+export interface NoticeEntry {
+  month: number;
+  text: string;
+}
+/** How many past notices the history keeps. */
+export const noticeLogLength = 40;
+/** Short prompts about the placement tool are not worth keeping in the history. */
+const fleetingNotice = /^(Place a |Placement cancelled|Click to build|Island loaded\.)/;
+
 /** A citizen whose home was demolished while they lived there. */
 export interface Eviction {
   citizenId: number;
@@ -395,6 +405,8 @@ export interface GameSnapshot {
   inspectedCitizen: number | null;
   /** Info overlay drawn over the island (UI only). */
   overlay: OverlayId | null;
+  /** Recent notices, oldest first, for the notice history (UI only; not saved). */
+  noticeLog: NoticeEntry[];
   /** Happiness factor shown as a colored arrow over every citizen (info mode; UI only). */
   citizenRating: CitizenRatingId | null;
   /** Tourist shown in the bottom inspector (UI only). */
@@ -928,7 +940,7 @@ export class GameState {
     touristGuests: [],
     money: 3000, slushFund: 0, population: 8, month: 1, year: 1950, paused: false, speed: 1,
     selected: null, inspectedBuilding: null, farmCrop: "corn", pubDressCode: "none", restaurantTableSetting: "cloth", teamsterWorkMode: "normal", immigrationOption: "open", placementRotation: 0, placementRotations: {}, placementSurvey: null, placed: [],
-    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, overlay: null, citizenRating: null, citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
+    targetingEdict: null, inspectedCitizen: null, inspectedTourist: null, overlay: null, citizenRating: null, noticeLog: [], citizenIds: Array.from({ length: 8 }, (_, index) => index + 1), lastCitizenEdict: null, prisoners: [], citizenOrders: [],
     citizenNeeds: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenNeeds()])), citizenServiceUsage: {},
     citizenProfiles: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, createCitizenProfile(index + 1, 1950 * 12, "Palmarico", index === 0 ? "college" : index === 1 ? "high-school" : "none")])),
     employmentMode: "pooled", workExperienceMode: "assigned", cropMode: "instant", citizenWorkplaces: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])),
@@ -996,7 +1008,7 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.",
+      notice: "Island loaded.", noticeLog: [],
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
@@ -1045,6 +1057,9 @@ export class GameState {
       patch = { ...patch, citizenIds };
     }
     const next = { ...this.state, ...patch };
+    if (next.notice && next.notice !== this.state.notice && !fleetingNotice.test(next.notice) && next.noticeLog.at(-1)?.text !== next.notice) {
+      next.noticeLog = [...next.noticeLog, { month: currentMonthIndex(next), text: next.notice }].slice(-noticeLogLength);
+    }
     if (next.citizenIds !== this.state.citizenIds) {
       next.citizenNeeds = Object.fromEntries(next.citizenIds.map((id) => [id, next.citizenNeeds[id] ?? createCitizenNeeds()]));
       next.citizenProfiles = Object.fromEntries(next.citizenIds.map((id) => [id,

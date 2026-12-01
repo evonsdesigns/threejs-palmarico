@@ -150,6 +150,10 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Notice history.** The notice box keeps the last 40 notices; click **History** under the
+current notice to read them, newest first, with their dates. Placement prompts are left
+out, and the history starts fresh when you load a save.
+
 **Smoke.** Working factories, power plants, mines and logging camps puff grey smoke
 that drifts on the wind, thicker the more fully staffed they are; idle or unfinished
 ones stay clear, so you can see where pollution comes from.

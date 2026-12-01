@@ -490,6 +490,7 @@ stock is conserved and revenue is credited exactly once.
   responsive inspection with larger staff/guest lists; retain the bottom layout.
 - [ ] Polish event notices and relevant sound/animation feedback; keep the existing
   music player.
+  The notice box now keeps a dated history of the last 40 notices (UI only).
 - [ ] Review asset permissions and offline availability, including externally
   hosted edict images; provide reliable labeled failure states.
 
