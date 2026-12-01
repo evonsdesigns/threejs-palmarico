@@ -7,6 +7,7 @@ import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, minera
 import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
 import { factionName } from "../logic/politics";
+import { graphicsPresets, graphicsQualities, saveGraphicsQuality, type GraphicsQuality } from "../scene/graphics";
 import "./game-menu.css";
 
 type MenuPage = "main" | "settings" | "save" | "load" | "new" | "restart";
@@ -26,6 +27,7 @@ const GameMenu: React.FC<{
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
   const [, setNewIsland] = useState<"new" | "restart" | null>(null);
   const [page, setPage] = useState<MenuPage>("main");
+  const [graphics, setGraphics] = useState<GraphicsQuality>(() => GameScene.instance.graphicsQuality);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -120,6 +122,17 @@ const GameMenu: React.FC<{
         </>}
         {page === "settings" && <>
           <label className="game-menu__check"><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</label>
+          <label className="game-menu__field">Graphics quality
+            <select value={graphics} onChange={(event) => {
+              const quality = event.target.value as GraphicsQuality;
+              setGraphics(quality);
+              GameScene.instance.applyGraphics(quality);
+              try { saveGraphicsQuality(quality); } catch (error) { setError(`Unable to keep the graphics choice: ${String(error)}`); }
+            }}>
+              {graphicsQualities.map((quality) => <option key={quality} value={quality}>{graphicsPresets[quality].label}</option>)}
+            </select>
+          </label>
+          <p className="game-menu__hint">Graphics settings change only how the island is drawn, never the simulation.</p>
         <p>Employment: {state.employmentMode === "individual" ? "Individual workers and monthly wages" : "Legacy pooled simulation (preserved for existing saves and the developer showcase)"}.</p>
         {state.employmentMode === "pooled" && !state.gameOver && <button type="button" disabled={busy} onClick={() => {
           setConfirmation(null); setNewIsland(null); setConversion("employment");

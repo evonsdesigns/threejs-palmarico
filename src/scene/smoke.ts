@@ -49,6 +49,8 @@ export class Smoke {
   private readonly tops = new WeakMap<THREE.Object3D, THREE.Vector3>();
   private readonly texture = puffTexture();
   private readonly wind = new THREE.Vector3(0.9, 0, 0.5);
+  /** Off in the performance preset: no new puffs, and existing ones fade out. */
+  enabled = true;
 
   private readonly scene: THREE.Scene;
 
@@ -64,7 +66,7 @@ export class Smoke {
 
   /** Emits from each working polluter and moves existing puffs; `daylight` dims smoke at night. */
   update(delta: number, state: GameSnapshot, models: readonly (THREE.Object3D | undefined)[], daylight = 1) {
-    state.placed.forEach((building, index) => {
+    if (this.enabled) state.placed.forEach((building, index) => {
       const model = models[index];
       const operation = state.buildingOperation[index] ?? 0;
       if (!model || building.underConstruction || !(operation > 0) || !smokes(building.type)) return;

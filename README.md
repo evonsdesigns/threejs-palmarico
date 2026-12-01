@@ -337,6 +337,9 @@ JSON backup (up to 16 MB); **Load island** restores a slot, the autosave or an i
 file; **New island** and **Restart** start over; **Back to island** closes it.
 Loading or replacing a slot requires confirmation. Autosave runs every three game
 months and can be turned off in Settings; the preference is kept in this browser.
+Settings also chooses **graphics quality**: High (sharp, soft shadows, smoke), Balanced
+(slightly softer image, lighter shadows) or Performance (no shadows or smoke, standard
+resolution). It changes only the drawing, never the simulation.
 When a reign ends the popup opens with an end-of-reign summary. Starting over does not delete your save slots.
 Saves include modified terrain, surviving trees, building identities/options,
 individual needs, indoor visits/routes, security reservations/units, edicts,

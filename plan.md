@@ -487,6 +487,8 @@ stock is conserved and revenue is credited exactly once.
   and memory over long sessions. Current CPU microbenchmarks do not establish FPS.
 - [ ] Apply measured instancing/LOD/caching improvements and optional quality
   settings without silently lowering simulation frequency or visual quality.
+  Options → Settings offers High, Balanced and Performance graphics (resolution,
+  shadows and their detail, smoke), kept in the browser; the simulation is unchanged.
 - [ ] Complete keyboard navigation, readable tooltips, accessible controls and
   responsive inspection with larger staff/guest lists; retain the bottom layout.
   Keyboard shortcuts (pause, speed, panels, Options, pan, rotate, zoom) with a help card

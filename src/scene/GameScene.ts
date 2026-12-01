@@ -31,6 +31,7 @@ import { animateConstruction, createConstructionSite, setConstructionProgress } 
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
+import { graphicsPresets, loadGraphicsQuality, type GraphicsQuality } from "./graphics";
 import { CargoPlanes } from "./planes";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
@@ -287,14 +288,13 @@ class GameScene {
   private constructor() {
     const target = document.querySelector<HTMLDivElement>("#app");
     if (!target) throw new Error("Unable to find game container");
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     target.appendChild(this.renderer.domElement);
     this.controls = createMapControls(this.camera, this.renderer);
     this.sky = new SkySunController(this.scene);
+    this.applyGraphics(loadGraphicsQuality());
     this.scene.add(this.ambientLight);
     this.updateDaylight(0);
     this.footprintOutline.visible = false;
@@ -400,6 +400,29 @@ class GameScene {
     this.buildingLights.update(daylight, this.controls.target);
     this.interiors.update(delta, this.residents.insideCounts(), game.getSnapshot().placed, (index) => this.placedModels[index], daylight);
     if (this.water) this.water.setDaylight(daylight);
+  }
+
+  public graphicsQuality: GraphicsQuality = "high";
+
+  /** Applies a graphics preset: render resolution, shadows and their detail, and smoke. */
+  public applyGraphics(quality: GraphicsQuality) {
+    const settings = graphicsPresets[quality];
+    this.graphicsQuality = quality;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, settings.maxPixelRatio));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = settings.shadows;
+    const shadow = this.sky.sunlight.shadow;
+    if (shadow.mapSize.x !== settings.shadowMapSize) {
+      shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    // Materials compiled with or without shadows must be rebuilt after the switch.
+    this.scene.traverse((child) => {
+      if (child instanceof THREE.Mesh) for (const material of Array.isArray(child.material) ? child.material : [child.material]) material.needsUpdate = true;
+    });
+    this.smoke.enabled = settings.smoke;
   }
 
   public zoom(factor: number) {

@@ -71,3 +71,4 @@
 .game-menu__setup .game-menu__dossier .game-menu__check { align-items: baseline; margin: 2px 0; }
 .game-menu__dossier small { color: #c8b897; }
 .game-menu__hint { color: #c8b897; margin: 0 0 4px; }
+.game-menu__field { display: grid; gap: 3px; margin: 0 0 6px; }
