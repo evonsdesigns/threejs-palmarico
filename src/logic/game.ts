@@ -1261,7 +1261,13 @@ export class GameState {
       schoolingMode: "attendance",
       constructionMode: options.construction ?? "sites",
       ...this.simulate(worldPlaced, population, money),
-      notice: worldPlaced.some((item) => item.type === "teamsters-office") ? "Your palace, farm, dock, Construction Office and Teamster's Office are ready. Residents will build shacks if they need shelter." : "Your palace and farm are ready. Residents will build shacks if they need shelter.",
+      notice: (() => {
+        const farms = worldPlaced.filter((item) => item.type === "farm").length;
+        const farmText = farms === 1 ? "farm" : `${farms} farms`;
+        return worldPlaced.some((item) => item.type === "teamsters-office")
+          ? `Your palace, ${farmText}, dock, Construction Office and Teamster's Office are ready. Residents will build shacks if they need shelter.`
+          : `Your palace and ${farmText} are ready. Residents will build shacks if they need shelter.`;
+      })(),
     });
     this.openingBooks = false;
   }

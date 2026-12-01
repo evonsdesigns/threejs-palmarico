@@ -264,6 +264,22 @@ const BuildingDetails: React.FC = () => {
           {effect.beauty !== undefined && <p>Beauty: {effect.beauty > 0 ? "+" : ""}{effect.beauty}</p>}
           {effect.pollution !== undefined && <p>Pollution: {effect.pollution}</p>}
           {(producedGood || effect.consumes) && <p>Goods: {producedGood ? `produces ${producedGood}` : ""}{effect.consumes?.length ? ` uses ${effect.consumes.join(", ")}` : ""}. Island production — {Object.entries(state.goods).filter(([, values]) => values.produced || values.processed).map(([good, values]) => `${good}: ${values.produced.toFixed(1)} produced, ${values.processed.toFixed(1)} processed`).join("; ") || "none"}</p>}
+          {upgradesFor(building.type).length > 0 && !building.underConstruction && <section className="inspection-upgrades" aria-label="Upgrades">
+            <h3 className="inspection-people-heading">Upgrades</h3>
+            {upgradesFor(building.type).map((upgrade) => {
+              const owned = building.upgrades?.includes(upgrade.id);
+              const cost = game.upgradeCost(upgrade.id);
+              const idle = owned && upgrade.power && !state.powered[index];
+              return <div key={upgrade.id} className="inspection-upgrade">
+                <span><b>{upgrade.name}</b> {upgrade.description}{idle && <em> Not working: no power.</em>}</span>
+                {owned ? <span className="inspection-upgrade__owned">Installed</span>
+                  : <button type="button" disabled={state.money < cost} title={state.money < cost ? `Costs $${cost.toLocaleString()}` : `Buy for $${cost.toLocaleString()}`} onClick={() => {
+                    const error = game.buyUpgrade(building.id, upgrade.id);
+                    if (error) game.notify(error);
+                  }}>Buy ${cost.toLocaleString()}</button>}
+              </div>;
+            })}
+          </section>}
           <div className="inspection-demolition">
             {site?.demolition ? (
               <button type="button" disabled={Boolean(state.gameOver)} title="Leave the building standing" onClick={() => {
@@ -332,22 +348,6 @@ const BuildingDetails: React.FC = () => {
                   const error = game.setBuildingWage(building.id, wage);
                   if (error) game.notify(error);
                 }} />
-                {upgradesFor(building.type).length > 0 && !building.underConstruction && <section className="inspection-upgrades" aria-label="Upgrades">
-                  <h3 className="inspection-people-heading">Upgrades</h3>
-                  {upgradesFor(building.type).map((upgrade) => {
-                    const owned = building.upgrades?.includes(upgrade.id);
-                    const cost = game.upgradeCost(upgrade.id);
-                    const idle = owned && upgrade.power && !state.powered[index];
-                    return <div key={upgrade.id} className="inspection-upgrade">
-                      <span><b>{upgrade.name}</b> {upgrade.description}{idle && <em> Not working: no power.</em>}</span>
-                      {owned ? <span className="inspection-upgrade__owned">Installed</span>
-                        : <button type="button" disabled={state.money < cost} title={state.money < cost ? `Costs $${cost.toLocaleString()}` : `Buy for $${cost.toLocaleString()}`} onClick={() => {
-                          const error = game.buyUpgrade(building.id, upgrade.id);
-                          if (error) game.notify(error);
-                        }}>Buy ${cost.toLocaleString()}</button>}
-                    </div>;
-                  })}
-                </section>}
                 {hasWorkConditions(building.type) && <label title={workConditionDetails[workConditionOf(building)].description}>Working conditions
                   <select value={workConditionOf(building)} onChange={(event) => {
                     const error = game.setWorkConditions(building.id, event.target.value as WorkCondition);
