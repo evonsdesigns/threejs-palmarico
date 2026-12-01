@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { game } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
@@ -9,18 +9,30 @@ import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionT
 import { factionName } from "../logic/politics";
 import "./game-menu.css";
 
+type MenuPage = "main" | "settings" | "save" | "load" | "new" | "restart";
+
+/** The Options popup: a cabinet of large buttons over the island, each opening its own page. */
 const GameMenu: React.FC<{
   onClose: () => void;
+  onAlmanac: () => void;
   autosaveEnabled: boolean;
   onAutosaveChange: (enabled: boolean) => void;
-}> = ({ onClose, autosaveEnabled, onAutosaveChange }) => {
+}> = ({ onClose, onAlmanac, autosaveEnabled, onAutosaveChange }) => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
   const [headers, setHeaders] = useState<SaveHeader[]>([]);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<{ action: "save" | "load"; slot: SaveSlot } | null>(null);
-  const [newIsland, setNewIsland] = useState<"new" | "restart" | null>(null);
+  const [, setNewIsland] = useState<"new" | "restart" | null>(null);
+  const [page, setPage] = useState<MenuPage>("main");
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, []);
   // New-island choices start from the current island's setup.
   const [setup, setSetup] = useState(() => {
     const current = parseSetup(new URLSearchParams(window.location.search));
@@ -68,22 +80,46 @@ const GameMenu: React.FC<{
     }
   };
 
+
+  const titles: Record<MenuPage, string> = {
+    main: "Options", settings: "Settings", save: "Save island", load: "Load island", new: "New island", restart: "Restart island",
+  };
+  const open = (next: MenuPage) => {
+    setConversion(null); setConfirmation(null); setNewIsland(next === "new" || next === "restart" ? next : null);
+    setError(""); setMessage(""); setPage(next);
+  };
+
   return (
-    <section className="game-menu" aria-label="Game menu">
-      <header><strong>Game menu</strong><button type="button" disabled={busy} onClick={onClose}>Back to island</button></header>
+    <dialog ref={dialog} className="game-menu" aria-labelledby="game-menu-title" onCancel={(event) => {
+      event.preventDefault();
+      if (busy) return;
+      if (page === "main") onClose(); else open("main");
+    }}>
+      <div className="game-menu__crest" aria-hidden="true" />
+      <header>
+        <strong id="game-menu-title">{titles[page]}</strong>
+      </header>
       <div className="game-menu__body">
-        {state.gameOver && <section aria-label="End of reign summary">
-          <h3>End of reign</h3>
-          <p>{state.gameOver}</p>
-          <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.approval}%</p>
-          <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
-          {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
-        </section>}
-        <div className="game-menu__files">
-          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("new"); }}>New island</button>
-          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("restart"); }}>Restart</button>
-          <label><span><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</span></label>
-        </div>
+        {page === "main" && <>
+          {state.gameOver && <section className="game-menu__summary" aria-label="End of reign summary">
+            <h3>End of reign</h3>
+            <p>{state.gameOver}</p>
+            <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.approval}%</p>
+            <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
+            {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
+          </section>}
+          <div className="game-menu__grid">
+            <button type="button" className="game-menu__plaque" disabled={busy} onClick={onAlmanac}>Almanac</button>
+            <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("settings")}>Settings</button>
+            <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("load")}>Load island</button>
+            <button type="button" className="game-menu__plaque" disabled={busy || Boolean(state.gameOver)} onClick={() => open("save")}>Save island</button>
+            <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("new")}>New island</button>
+            <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("restart")}>Restart</button>
+          </div>
+          <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={onClose}>Back to island</button>
+        </>}
+        {page === "settings" && <>
+          <label className="game-menu__check"><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</label>
         <p>Employment: {state.employmentMode === "individual" ? "Individual workers and monthly wages" : "Legacy pooled simulation (preserved for existing saves and the developer showcase)"}.</p>
         {state.employmentMode === "pooled" && !state.gameOver && <button type="button" disabled={busy} onClick={() => {
           setConfirmation(null); setNewIsland(null); setConversion("employment");
@@ -188,7 +224,93 @@ const GameMenu: React.FC<{
           }}>Confirm housing market</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel housing conversion</button>
         </div>}
-        {newIsland === "new" && <div className="game-menu__confirmation game-menu__setup" role="group" aria-label="New island setup">
+        </>}
+        {page === "save" && <>
+          <p>Save slots stay in this browser. Export a file for backups or another computer.</p>
+        {saveSlots.filter((slot) => slot !== "autosave").map((slot) => {
+          const header = headers.find((header) => header.slot === slot);
+          return (
+            <div className="game-menu__slot" key={slot}>
+              <span><b>{slot === "autosave" ? "Autosave" : `Slot ${slot}`}</b>
+                <small>{header ? `${header.month}/${header.year} · ${header.population} citizens · ${new Date(header.savedAt).toLocaleString()}` : "Empty"}</small></span>
+              {slot !== "autosave" && <button type="button" disabled={busy} aria-label={`Save to slot ${slot}`}
+                onClick={() => { setConversion(null); setNewIsland(null); if (header) setConfirmation({ action: "save", slot }); else void execute("save", slot); }}>Save</button>}
+            </div>
+          );
+        })}
+        {confirmation && <div className="game-menu__confirmation" role="status">
+          <p>{confirmation.action === "save" ? "Overwrite this save slot?" : "Replace the current island? Unsaved progress will be lost."}</p>
+          <button type="button" disabled={busy} onClick={() => void execute(confirmation.action, confirmation.slot)}>Confirm {confirmation.action}</button>
+          <button type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+        </div>}
+          <div className="game-menu__files">
+          <button type="button" disabled={busy} onClick={() => {
+            setError("");
+            try {
+              const save = GameScene.instance.createSave();
+              const file = new Blob([JSON.stringify(save)], { type: "application/json" });
+              if (file.size > 16000000) throw new Error("This island exceeds the 16 MB export/import limit. Keep it in a browser save slot.");
+              const url = URL.createObjectURL(file);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `palmarico-${save.game.state.year}-${save.game.state.month}.json`;
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              setMessage("Save file exported.");
+            } catch (error) {
+              setError(`Export failed: ${String(error)}`);
+            }
+          }}>Export save file</button>
+          </div>
+        </>}
+        {page === "load" && <>
+          <p>Loading replaces the current island; unsaved progress is lost.</p>
+        {saveSlots.map((slot) => {
+          const header = headers.find((header) => header.slot === slot);
+          return (
+            <div className="game-menu__slot" key={slot}>
+              <span><b>{slot === "autosave" ? "Autosave" : `Slot ${slot}`}</b>
+                <small>{header ? `${header.month}/${header.year} · ${header.population} citizens · ${new Date(header.savedAt).toLocaleString()}` : "Empty"}</small></span>
+              <button type="button" disabled={busy || !header} aria-label={`Load ${slot === "autosave" ? "autosave" : `slot ${slot}`}`}
+                onClick={() => { setConversion(null); setNewIsland(null); setConfirmation({ action: "load", slot }); }}>Load</button>
+            </div>
+          );
+        })}
+        {confirmation && <div className="game-menu__confirmation" role="status">
+          <p>{confirmation.action === "save" ? "Overwrite this save slot?" : "Replace the current island? Unsaved progress will be lost."}</p>
+          <button type="button" disabled={busy} onClick={() => void execute(confirmation.action, confirmation.slot)}>Confirm {confirmation.action}</button>
+          <button type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
+        </div>}
+          <div className="game-menu__files">
+          <label>Import save file (replaces current island)
+            <input type="file" accept=".json,application/json" disabled={busy} onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setConversion(null);
+              setNewIsland(null);
+              setConfirmation(null);
+              setBusy(true);
+              setError("");
+              setMessage("");
+              try {
+                if (file.size > 16000000) throw new Error("Save file exceeds the 16 MB limit.");
+                const save = decodeWorldSave(await file.text());
+                if (!window.confirm("Replace the current island with this file? Unsaved progress will be lost.")) return;
+                if (await GameScene.instance.restoreOrReload(save)) setMessage("Save file imported. Save it to a slot to keep it in this browser.");
+                else setMessage("This save is on a different-sized island; reloading to open it…");
+              } catch (error) {
+                const message = `Import failed: ${String(error)}`;
+                setError(message);
+                game.notify(message);
+              } finally {
+                setBusy(false);
+              }
+            }} />
+          </label>
+          </div>
+        </>}
+        {page === "new" && <div className="game-menu__confirmation game-menu__setup" role="group" aria-label="New island setup">
           <p>Start a new island with a palace, farm and dock. Unsaved progress will be lost; browser save slots are kept.</p>
           <label>Map seed
             <span className="game-menu__seed">
@@ -264,7 +386,7 @@ const GameMenu: React.FC<{
               url.search = params.toString().replace(/=(&|$)/g, "$1");
               window.location.assign(url.href);
             }}>Start new island</button>
-            <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
+            <button type="button" onClick={() => setPage("main")}>Cancel</button>
             {import.meta.env.DEV && <button type="button" onClick={() => {
               const url = new URL(window.location.href);
               url.search = "?showcase";
@@ -272,80 +394,17 @@ const GameMenu: React.FC<{
             }}>Developer showcase</button>}
           </div>
         </div>}
-        {newIsland === "restart" && <div className="game-menu__confirmation" role="status">
+        {page === "restart" && <div className="game-menu__confirmation" role="status">
           <p>Restart this island's starting setup? Unsaved progress will be lost. Browser save slots are kept.</p>
           <button type="button" onClick={() => window.location.reload()}>Confirm restart</button>
-          <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
+          <button type="button" onClick={() => setPage("main")}>Cancel</button>
         </div>}
-        <p>Save slots stay in this browser. Export a file for backups or another computer.</p>
-        {saveSlots.map((slot) => {
-          const header = headers.find((header) => header.slot === slot);
-          return (
-            <div className="game-menu__slot" key={slot}>
-              <span><b>{slot === "autosave" ? "Autosave" : `Slot ${slot}`}</b>
-                <small>{header ? `${header.month}/${header.year} · ${header.population} citizens · ${new Date(header.savedAt).toLocaleString()}` : "Empty"}</small></span>
-              {slot !== "autosave" && <button type="button" disabled={busy} aria-label={`Save to slot ${slot}`}
-                onClick={() => { setConversion(null); setNewIsland(null); if (header) setConfirmation({ action: "save", slot }); else void execute("save", slot); }}>Save</button>}
-              <button type="button" disabled={busy || !header} aria-label={`Load ${slot === "autosave" ? "autosave" : `slot ${slot}`}`}
-                onClick={() => { setConversion(null); setNewIsland(null); setConfirmation({ action: "load", slot }); }}>Load</button>
-            </div>
-          );
-        })}
-        {confirmation && <div className="game-menu__confirmation" role="status">
-          <p>{confirmation.action === "save" ? "Overwrite this save slot?" : "Replace the current island? Unsaved progress will be lost."}</p>
-          <button type="button" disabled={busy} onClick={() => void execute(confirmation.action, confirmation.slot)}>Confirm {confirmation.action}</button>
-          <button type="button" disabled={busy} onClick={() => setConfirmation(null)}>Cancel</button>
-        </div>}
-        <div className="game-menu__files">
-          <button type="button" disabled={busy} onClick={() => {
-            setError("");
-            try {
-              const save = GameScene.instance.createSave();
-              const file = new Blob([JSON.stringify(save)], { type: "application/json" });
-              if (file.size > 16000000) throw new Error("This island exceeds the 16 MB export/import limit. Keep it in a browser save slot.");
-              const url = URL.createObjectURL(file);
-              const link = document.createElement("a");
-              link.href = url;
-              link.download = `palmarico-${save.game.state.year}-${save.game.state.month}.json`;
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-              setMessage("Save file exported.");
-            } catch (error) {
-              setError(`Export failed: ${String(error)}`);
-            }
-          }}>Export save file</button>
-          <label>Import save file (replaces current island)
-            <input type="file" accept=".json,application/json" disabled={busy} onChange={async (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              setConversion(null);
-              setNewIsland(null);
-              setConfirmation(null);
-              setBusy(true);
-              setError("");
-              setMessage("");
-              try {
-                if (file.size > 16000000) throw new Error("Save file exceeds the 16 MB limit.");
-                const save = decodeWorldSave(await file.text());
-                if (!window.confirm("Replace the current island with this file? Unsaved progress will be lost.")) return;
-                if (await GameScene.instance.restoreOrReload(save)) setMessage("Save file imported. Save it to a slot to keep it in this browser.");
-                else setMessage("This save is on a different-sized island; reloading to open it…");
-              } catch (error) {
-                const message = `Import failed: ${String(error)}`;
-                setError(message);
-                game.notify(message);
-              } finally {
-                setBusy(false);
-              }
-            }} />
-          </label>
-        </div>
         {busy && <p role="status">Working...</p>}
         {error && <p role="alert" className="game-menu__error">{error}</p>}
         {!error && message && <p role="status">{message}</p>}
+        {page !== "main" && <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={() => open("main")}>Back</button>}
       </div>
-    </section>
+    </dialog>
   );
 };
 

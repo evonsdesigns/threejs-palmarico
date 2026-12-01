@@ -8,16 +8,14 @@ import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
 import TouristDetails from "../TouristDetails";
 import { game } from "../../logic/game";
-import GameMenu from "../GameMenu";
 import "../almanac.css";
 
+export type ActionMenu = "build" | "edicts" | "viewMenu";
+
 const ActionHud: React.FC<{
-  gameMenuOpen: boolean;
-  onCloseGameMenu: () => void;
-  autosaveEnabled: boolean;
-  onAutosaveChange: (enabled: boolean) => void;
-}> = ({ gameMenuOpen, onCloseGameMenu, autosaveEnabled, onAutosaveChange }) => {
-  const [selectedMenu, setSelectedMenu] = React.useState<string | null>('build');
+  selectedMenu: ActionMenu;
+  onSelectMenu: (menu: ActionMenu) => void;
+}> = ({ selectedMenu, onSelectMenu }) => {
   const { inspectedBuilding, inspectedCitizen, inspectedTourist } = useSyncExternalStore(game.subscribe, game.getSnapshot);
   const inspecting = inspectedBuilding !== null || inspectedCitizen !== null || inspectedTourist !== null;
   function renderMenu() {
@@ -44,8 +42,7 @@ const ActionHud: React.FC<{
           exclusive
           onChange={(_event, newValue) => {
             if (newValue === null) return;
-            onCloseGameMenu();
-            setSelectedMenu(newValue);
+            onSelectMenu(newValue);
             if (inspecting) game.inspectBuilding(null);
           }}
         >
@@ -78,7 +75,7 @@ const ActionHud: React.FC<{
         </ToggleButtonGroup>
       </Stack>
       <div className="hud-actions__menu" hidden={inspecting}>
-        {gameMenuOpen ? <GameMenu onClose={onCloseGameMenu} autosaveEnabled={autosaveEnabled} onAutosaveChange={onAutosaveChange} /> : renderMenu()}
+        {renderMenu()}
       </div>
       <BuildingDetails />
       <CitizenDetails />

@@ -305,12 +305,15 @@ another home (or build shacks if needed) and resent it, losing up to 15 respect 
 fades over a year. Unfinished visits stop, affected
 security orders refund their reserved funds, and inmates in a removed prison are
 released. The palace and pre-placed historic landmarks are protected.
-Open the small **Game menu** button beside the pause control to save/load three
-browser slots, restore the autosave, or export/import a JSON backup (up to 16 MB).
+The small **Game menu** button beside the pause control opens the **Options** popup
+over the island, a wooden cabinet of large buttons; the island pauses while it is open
+and Esc steps back. **Almanac** opens the View panel; **Settings** holds autosave and
+the simulation conversions; **Save island** writes three browser slots or exports a
+JSON backup (up to 16 MB); **Load island** restores a slot, the autosave or an imported
+file; **New island** and **Restart** start over; **Back to island** closes it.
 Loading or replacing a slot requires confirmation. Autosave runs every three game
-months and can be disabled in the menu; the preference is kept in this browser.
-The menu also offers a new normal island, restart of this page's starting setup,
-and an end-of-reign summary. Starting over does not delete your save slots.
+months and can be turned off in Settings; the preference is kept in this browser.
+When a reign ends the popup opens with an end-of-reign summary. Starting over does not delete your save slots.
 Saves include modified terrain, surviving trees, building identities/options,
 individual needs, indoor visits/routes, security reservations/units, edicts,
 elections, RNG, calendar/daylight timing and camera view. Invalid files and storage

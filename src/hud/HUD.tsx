@@ -1,8 +1,9 @@
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import Minimap from "./minimap/Minimap";
 import StatsPanel from "./stats/StatsPanel";
-import ActionHud from "./action-hud/ActionHud";
+import ActionHud, { type ActionMenu } from "./action-hud/ActionHud";
+import GameMenu from "./GameMenu";
 import NotificationsPanel from "./notifications/NotificationsPanel";
 import { buildings, game, restaurantTableSettingDetails, teamsterWorkModeDetails } from "../logic/game";
 import { edictDefinitions } from "../logic/edicts";
@@ -14,6 +15,21 @@ import "./hud-frame.css";
 
 const HUD: React.FC = () => {
   const [gameMenuOpen, setGameMenuOpen] = useState(false);
+  const [selectedMenu, setSelectedMenu] = useState<ActionMenu>("build");
+  // The Options popup pauses the island while it is open, like the original.
+  const pausedByMenu = useRef(false);
+  useEffect(() => {
+    if (!gameMenuOpen) return;
+    if (!game.getSnapshot().paused) {
+      game.togglePause();
+      pausedByMenu.current = true;
+    }
+  }, [gameMenuOpen]);
+  const closeGameMenu = () => {
+    setGameMenuOpen(false);
+    if (pausedByMenu.current && game.getSnapshot().paused && !game.getSnapshot().gameOver) game.togglePause();
+    pausedByMenu.current = false;
+  };
   const [autosaveEnabled, setAutosaveEnabled] = useState(true);
   useEffect(() => {
     try {
@@ -77,7 +93,9 @@ const HUD: React.FC = () => {
       <NotificationsPanel />
       <ElectionPanel />
       <StatsPanel onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
-      <ActionHud gameMenuOpen={gameMenuOpen} onCloseGameMenu={() => setGameMenuOpen(false)}
+      <ActionHud selectedMenu={selectedMenu} onSelectMenu={setSelectedMenu} />
+      {gameMenuOpen && <GameMenu onClose={closeGameMenu}
+        onAlmanac={() => { closeGameMenu(); game.inspectBuilding(null); setSelectedMenu("viewMenu"); }}
         autosaveEnabled={autosaveEnabled} onAutosaveChange={(enabled) => {
           try {
             localStorage.setItem("palmarico-autosave", enabled ? "on" : "off");
@@ -85,7 +103,7 @@ const HUD: React.FC = () => {
           } catch (error) {
             game.notify(`Unable to change autosave preference: ${String(error)}`);
           }
-        }} />
+        }} />}
     </Box>
   );
 };
