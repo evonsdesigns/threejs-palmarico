@@ -16,6 +16,6 @@ export const shortcutList: { keys: string; action: string }[] = [
 /** Whether a key press belongs to a text field or an open dialog rather than the game. */
 export function typingTarget(target: EventTarget | null): boolean {
   if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return true;
-  if (!(target instanceof HTMLElement)) return false;
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) || !!target.closest("dialog[open]");
 }
