@@ -469,6 +469,9 @@ stock is conserved and revenue is credited exactly once.
 
 - [x] Expose the existing terrain generator through island seed/size/terrain
   controls and richer resource distributions.
+  Island shapes (round, long, crescent, twin, jagged; "varied" picks from the seed) rotate
+  with the seed and keep the mountains on land; the starting town is built inland from a
+  Dock on the shore nearest the island's heart.
   The New island form chooses the seed, size (small/medium/large), terrain (flat,
   rolling, mountainous) and mineral veins (scarce/normal/rich); saves from another size
   reload the page at that size before opening.

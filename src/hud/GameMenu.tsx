@@ -3,7 +3,7 @@ import { game, starterFarmCount } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
-import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, mineralDetails, parseSetup, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
+import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
 import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
 import { factionName } from "../logic/politics";
@@ -38,7 +38,7 @@ const GameMenu: React.FC<{
   // New-island choices start from the current island's setup.
   const [setup, setSetup] = useState(() => {
     const current = parseSetup(new URLSearchParams(window.location.search));
-    return { seed: current.seed, size: current.size, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
+    return { seed: current.seed, size: current.size, shape: current.shape, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
   });
   const [leader, setLeader] = useState<Leader>(() => parseLeader(new URLSearchParams(window.location.search)) ?? { background: "planter", rise: "landslide", traits: [], flaws: [] });
   const toggle = <T extends string>(list: T[], id: T, limit: number) => list.includes(id) ? list.filter((item) => item !== id) : list.length < limit ? [...list, id] : list;
@@ -335,6 +335,11 @@ const GameMenu: React.FC<{
           <label>Island size
             <select value={setup.size} onChange={(event) => setSetup({ ...setup, size: event.target.value as IslandSize })}>
               {islandSizes.map((value) => <option key={value} value={value}>{islandSizeDetails[value]}</option>)}
+            </select>
+          </label>
+          <label>Island shape
+            <select value={setup.shape} onChange={(event) => setSetup({ ...setup, shape: event.target.value as ShapeChoice })}>
+              {shapeChoices.map((value) => <option key={value} value={value}>{shapeDetails[value]}{value === "varied" ? ` (this seed: ${shapeDetails[resolvedShape({ seed: setup.seed, shape: "varied" })].toLowerCase()})` : ""}</option>)}
             </select>
           </label>
           <label>Terrain

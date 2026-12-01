@@ -1,4 +1,4 @@
-import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "./terrain";
+import { islandShapes, mineralRichnesses, shapeForSeed, terrainStyles, type IslandShape, type MineralRichness, type TerrainStyle } from "./terrain";
 
 /**
  * New-game setup: map seed, island size, terrain style, mineral richness, economic difficulty, starting population, political
@@ -19,6 +19,17 @@ export const islandSizeTiles: Record<IslandSize, number> = { small: 192, medium:
 export const islandSizeDetails: Record<IslandSize, string> = {
   small: "Small (192 tiles across)", medium: "Medium (256 tiles across)", large: "Large (320 tiles across)",
 };
+/** "varied" lets the seed choose the outline. */
+export const shapeChoices = ["varied", ...islandShapes] as const;
+export type ShapeChoice = typeof shapeChoices[number];
+export const shapeDetails: Record<ShapeChoice, string> = {
+  varied: "Varied: the seed picks the outline", round: "Round", long: "Long and narrow",
+  crescent: "Crescent around a bay", twin: "Twin lobes joined by a neck", jagged: "Jagged coast, bays and peninsulas",
+};
+/** The island outline a setup produces. */
+export function resolvedShape(setup: Pick<IslandSetup, "seed" | "shape">): IslandShape {
+  return setup.shape === "varied" ? shapeForSeed(setup.seed) : setup.shape;
+}
 export const terrainStyleDetails: Record<TerrainStyle, string> = {
   flat: "Flat: gentle lowlands, little rock", rolling: "Rolling: hills and a volcanic massif", mountainous: "Mountainous: high hills and three ranges",
 };
@@ -34,6 +45,7 @@ export function islandSizeOf(tiles: number): IslandSize | null {
 export interface IslandSetup {
   seed: number;
   size: IslandSize;
+  shape: ShapeChoice;
   terrain: TerrainStyle;
   minerals: MineralRichness;
   difficulty: Difficulty;
@@ -67,6 +79,7 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
   return {
     seed: Number.isInteger(seed) && seed > 0 && seed < 2 ** 31 ? seed : defaultSeed,
     size: pick(islandSizes, params.get("size"), "medium"),
+    shape: pick(shapeChoices, params.get("shape"), "varied"),
     terrain: pick(terrainStyles, params.get("terrain"), "rolling"),
     minerals: pick(mineralRichnesses, params.get("minerals"), "normal"),
     difficulty: pick(difficulties, params.get("difficulty"), "normal"),
@@ -83,6 +96,7 @@ export function setupParams(setup: Omit<IslandSetup, "explicitDifficulty">): URL
   params.set("normal-start", "");
   params.set("seed", String(setup.seed));
   params.set("size", setup.size);
+  params.set("shape", setup.shape);
   params.set("terrain", setup.terrain);
   params.set("minerals", setup.minerals);
   params.set("difficulty", setup.difficulty);

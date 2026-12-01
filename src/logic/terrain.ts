@@ -52,10 +52,46 @@ export type TerrainStyle = typeof terrainStyles[number];
 export const mineralRichnesses = ["scarce", "normal", "rich"] as const;
 export type MineralRichness = typeof mineralRichnesses[number];
 
+/** Island outlines: the classic round island, a long one, a crescent around a bay, twin lobes joined by a neck, or a ragged coast. */
+export const islandShapes = ["round", "long", "crescent", "twin", "jagged"] as const;
+export type IslandShape = typeof islandShapes[number];
+
+/** The shape a seed gives when the setup asks for a varied island. */
+export function shapeForSeed(seed: number): IslandShape {
+  return islandShapes[Math.floor(mulberry32(seed ^ 0x5a17e5)() * islandShapes.length)];
+}
+
 export interface TerrainOptions {
   style?: TerrainStyle;
   minerals?: MineralRichness;
+  shape?: IslandShape;
 }
+
+/**
+ * Distance from the coast in island radii (land below about 1) for each shape, in the
+ * shape's own rotated frame (p along its axis), plus where its mountains rise so they
+ * stay on land. Round keeps the original formula and landmark positions exactly.
+ */
+function shapeDistance(shape: IslandShape, p: number, q: number): number {
+  switch (shape) {
+    case "long": return Math.hypot(p / 1.12, q / 0.58);
+    case "crescent": {
+      const band = Math.abs(Math.hypot(p, q) - 0.6) / 0.34;
+      const opening = smoothstep(1.0, 0.25, Math.abs(Math.atan2(q, p))) * 1.3;
+      return band + opening;
+    }
+    case "twin": return Math.min(Math.hypot(p - 0.47, q) / 0.56, Math.hypot(p + 0.47, q * 1.1) / 0.5);
+    default: return Math.hypot(p, q * 1.05);
+  }
+}
+
+/** Mountain centres in the shape's frame, as fractions of the island radius. */
+const shapeLandmarks: Record<Exclude<IslandShape, "round">, { massif: [number, number]; ridge: [number, number]; range: [number, number] }> = {
+  long: { massif: [0.62, 0.05], ridge: [-0.7, -0.08], range: [-0.15, 0.2] },
+  crescent: { massif: [-0.6, 0], ridge: [Math.cos(2.1) * 0.6, Math.sin(2.1) * 0.6], range: [Math.cos(-2.1) * 0.6, Math.sin(-2.1) * 0.6] },
+  twin: { massif: [0.5, 0.05], ridge: [-0.5, -0.05], range: [0.62, -0.28] },
+  jagged: { massif: [-0.58, -0.52], ridge: [0.62, -0.58], range: [0.5, 0.55] },
+};
 
 /** Hill height, massif height and an extra south-eastern range for each style (Palmarico estimates). */
 const reliefs: Record<TerrainStyle, { hills: number; massif: number; extraRange: number }> = {
@@ -185,20 +221,37 @@ export class Terrain {
     const noise = createNoise(seed);
     const radius = size * 0.39;
     const relief = reliefs[options.style ?? "rolling"];
+    const shape = options.shape ?? "round";
+    // Non-round shapes point a seeded way so two long islands are not alike.
+    const angle = mulberry32(seed ^ 0x0a17e)() * Math.PI * 2;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const toTiles = ([p, q]: [number, number]) => [(p * cos - q * sin) * radius, (p * sin + q * cos) * radius];
     // Landmarks were laid out on a 256-tile island; they keep their place on other sizes.
     const s = size / 256;
+    const marks = shape === "round" ? null : shapeLandmarks[shape];
+    const [mx, mz] = marks ? toTiles(marks.massif) : [-58 * s, -52 * s];
+    const [rx, rz] = marks ? toTiles(marks.ridge) : [62 * s, -58 * s];
+    const [gx, gz] = marks ? toTiles(marks.range) : [50 * s, 55 * s];
+    const distance = (x: number, z: number) => {
+      const coast = noise(x * 0.025 + 11.3, z * 0.025 - 4.7, 3) * 0.16;
+      if (shape === "round") return Math.hypot(x, z * 1.12) / radius + coast;
+      const u = x / radius;
+      const v = z / radius;
+      const ragged = shape === "jagged" ? noise(x * 0.06 + 2.2, z * 0.06 - 6.1, 3) * 0.28 : 0;
+      return shapeDistance(shape, u * cos + v * sin, -u * sin + v * cos) + coast + ragged;
+    };
     for (let cz = -terrain.half; cz <= terrain.half; cz++) {
       for (let cx = -terrain.half; cx <= terrain.half; cx++) {
-        const coast = noise(cx * 0.025 + 11.3, cz * 0.025 - 4.7, 3) * 0.16;
-        const r = Math.hypot(cx, cz * 1.12) / radius + coast;
+        const r = distance(cx, cz);
         const land = smoothstep(1.02, 0.95, r);
         const rise = 1.7 + 2.2 * smoothstep(0.95, 0.45, r);
         const hills = noise(cx * 0.045, cz * 0.045, 3) * 2.4 * relief.hills * smoothstep(0.95, 0.6, r);
         // Ridged noise gives the volcanic massif gullies and crags instead of a smooth dome.
         const crags = 1 - Math.abs(noise(cx * 0.07 + 3.1, cz * 0.07, 3));
-        const massif = Math.exp(-((cx + 58 * s) ** 2 + (cz + 52 * s) ** 2) / ((18 * s) ** 2)) * (20 + 22 * crags * crags) * relief.massif;
-        const ridge = Math.exp(-((cx - 62 * s) ** 2 + (cz + 58 * s) ** 2) / ((13 * s) ** 2)) * (8 + 8 * crags) * relief.massif;
-        const range = relief.extraRange ? Math.exp(-((cx - 50 * s) ** 2 + (cz - 55 * s) ** 2) / ((15 * s) ** 2)) * (14 + 16 * crags * crags) : 0;
+        const massif = Math.exp(-((cx - mx) ** 2 + (cz - mz) ** 2) / ((18 * s) ** 2)) * (20 + 22 * crags * crags) * relief.massif;
+        const ridge = Math.exp(-((cx - rx) ** 2 + (cz - rz) ** 2) / ((13 * s) ** 2)) * (8 + 8 * crags) * relief.massif;
+        const range = relief.extraRange ? Math.exp(-((cx - gx) ** 2 + (cz - gz) ** 2) / ((15 * s) ** 2)) * (14 + 16 * crags * crags) : 0;
         const seaFloor = -4 - 2.5 * smoothstep(1.02, 1.4, r);
         terrain.heights[terrain.cornerIndex(cx, cz)] = seaFloor + (rise + Math.max(0, hills) * 0.8 + hills * 0.2 + massif + ridge + range - seaFloor) * land;
       }
@@ -209,7 +262,7 @@ export class Terrain {
         const low = Math.min(...corners);
         const high = Math.max(...corners);
         const average = corners.reduce((sum, height) => sum + height, 0) / 4;
-        const rim = Math.hypot(tx + 0.5, (tz + 0.5) * 1.12) / radius + noise(tx * 0.025 + 11.3, tz * 0.025 - 4.7, 3) * 0.16;
+        const rim = distance(tx + 0.5, tz + 0.5);
         let type: TerrainType = "grass";
         if (average < 0) type = "water";
         else if (low < DRY_HEIGHT + 0.9 || rim > 0.93 + noise(tx * 0.2, tz * 0.2) * 0.02) type = "sand";

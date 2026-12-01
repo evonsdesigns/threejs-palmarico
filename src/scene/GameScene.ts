@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
-import { islandSizeOf, islandSizeTiles, parseSetup, stabilityDetails, startingMoney } from "../logic/setup";
+import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, stabilityDetails, startingMoney } from "../logic/setup";
 import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
@@ -94,7 +94,7 @@ class GameScene {
   private readonly nightGround = new THREE.Color(0x536273);
   /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
-  private readonly terrain = Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals });
+  private readonly terrain = Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -726,32 +726,33 @@ class GameScene {
       this.createShowcase();
       return;
     }
-    const placed: PlacedBuilding[] = [];
-    // Bigger founding populations get more farms, as in the original.
-    const farms = starterFarmCount(this.setup.population);
-    for (const type of [...starterBuildings, ...Array.from({ length: farms - 1 }, () => "farm" as const)]) {
+    // The town grows up around its harbour: the Dock goes on the shore nearest the island's
+    // heart, and the palace, farms and offices are laid out just inland from it.
+    const anchor = this.landAnchor();
+    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, [], anchor.x, anchor.z);
+    const dockBuilding: PlacedBuilding | null = dock ? { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation } : null;
+    const town = dock
+      ? { x: Math.round(dock.site.x / GRID_TILE_SIZE) - dock.direction.dx * 12, z: Math.round(dock.site.z / GRID_TILE_SIZE) - dock.direction.dz * 12 }
+      : anchor;
+    const sites: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
+    const taken = () => [...(dockBuilding ? [dockBuilding] : []), ...sites.map((entry) => entry.building)];
+    const add = (type: BuildingType) => {
       const definition = buildings.find((item) => item.id === type)!;
-      const site = this.findSite(definition, placed);
+      const site = this.findSite(definition, taken(), town.x, town.z);
       const building: PlacedBuilding = type === "farm"
         ? { type, x: site.x, z: site.z, crop: "corn", soil: this.surveySite(definition, footprintAt(site.x, site.z, ...definition.tiles), 0).soil }
         : { type, x: site.x, z: site.z };
-      placed.push(building);
-      this.addPlacedModel(placed.length - 1, building, site);
-    }
-    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, placed);
-    if (dock) {
-      const building: PlacedBuilding = { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation };
-      placed.push(building);
-      this.addPlacedModel(placed.length - 1, building, dock.site);
-    }
-    // A Construction Office and a Teamster's Office near the palace, as on every new island.
-    if (dock) for (const type of starterOffices) {
-      const definition = buildings.find((item) => item.id === type)!;
-      const site = this.findSite(definition, placed);
-      const building: PlacedBuilding = { type, x: site.x, z: site.z };
-      placed.push(building);
-      this.addPlacedModel(placed.length - 1, building, site);
-    }
+      sites.push({ building, site });
+    };
+    // Bigger founding populations get more farms, as in the original.
+    const farms = starterFarmCount(this.setup.population);
+    for (const type of [...starterBuildings, ...Array.from({ length: farms - 1 }, () => "farm" as const)]) add(type);
+    const officesFrom = sites.length;
+    if (dock) for (const type of starterOffices) add(type);
+    // The settlement is listed palace, farms, Dock, then offices.
+    const ordered = [...sites.slice(0, officesFrom), ...(dock && dockBuilding ? [{ building: dockBuilding, site: dock.site }] : []), ...sites.slice(officesFrom)];
+    const placed = ordered.map((entry) => entry.building);
+    ordered.forEach((entry, index) => this.addPlacedModel(index, entry.building, entry.site));
     // Development builds start rich for testing unless the setup chose a difficulty.
     game.initializeIsland(placed, { money: startingMoney(this.setup, import.meta.env.DEV, devStartingMoney), population: this.setup.population });
     const stability = stabilityDetails[this.setup.stability];
@@ -816,22 +817,45 @@ class GameScene {
    * Nearest shore site for a coastal building: walks from the island centre to the
    * waterline east, south, west and north, facing the sea in each direction.
    */
-  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[]): { site: THREE.Vector3; rotation: Rotation } | null {
+  /** The nearest shore to a point (tile coordinates), trying the closest coast first. */
+  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0):
+    { site: THREE.Vector3; rotation: Rotation; direction: { dx: number; dz: number } } | null {
     const directions: { dx: number; dz: number; rotation: Rotation }[] = [
       { dx: 1, dz: 0, rotation: 1 }, { dx: 0, dz: 1, rotation: 0 }, { dx: -1, dz: 0, rotation: 3 }, { dx: 0, dz: -1, rotation: 2 },
     ];
-    for (const { dx, dz, rotation } of directions) {
-      let x = 0;
-      let z = 0;
-      while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += dx * GRID_TILE_SIZE; z += dz * GRID_TILE_SIZE; }
-      if (this.terrainHeight(x, z) === null) continue;
+    const shores = directions.flatMap((direction) => {
+      let x = originX * GRID_TILE_SIZE;
+      let z = originZ * GRID_TILE_SIZE;
+      let steps = 0;
+      while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += direction.dx * GRID_TILE_SIZE; z += direction.dz * GRID_TILE_SIZE; steps++; }
+      return this.terrainHeight(x, z) === null ? [] : [{ ...direction, x, z, steps }];
+    }).sort((a, b) => a.steps - b.steps);
+    for (const { dx, dz, rotation, x, z } of shores) {
       try {
-        return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation), rotation };
+        return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation), rotation, direction: { dx, dz } };
       } catch {
         continue;
       }
     }
     return null;
+  }
+
+  /**
+   * A central point of dry land (tile coordinates): the dry tile nearest the middle of all
+   * land, so a crescent's bay or the sea between twin lobes is never chosen.
+   */
+  private landAnchor(): { x: number; z: number } {
+    const dry: { x: number; z: number }[] = [];
+    for (let tz = -this.terrain.half; tz < this.terrain.half; tz += 2) {
+      for (let tx = -this.terrain.half; tx < this.terrain.half; tx += 2) {
+        const type = this.terrain.tileType(tx, tz);
+        if (type && type !== "water" && type !== "sand" && type !== "rock") dry.push({ x: tx, z: tz });
+      }
+    }
+    if (!dry.length) return { x: 0, z: 0 };
+    const cx = dry.reduce((sum, tile) => sum + tile.x, 0) / dry.length;
+    const cz = dry.reduce((sum, tile) => sum + tile.z, 0) / dry.length;
+    return dry.reduce((best, tile) => Math.hypot(tile.x - cx, tile.z - cz) < Math.hypot(best.x - cx, best.z - cz) ? tile : best);
   }
 
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {
@@ -858,7 +882,10 @@ class GameScene {
     try {
       const definition = buildings.find((item) => item.id === "shack")!;
       for (let guard = 0; guard < 500 && game.shelterShortfall() > 0; guard++) {
-        const site = this.findSite(definition, game.getSnapshot().placed);
+        // Founders' shacks gather around the palace rather than the middle of the map.
+        const palace = game.getSnapshot().placed.find((building) => building.type === "palace");
+        const site = this.findSite(definition, game.getSnapshot().placed,
+          palace ? Math.round(palace.x / GRID_TILE_SIZE) : 0, palace ? Math.round(palace.z / GRID_TILE_SIZE) : 0);
         if (!game.addShack(site.x, site.z)) break;
       }
     } finally {

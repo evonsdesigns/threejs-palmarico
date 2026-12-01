@@ -205,7 +205,9 @@ Weights are Palmarico estimates.
 medium, rolling, normal minerals, normal, 8 citizens, normal stability). Sizes are 192,
 256 or 320 tiles across. `Terrain.generate(seed, size, { style, minerals })` scales the
 coastline radius and the massif positions with the size (the 256-tile rolling island is
-unchanged); `flat` lowers hills to 45% and the massif to 35%, `mountainous` raises hills
+unchanged); `shape` (`islandShapes`: round, long, crescent, twin, jagged) swaps the round
+coastline distance for its own outline in a seed-rotated frame and moves the massif,
+ridge and range onto that shape's land (`shapeForSeed` picks one for "varied" setups); `flat` lowers hills to 45% and the massif to 35%, `mountainous` raises hills
 to 160%, the massif to 130% and adds a south-eastern range; `minerals` sets the vein
 density (scarce 1.75, normal 3.5, rich 7 per 10,000 tiles). A save from another size is
 parked in IndexedDB (`writePendingLoad`) and the page reloads with that `size`, then
