@@ -258,7 +258,11 @@ over 30% of adults are unhappy, strike pressure builds (with a warning at 60%) u
 two-month general strike cuts output. Unhappy militarists with an army behind them
 plot a coup over several months, with rumors at 50% and open plotting at 80% before
 they strike. The Almanac's Security section shows rebels, forces and both meters.
-Amnesty brings rebels home as the same people. Rates are Palmarico estimates.
+Amnesty brings rebels home as the same people, but only those who can see that things
+have improved: each rebel remembers the island's approval when they fled and accepts once
+it is at least 5% higher (all of them at 10% or more, about half at 5–10%). After that,
+rebels drift home on their own as conditions improve, four times as readily while Amnesty
+lasts. Rates are Palmarico estimates.
 
 **Immigration and emigration** follow how the island looks to outsiders. Each month
 prospective immigrants rate its attractiveness from open jobs, average pay, homes with

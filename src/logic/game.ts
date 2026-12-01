@@ -19,13 +19,13 @@ import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
-import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
+import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
-import { advanceLife, canWork, childrenOf, foundingCouples, residentGroups, type LifeMode } from "./households";
+import { advanceLife, canWork, childrenOf, foundingCouples, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
@@ -1404,13 +1404,27 @@ export class GameState {
     const { military, police } = this.state;
     const rate = recruitmentChance + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100;
     const recruits = rebelRecruits(this.state, month, Math.max(0, rate));
-    let band = [...this.state.rebelBand, ...recruits.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId] }))];
+    // Rebels who fled before this month may give up once conditions have improved enough.
+    const amnesty = this.state.activeEdicts.some((entry) => entry.id === "amnesty");
+    const returning = this.state.rebelBand.filter((rebel) => rebel.joinedAt < month
+      && lifeRoll(month, rebel.citizenId, 407) < rebelReturnChance(rebel, this.state.approval, amnesty));
+    const returned = new Set(returning.map((rebel) => rebel.citizenId));
+    let band = [...this.state.rebelBand.filter((rebel) => !returned.has(rebel.citizenId)),
+      ...recruits.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId], approvalAtJoin: Math.round(this.state.approval) }))];
     const captured = rebelsCaptured(band.length, military, police);
     band = band.slice(captured);
     const loot = raidLoot(band.length, military, this.state.money);
     if (loot) this.note("raids", -loot);
     const leaving = new Set(recruits);
-    const citizenIds = recruits.length ? this.state.citizenIds.filter((id) => !leaving.has(id)) : this.state.citizenIds;
+    const citizenIds = recruits.length || returning.length
+      ? [...this.state.citizenIds.filter((id) => !leaving.has(id)), ...returning.map((rebel) => rebel.citizenId)] : this.state.citizenIds;
+    const citizenProfiles = returning.length
+      ? { ...this.state.citizenProfiles, ...Object.fromEntries(returning.map((rebel) => [rebel.citizenId, rebel.profile])) } : this.state.citizenProfiles;
+    // Returning rebels come home without a job or a school place.
+    const citizenWorkplaces = returning.length
+      ? { ...this.state.citizenWorkplaces, ...Object.fromEntries(returning.map((rebel) => [rebel.citizenId, null])) } : this.state.citizenWorkplaces;
+    const citizenSchools = returning.length
+      ? { ...this.state.citizenSchools, ...Object.fromEntries(returning.map((rebel) => [rebel.citizenId, null])) } : this.state.citizenSchools;
     const developing = advanceUnrest(this.state.unrest, {
       unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
       military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5,
@@ -1419,6 +1433,7 @@ export class GameState {
     const gameOver = overthrown ? "El Presidente has been overthrown by the rebels." : developing.coupStruck ? "The military has staged a coup." : null;
     const events = [
       ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
+      ...returning.map((rebel) => `${rebel.profile.name} gave up the rebellion and came home`),
       ...(captured ? [`Soldiers and police captured ${captured} rebel(s)`] : []),
       ...(loot ? [`Rebels raided the treasury for $${loot.toLocaleString()}`] : []),
       ...(developing.strikeStarted ? ["A general strike has begun: output falls for two months"] : []),
@@ -1429,10 +1444,10 @@ export class GameState {
     const money = this.state.money - loot;
     const modifiers = this.effectiveModifiers(this.state.activeEdicts, developing.unrest, month);
     this.update({
-      citizenIds, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest, money,
+      citizenIds, citizenProfiles, citizenWorkplaces, citizenSchools, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest, money,
       gameOver: gameOver ?? this.state.gameOver, paused: Boolean(gameOver) || this.state.paused,
       ...calculate(this.state.placed, citizenIds.length, this.state.educated, modifiers, money, this.state.superpowers, month, citizenIds.length - this.state.prisoners.length,
-        this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds }),
+        this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, citizenWorkplaces, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces }),
         foodOnHand({ ...this.state, citizenIds })),
       ...(gameOver || events.length ? { notice: gameOver ?? `${events.join(". ")}.` } : {}),
       ...(gameOver ? { policyLog: recordPolicy(this.state.policyLog, month, gameOver) } : {}),
@@ -2322,6 +2337,7 @@ export class GameState {
     let rngSeed = this.state.rngSeed;
     let election = this.state.election;
     let rewardNotice = "";
+    let amnestyBand: Rebel[] = this.state.rebelBand;
     let aidPrograms = this.state.aidPrograms;
     let buildingGrants = this.state.buildingGrants;
 
@@ -2384,12 +2400,18 @@ export class GameState {
         break;
       }
       case "amnesty": {
-        rebels = 0;
-        // Rebels lay down their arms and come home with their old lives.
+        // Rebels lay down their arms and come home with their old lives, but only those who
+        // can see that things have got better since they fled; the rest may follow later.
+        const accepting = this.state.rebelBand.filter((rebel) => acceptsAmnesty(rebel, this.state.approval, lifeRoll(monthIndex, rebel.citizenId, 409)));
+        const accepted = new Set(accepting.map((rebel) => rebel.citizenId));
+        amnestyBand = this.state.rebelBand.filter((rebel) => !accepted.has(rebel.citizenId));
+        rebels = personalPolitics(this.state) ? amnestyBand.length : 0;
+        if (accepting.length) {
+          citizenIds = [...citizenIds, ...accepting.map((rebel) => rebel.citizenId)];
+          citizenProfiles = { ...citizenProfiles, ...Object.fromEntries(accepting.map((rebel) => [rebel.citizenId, rebel.profile])) };
+        }
         if (this.state.rebelBand.length) {
-          citizenIds = [...citizenIds, ...this.state.rebelBand.map((rebel) => rebel.citizenId)];
-          citizenProfiles = { ...citizenProfiles, ...Object.fromEntries(this.state.rebelBand.map((rebel) => [rebel.citizenId, rebel.profile])) };
-          rewardNotice = ` ${this.state.rebelBand.length} rebel(s) came home.`;
+          rewardNotice = ` ${accepting.length} rebel(s) came home.${amnestyBand.length ? ` ${amnestyBand.length} still doubt things have improved enough since they fled (they need about ${amnestyGain}% more approval); while Amnesty lasts they are far more likely to return as conditions improve.` : ""}`;
         }
         break;
       }
@@ -2417,7 +2439,7 @@ export class GameState {
     educated = { highSchool: Math.min(educated.highSchool, population), college: Math.min(educated.college, Math.max(0, population - educated.highSchool)) };
     this.update({
       money, slushFund, rebels, prisoners, citizenIds, citizenProfiles, population, superpowers, rngSeed, activeEdicts, issuedOnce, edictCooldowns, election,
-      ...(edict.event === "amnesty" ? { rebelBand: [] } : {}),
+      ...(edict.event === "amnesty" ? { rebelBand: amnestyBand } : {}),
       aidPrograms, buildingGrants,
       targetingEdict: null,
       inspectedCitizen: citizenId !== undefined && citizenIds.includes(citizenId) ? citizenId : this.state.inspectedCitizen,

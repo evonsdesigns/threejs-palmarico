@@ -374,8 +374,11 @@ stock is conserved and revenue is credited exactly once.
   Current dispatch units stand in for pooled security staffing.
 - [ ] Extend existing targeted orders with resistance/escape, escorted detention and
   appropriate reactions from witnesses and relatives.
-- [ ] Tie amnesty and reintegration to individual rebels and improved conditions.
+- [x] Tie amnesty and reintegration to individual rebels and improved conditions.
   Amnesty now returns each rebel as the same citizen.
+  Each rebel remembers island approval when they fled. Amnesty wins back those who see
+  at least 5% improvement (all at 10%+, half at 5–10%); afterwards rebels drift home each
+  month once conditions improve, four times as readily while Amnesty lasts.
   Keep Arrest/Capture tied to police and Eliminate tied to a staffed Guard Station.
 
 ### 10. Complete the effects behind existing edicts

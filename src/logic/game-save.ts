@@ -148,7 +148,7 @@ export function parseGameSave(value: unknown): GameSave {
         opponentId: nullable(idValue), intimidated: booleanValue,
       }), 20),
       policyLog: arrayValue(objectValue({ month: monthIndex, text: stringValue }), 30),
-      rebelBand: arrayValue(objectValue({ citizenId: idValue, joinedAt: monthIndex, profile }), 10000),
+      rebelBand: arrayValue(objectValue({ citizenId: idValue, joinedAt: monthIndex, profile, approvalAtJoin: optional(numberValue(0, 100)) }), 10000),
       unrest: objectValue({ protest: score, coup: score, strikeUntil: nullable(monthIndex) }),
       aidPrograms: arrayValue(objectValue({ donor: enumValue(["us", "ussr"] as const), until: monthIndex, monthly: numberValue(0, 100000) }), 10),
       buildingGrants: arrayValue(buildingType, 20),

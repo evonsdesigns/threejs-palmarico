@@ -15,6 +15,33 @@ export interface Rebel {
   citizenId: number;
   joinedAt: number;
   profile: CitizenProfile;
+  /** Island approval when they fled; amnesty needs conditions to have improved since. */
+  approvalAtJoin?: number;
+}
+
+/**
+ * The manual: a rebel considers coming home only once overall happiness has improved by
+ * at least 5% since they fled, more readily at 10%, and four times as readily while
+ * Amnesty is in effect. Monthly chances are Palmarico estimates.
+ */
+export const amnestyGain = 5;
+export const eagerGain = 10;
+
+export function rebelGain(rebel: Rebel, approval: number): number {
+  return approval - (rebel.approvalAtJoin ?? 0);
+}
+
+/** Chance each month that a rebel gives up and comes home. */
+export function rebelReturnChance(rebel: Rebel, approval: number, amnesty: boolean): number {
+  const gain = rebelGain(rebel, approval);
+  const base = gain >= eagerGain ? 0.05 : gain >= amnestyGain ? 0.025 : 0;
+  return Math.min(0.9, base * (amnesty ? 4 : 1));
+}
+
+/** Whether a rebel accepts the Amnesty edict on the day it is issued (`roll` 0–1). */
+export function acceptsAmnesty(rebel: Rebel, approval: number, roll: number): boolean {
+  const gain = rebelGain(rebel, approval);
+  return gain >= eagerGain || (gain >= amnestyGain && roll < 0.5);
 }
 
 export interface Unrest {

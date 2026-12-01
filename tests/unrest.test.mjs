@@ -85,3 +85,46 @@ test("a general strike cuts productivity while it lasts", () => {
   striking.setSimulationModifiers({});
   assert.equal(striking.getSnapshot().modifiers.productivityMultiplier, strikeProductivity);
 });
+
+test("amnesty wins back only rebels who can see conditions improved since they fled", () => {
+  let game = island(-200);
+  for (let month = 0; month < 18 && !game.getSnapshot().rebelBand.length; month++) game.advanceMonth();
+  const band = game.getSnapshot().rebelBand;
+  assert.ok(band.length > 0);
+  assert.ok(band.every((rebel) => typeof rebel.approvalAtJoin === "number"), "each rebel remembers how things were when they fled");
+  // Pretend they fled from a golden age: no amount of goodwill now looks like an improvement.
+  const remember = (approvalAtJoin) => {
+    const save = structuredClone(game.createSave());
+    save.state.rebelBand = save.state.rebelBand.map((rebel) => ({ ...rebel, approvalAtJoin }));
+    const next = new GameState();
+    next.restoreSave(save);
+    next.setSimulationModifiers({ approvalModifier: 100, factionAdjustments: { militarists: 100 }, populationGrowthMultiplier: 0 });
+    return next;
+  };
+  game = remember(100);
+  assert.equal(game.place("armory", 0, 60), true);
+  assert.equal(game.issueEdict("amnesty"), null);
+  let state = game.getSnapshot();
+  assert.equal(state.rebelBand.length, band.length, "nobody returns while things look no better");
+  assert.match(state.notice, /still doubt/);
+  // Remembered as worse times, and with Amnesty still in effect, they drift home month by month.
+  game = remember(0);
+  for (let month = 0; month < 24 && game.getSnapshot().rebelBand.length; month++) game.advanceMonth();
+  state = game.getSnapshot();
+  assert.ok(state.rebelBand.length < band.length, "better conditions bring rebels home");
+  const home = band.filter((rebel) => state.citizenIds.includes(rebel.citizenId));
+  assert.ok(home.length > 0);
+  for (const rebel of home) assert.equal(state.citizenProfiles[rebel.citizenId].name, rebel.profile.name, "they come home as the same people");
+});
+
+test("return chances follow the manual: nothing under 5%, more at 10%, four times more under Amnesty", async () => {
+  const { rebelReturnChance, acceptsAmnesty } = await import("../src/logic/unrest.ts");
+  const rebel = { citizenId: 1, joinedAt: 0, profile: {}, approvalAtJoin: 40 };
+  assert.equal(rebelReturnChance(rebel, 44, false), 0);
+  assert.ok(rebelReturnChance(rebel, 50, false) > rebelReturnChance(rebel, 46, false));
+  assert.equal(rebelReturnChance(rebel, 46, true), rebelReturnChance(rebel, 46, false) * 4);
+  assert.equal(acceptsAmnesty(rebel, 44, 0), false);
+  assert.equal(acceptsAmnesty(rebel, 46, 0.2), true);
+  assert.equal(acceptsAmnesty(rebel, 46, 0.8), false);
+  assert.equal(acceptsAmnesty(rebel, 51, 0.99), true);
+});
