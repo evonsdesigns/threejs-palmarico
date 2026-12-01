@@ -28,6 +28,7 @@ import { advanceInventory, isFactory, type Commodity, type EconomyMode, type Hau
 import { advanceLife, canWork, childrenOf, foundingCouples, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
+import { upgradeById, upgradeOutput } from "./building-upgrades";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
 import { advanceSite, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
@@ -288,6 +289,8 @@ export interface PlacedBuilding {
   amenities?: true;
   /** A foreign base: an army base staffed by allied soldiers, not islanders. */
   ally?: Superpower;
+  /** Paid industry upgrades installed (see building-upgrades.ts). */
+  upgrades?: string[];
   /** Labor buildings: Sweat shop (default) or Easy-does-it. */
   workConditions?: WorkCondition;
   /** Banks only: what the bank does with its staff. */
@@ -709,7 +712,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const buildingOperation = buildingStaffing.map((staff, index) =>
     buildingEffects[placed[index].type].powerDemand && !powered[index] ? 0 : staff);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
-    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) : operation);
+    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) * upgradeOutput(placed[index], powered[index]) : operation);
 
   const goods = Object.fromEntries(goodNames.map((good) => [good, { produced: 0, processed: 0 }])) as Record<Good, { produced: number; processed: number }>;
   placed.forEach((building, index) => {
@@ -1570,6 +1573,34 @@ export class GameState {
       notice: `Modern amenities installed for $${cost.toLocaleString()}: quality +15, upkeep ×1.25.`,
     });
     return null;
+  }
+
+  /** Buys a paid industry upgrade for a finished building. */
+  buyUpgrade(buildingId: number, upgradeId: string): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    const upgrade = upgradeById(upgradeId);
+    if (!upgrade || !upgrade.building.includes(building.type)) return "This upgrade does not fit this building.";
+    if (building.underConstruction) return "Upgrade after construction is complete.";
+    if (building.upgrades?.includes(upgradeId)) return `The ${upgrade.name} is already installed.`;
+    const cost = this.upgradeCost(upgradeId);
+    if (this.state.money < cost) return `The ${upgrade.name} costs $${cost.toLocaleString()}.`;
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, upgrades: [...(item.upgrades ?? []), upgradeId] } : item);
+    const money = this.state.money - cost;
+    this.note("construction", -cost);
+    this.update({
+      placed, money, ...this.simulate(placed, this.state.population, money),
+      notice: `${upgrade.name} installed for $${cost.toLocaleString()}. ${upgrade.description}`,
+    });
+    return null;
+  }
+
+  /** An upgrade's price after cost modifiers. */
+  upgradeCost(upgradeId: string): number {
+    const upgrade = upgradeById(upgradeId);
+    if (!upgrade) throw new Error("Unknown upgrade.");
+    return Math.ceil(upgrade.cost * this.state.modifiers.costMultiplier);
   }
 
   /** Sets a labor building to Sweat shop or Easy-does-it. */

@@ -38,6 +38,17 @@ returns the citizen to street routines. Graded land stays level and cleared tree
 stay cleared, but the former pad unlocks for rebuilding; shared neighbouring pad
 corners and tree locks remain protected.
 
+## Industry upgrades
+
+`building-upgrades.ts` lists paid upgrades per building type (`upgradesFor`), with a
+cost, optional MW (`power`), output multiplier (optionally per mine resource),
+job-satisfaction bonus or forest regrowth multiplier. `PlacedBuilding.upgrades` holds the
+installed ids; `buyUpgrade` charges the treasury (construction ledger) once. Output
+multipliers apply in `calculate` productivity (powered upgrades only while
+`powered[index]`), `calculatePower` adds `upgradePowerDemand` to the building's load,
+`citizenJobSatisfaction` adds `upgradeSatisfaction`, and logging regrowth is multiplied by
+`upgradeRegrowth`. Saves reject upgrades that do not fit their building or repeat.
+
 ## Citizen ratings (info mode)
 
 `citizen-ratings.ts` backs the manual's info mode, where a colored arrow over each

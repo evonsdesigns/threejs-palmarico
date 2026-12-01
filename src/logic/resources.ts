@@ -1,5 +1,6 @@
 import { farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
 import type { TerrainType } from "./terrain";
+import { upgradeRegrowth } from "./building-upgrades";
 
 /**
  * Natural resources behind production: soil suited to each crop, mineral reserves that
@@ -167,7 +168,7 @@ export function advanceResources<T extends PlacedBuilding>(placed: readonly T[],
     }
     if (building.type === "logging-camp" && building.timber !== undefined) {
       const felled = Math.min(building.timber, output * treesPerLoad);
-      const timber = round2(Math.min(building.timberCapacity ?? building.timber, building.timber - felled + timberRegrowth));
+      const timber = round2(Math.min(building.timberCapacity ?? building.timber, building.timber - felled + timberRegrowth * upgradeRegrowth(building)));
       if (timber === building.timber) return building;
       changed = true;
       return { ...building, timber };

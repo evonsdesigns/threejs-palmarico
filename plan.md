@@ -193,7 +193,11 @@ reload, and continue with the same identities and no duplicated effects.
   references, including prerequisites, power requirements and visible additions.
   Farms, ranches, mines, logging camps, wharves, factories and construction offices now
   have the manual's Sweat shop / Easy-does-it working conditions (−20% output or build
-  speed, +15 job satisfaction).
+  speed, +15 job satisfaction). Paid industry upgrades from the building reference:
+  Toolshop and Horticulture Station (logging), Crusher and Screener (mines), Smokehouse
+  (ranch), Skylights (cigar and jewelry), Jeweler's Guild and Finishing Shop (jewelry),
+  Mulching Machinery (lumber and furniture) and Flash Freezer (cannery); powered ones
+  add electricity demand and idle without power. Upgrades are not yet drawn on models.
 
 **Completion check:** the staff shown in a building, its available workforce,
 actual attendance and operating output agree; education is not allocated twice.

@@ -4,6 +4,7 @@ import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
+import { upgradesFor } from "../logic/building-upgrades";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
@@ -331,6 +332,22 @@ const BuildingDetails: React.FC = () => {
                   const error = game.setBuildingWage(building.id, wage);
                   if (error) game.notify(error);
                 }} />
+                {upgradesFor(building.type).length > 0 && !building.underConstruction && <section className="inspection-upgrades" aria-label="Upgrades">
+                  <h3 className="inspection-people-heading">Upgrades</h3>
+                  {upgradesFor(building.type).map((upgrade) => {
+                    const owned = building.upgrades?.includes(upgrade.id);
+                    const cost = game.upgradeCost(upgrade.id);
+                    const idle = owned && upgrade.power && !state.powered[index];
+                    return <div key={upgrade.id} className="inspection-upgrade">
+                      <span><b>{upgrade.name}</b> {upgrade.description}{idle && <em> Not working: no power.</em>}</span>
+                      {owned ? <span className="inspection-upgrade__owned">Installed</span>
+                        : <button type="button" disabled={state.money < cost} title={state.money < cost ? `Costs $${cost.toLocaleString()}` : `Buy for $${cost.toLocaleString()}`} onClick={() => {
+                          const error = game.buyUpgrade(building.id, upgrade.id);
+                          if (error) game.notify(error);
+                        }}>Buy ${cost.toLocaleString()}</button>}
+                    </div>;
+                  })}
+                </section>}
                 {hasWorkConditions(building.type) && <label title={workConditionDetails[workConditionOf(building)].description}>Working conditions
                   <select value={workConditionOf(building)} onChange={(event) => {
                     const error = game.setWorkConditions(building.id, event.target.value as WorkCondition);

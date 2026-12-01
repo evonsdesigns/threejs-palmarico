@@ -1,6 +1,7 @@
 import { buildingEffects } from "./building-effects";
 import { GRID_TILE_SIZE } from "./grid";
 import type { PlacedBuilding } from "./game";
+import { upgradePowerDemand } from "./building-upgrades";
 
 export interface PowerGrid {
   generation: number;
@@ -55,7 +56,8 @@ export function calculatePower(placed: readonly PlacedBuilding[], staffing: read
   });
   const coverage = buildingGrid.map((grid) => grid !== null);
   const powered = [...coverage];
-  const loads = placed.map((building, index) => (buildingEffects[building.type].powerDemand ?? 0) * staffing[index]);
+  // Powered upgrades add their load on top of the building's own demand.
+  const loads = placed.map((building, index) => ((buildingEffects[building.type].powerDemand ?? 0) + upgradePowerDemand(building)) * staffing[index]);
   grids.forEach((grid, gridIndex) => {
     const consumers = placed.map((_, index) => index).filter((index) => buildingGrid[index] === gridIndex && loads[index] > 0);
     grid.demand = consumers.reduce((sum, index) => sum + loads[index], 0);

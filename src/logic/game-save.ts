@@ -1,4 +1,5 @@
 import { workConditions } from "./work-conditions";
+import { upgradeIds, upgradesFor } from "./building-upgrades";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
 import { citizenNeedIds } from "./citizen-needs";
@@ -78,6 +79,7 @@ export function parseGameSave(value: unknown): GameSave {
     mineResource: optional(enumValue(mineResources)), dressCode: optional(enumValue(pubDressCodes)),
     tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
     workConditions: optional(enumValue(workConditions)),
+    upgrades: optional(arrayValue(enumValue(upgradeIds), upgradeIds.length)),
     immigrationOption: optional(enumValue(immigrationOptions)),
     wage: optional(numberValue(1, 50, true)),
     workerLimit: optional(numberValue(0, 1000, true)),
@@ -376,6 +378,8 @@ export function parseGameSave(value: unknown): GameSave {
   }
   for (const building of state.placed) {
     if (building.importInputs !== undefined && !isFactory(building.type)) invalidSave("game.state.placed", "only factories import inputs");
+    if (building.upgrades && (new Set(building.upgrades).size !== building.upgrades.length
+      || building.upgrades.some((id) => !upgradesFor(building.type).some((upgrade) => upgrade.id === id)))) invalidSave("game.state.placed", "upgrades must fit their building, once each");
     if ((building.rent !== undefined || building.maintenance !== undefined || building.amenities !== undefined)
       && (!isHome(building.type) || building.type === "shack")) invalidSave("game.state.placed", "only rented homes have rent, maintenance or amenities");
     if (building.price !== undefined && !chargesForVisits(building.type)) invalidSave("game.state.placed", "only paid services set visit prices");

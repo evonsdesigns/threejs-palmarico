@@ -478,6 +478,13 @@ building creates a different employer. These controls and restrictions survive s
 version-3 saves migrate with their existing jobs and an empty dismissal history.
 Citizen inspection shows reapplication restrictions and estimated job satisfaction:
 pay relative to education and unemployment affect personal respect and election support.
+Industries also sell **upgrades** in their panel, from the original's building
+reference: a Toolshop (+40% logging) and Horticulture Station (forest regrows twice as
+fast) for logging camps, a Crusher (+15% iron) and Screener (+10% bauxite and gold) for
+mines, a Smokehouse (+20%) for ranches, Skylights (+15 job satisfaction) for cigar and
+jewelry factories, a Jeweler's Guild and Finishing Shop for jewelers, Mulching Machinery
+(+20%) for lumber mills and furniture factories and a Flash Freezer for canneries.
+Upgrades marked with MW draw that much electricity and do nothing without power.
 Farms, ranches, mines, logging camps, wharves, factories and construction offices can be
 switched from **Sweat shop** to **Easy-does-it** in their panel: 20% less output (or slower
 building) but +15 job satisfaction for their workers, handy before an election.
