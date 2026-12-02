@@ -16,4 +16,10 @@ export function getMusicFiles(directory) {
 export default defineConfig({
   plugins: [react()],
   define: { __MUSIC_FILES__: JSON.stringify(getMusicFiles(musicDirectory)) },
+  server: {
+    // Poll for changes instead of relying on file-system events, which do not always reach
+    // the dev server (edits made by sandboxed tools, for one); without this the app can keep
+    // serving stale modules until the server is restarted.
+    watch: { usePolling: true, interval: 200, ignored: ["**/dist/**", "**/docs/**", "**/tests/**", "**/.git/**"] },
+  },
 });
