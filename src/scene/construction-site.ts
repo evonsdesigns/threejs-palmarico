@@ -76,8 +76,10 @@ export function createConstructionSite(structure: THREE.Group, sizeX: number, si
   }
   site.add(scaffold);
 
-  // A couple of work lights at opposite corners light part of the lot after dark.
+  // A couple of work lights at opposite corners light part of the lot after dark. They are
+  // hidden until work begins (the scene shows them once the site has progress).
   const workLights = createWorkLights(width, depth);
+  workLights.visible = false;
   workLights.traverse((child) => { child.userData.shared = true; });
   site.add(workLights);
 

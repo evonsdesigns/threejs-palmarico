@@ -698,6 +698,9 @@ class GameScene {
       const model = index === undefined ? undefined : this.placedModels[index];
       if (index === undefined || !model) continue;
       active.add(site.buildingId);
+      // Work lights go up once the crew has started; planned sites stay dark.
+      const lights = model.getObjectByName("work-lights");
+      if (lights) lights.visible = site.progress > 0;
       // A demolition takes the building down course by course inside the scaffolding.
       if (site.demolition) {
         setConstructionProgress(model, "building", 1 - structureFraction(site), immediate === true);

@@ -24,7 +24,8 @@ Building footprints and grid rules follow the Tropico 1 reference in
 The game starts a normal island. Open the **Game menu → New island** to choose a map
 seed (or a random one), island size (small, medium or large), island shape (round,
 long, a crescent around a bay, twin lobes joined by a neck, or a jagged coast; "Varied"
-lets the seed choose), terrain (flat lowlands
+lets the seed choose; every shape also gets a warped coast with coves, one to three
+peninsulas and a few inlets from the seed, kept clear of the mountains), terrain (flat lowlands
 with little rock, rolling hills with a volcanic massif, or mountainous with three
 ranges), how many scattered ore veins there are, difficulty ($10,000 easy, $4,000 normal, $1,000 hard), starting
 population (20, 30 or 40 founders), political stability (stable gives +10 approval and fewer rebels,
@@ -70,7 +71,7 @@ until it is finished. Construction Office laborers walk to the site and work on 
 only advances while its laborers are standing on it**, never from afar. They fell any
 trees on the footprint, level the ground and then raise the structure under
 scaffolding: the building goes up from the ground in six courses, never stretched or
-popped into place. After dark each site's two work lights cast warm pools over part of
+popped into place. Once work starts, after dark each site's two work lights cast warm pools over part of
 the lot, leaving its far corners in shadow. A new farm's fields start as bare tilled soil and the crop grows in
 over three months; **the first harvest comes only when it is grown**, including the
 starting farm. While the crop grows, residents live off the food they have on hand,

@@ -56,6 +56,8 @@ interface Resident {
   hammer: THREE.Group;
   /** Building index of the construction site this laborer is working on right now. */
   working: number | null;
+  /** Spot against the site's edge the laborer steps up to before starting to hammer. */
+  approach: { x: number; z: number } | null;
 }
 
 export class Residents {
@@ -601,7 +603,8 @@ export class Residents {
       if (person.working !== null && !this.siteActive(state, person.working)) person.wait = 0;
       if (person.wait > 0) {
         person.wait = Math.max(0, person.wait - delta);
-        if (person.working !== null) this.swingHammer(person, delta);
+        if (person.working !== null && person.approach) this.stepUpToSite(person, delta);
+        else if (person.working !== null) this.swingHammer(person, delta);
         else person.limbs.forEach((limb) => { limb.rotation.x = 0; });
         return;
       }
@@ -772,8 +775,12 @@ export class Residents {
               person.wait = 12 + this.random() * 6;
               person.working = site;
               person.hammer.visible = true;
+              // Step up against the edge of the lot rather than working from the far side of the next tile.
               const bounds = this.bounds[site];
-              person.model.rotation.y = Math.atan2((bounds.minX + bounds.maxX) / 2 - person.model.position.x, (bounds.minZ + bounds.maxZ) / 2 - person.model.position.z);
+              const { x, z } = person.model.position;
+              const edge = { x: Math.max(bounds.minX - 0.4, Math.min(bounds.maxX + 0.4, x)), z: Math.max(bounds.minZ - 0.4, Math.min(bounds.maxZ + 0.4, z)) };
+              person.approach = Math.hypot(edge.x - x, edge.z - z) > 0.05 ? edge : null;
+              person.model.rotation.y = this.siteFacing(bounds, edge);
               if (work !== null && workAttendanceBlock(state, person.model.userData.citizenId, work) === null) {
                 person.visit = { type: "work", citizenId: person.model.userData.citizenId, buildingIndex: work };
               }
@@ -827,8 +834,40 @@ export class Residents {
     person.model.position.y = this.ground(person.model.position.x, person.model.position.z) - (phase > 0.95 ? 0.04 : 0);
   }
 
+  /** The way to face to work on a site from `point`: straight at its nearest side. */
+  private siteFacing(bounds: WalkBounds, point: { x: number; z: number }) {
+    const outsideX = point.x < bounds.minX ? -1 : point.x > bounds.maxX ? 1 : 0;
+    const outsideZ = point.z < bounds.minZ ? -1 : point.z > bounds.maxZ ? 1 : 0;
+    if (outsideX && !outsideZ) return Math.atan2(-outsideX, 0);
+    if (outsideZ && !outsideX) return Math.atan2(0, -outsideZ);
+    return Math.atan2((bounds.minX + bounds.maxX) / 2 - point.x, (bounds.minZ + bounds.maxZ) / 2 - point.z);
+  }
+
+  /** Walks the last short stretch to the site's edge, then turns to face the work. */
+  private stepUpToSite(person: Resident, delta: number) {
+    const target = person.approach!;
+    const position = person.model.position;
+    const dx = target.x - position.x;
+    const dz = target.z - position.z;
+    const distance = Math.hypot(dx, dz);
+    const step = Math.min(distance, person.speed * 0.6 * delta);
+    if (distance > 0.001) {
+      position.set(position.x + dx / distance * step, 0, position.z + dz / distance * step);
+      position.y = this.ground(position.x, position.z);
+      person.model.rotation.y = Math.atan2(dx, dz);
+      person.stride += step * 3;
+      person.limbs.forEach((limb, i) => { limb.rotation.x = Math.sin(person.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1); });
+    }
+    if (distance - step <= 0.001) {
+      person.approach = null;
+      person.model.rotation.y = this.siteFacing(this.bounds[person.working!], position);
+      this.indexPerson(person);
+    }
+  }
+
   private stopWorking(person: Resident) {
     person.working = null;
+    person.approach = null;
     person.hammer.visible = false;
     person.limbs.forEach((limb) => { limb.rotation.x = 0; });
   }
@@ -1235,6 +1274,6 @@ export class Residents {
     hammer.traverse((part) => { part.castShadow = true; });
     limbs[3].add(hammer);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null };
   }
 }

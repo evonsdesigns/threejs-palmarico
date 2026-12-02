@@ -83,11 +83,16 @@ test("laborers on site swing a hammer and are reported to the game; it is put aw
   assert.deepEqual(reports.at(-1), [laborer.model.userData.citizenId]);
 
   const angles = [];
+  for (let i = 0; i < 40; i++) residents.update(0.05, game.getSnapshot());
   for (let i = 0; i < 30; i++) {
     residents.update(0.05, game.getSnapshot());
     angles.push(laborer.limbs[3].rotation.x);
   }
   assert.ok(Math.min(...angles) < -2.2 && Math.max(...angles) > -1.2, "the arm raises the hammer overhead and brings it down");
+  const box = new THREE.Box3().setFromObject(models[index]);
+  const { x, z } = laborer.model.position;
+  const gap = Math.hypot(Math.max(box.min.x - x, 0, x - box.max.x), Math.max(box.min.z - z, 0, z - box.max.z));
+  assert.ok(gap < 0.6, `the laborer works right against the site, ${gap.toFixed(2)} from its edge`);
 
   laborer.wait = 0.01;
   for (let i = 0; i < 3; i++) residents.update(0.05, game.getSnapshot());

@@ -39,3 +39,23 @@ test("varied setups pick a shape from the seed, and explicit choices are kept", 
   assert.equal(resolvedShape(parseSetup(new URLSearchParams("seed=5"))), shapeForSeed(5));
   assert.equal(resolvedShape(parseSetup(new URLSearchParams("seed=5&shape=twin"))), "twin");
 });
+
+test("coastlines wander with peninsulas and inlets instead of tracing circles", () => {
+  for (const shape of islandShapes) {
+    for (const seed of [3, 1959, 4242]) {
+      const terrain = Terrain.generate(seed, 256, { shape });
+      let landTiles = 0;
+      let coast = 0;
+      for (let tz = -terrain.half; tz < terrain.half; tz++) {
+        for (let tx = -terrain.half; tx < terrain.half; tx++) {
+          if (!dryAt(terrain, tx, tz)) continue;
+          landTiles++;
+          if (!dryAt(terrain, tx + 1, tz) || !dryAt(terrain, tx - 1, tz) || !dryAt(terrain, tx, tz + 1) || !dryAt(terrain, tx, tz - 1)) coast++;
+        }
+      }
+      // The old near-circular islands scored about 0.94 on this measure.
+      const circle = 2 * Math.sqrt(Math.PI * landTiles);
+      assert.ok(coast > circle * 1.1, `${shape} seed ${seed}: coast ${coast} vs circle ${Math.round(circle)}`);
+    }
+  }
+});

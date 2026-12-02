@@ -17,6 +17,7 @@ test("a construction site has a couple of work lights inside its lot", () => {
   const model = site();
   const lights = model.getObjectByName("work-lights");
   assert.ok(lights, "the site carries work lights");
+  assert.equal(lights.visible, false, "a planned site stays dark until work starts");
   assert.equal(lights.userData.lamps.length, 2, "only two lamps, not floodlights");
   const half = (3 * GRID_TILE_SIZE) / 2;
   for (const lamp of lights.userData.lamps) {
@@ -41,6 +42,8 @@ test("work lights stay off by day and come on after dark at the nearest sites", 
   const work = new WorkLights(scene, 2);
   const near = site();
   const far = site();
+  const planned = site();
+  for (const model of [near, far]) model.getObjectByName("work-lights").visible = true;
   far.position.set(500, 0, 0);
   far.updateMatrixWorld(true);
   const lens = near.getObjectByName("work-lights").userData.lamps[0].children[1].material;
@@ -48,6 +51,8 @@ test("work lights stay off by day and come on after dark at the nearest sites", 
   work.update(1, new THREE.Vector3(), [near, far]);
   assert.equal(lens.emissiveIntensity, 0);
   assert.ok(points.every((light) => light.intensity === 0));
+  work.update(0, new THREE.Vector3(), [planned]);
+  assert.ok(points.every((light) => light.intensity === 0), "a site where work has not started gets no light");
   work.update(0, new THREE.Vector3(), [near, far]);
   assert.ok(lens.emissiveIntensity > 1, "the lamp faces glow");
   assert.ok(points.every((light) => light.intensity > 0 && light.position.length() < 20), "real lights go to the site near the camera");

@@ -85,6 +85,79 @@ function shapeDistance(shape: IslandShape, p: number, q: number): number {
   }
 }
 
+/** A tapering capsule in island radii, from (ax, az) at full `width` to (bx, bz) at `tip` × width. */
+interface Capsule { ax: number; az: number; bx: number; bz: number; width: number; tip: number }
+
+/** Distance from a capsule's spine in multiples of its local width: below 1 is inside. */
+function armDistance(arm: Capsule, u: number, v: number): number {
+  const dx = arm.bx - arm.ax;
+  const dz = arm.bz - arm.az;
+  const t = Math.max(0, Math.min(1, ((u - arm.ax) * dx + (v - arm.az) * dz) / (dx * dx + dz * dz)));
+  const width = arm.width * (1 - (1 - arm.tip) * t);
+  return Math.hypot(u - arm.ax - dx * t, v - arm.az - dz * t) / width;
+}
+
+function smoothMin(a: number, b: number, k: number) {
+  const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (b - a) / k));
+  return b + (a - b) * h - k * h * (1 - h);
+}
+
+function smoothMax(a: number, b: number, k: number) {
+  return -smoothMin(-a, -b, k);
+}
+
+/**
+ * Seeded peninsulas reaching out to sea and inlets biting into the land, placed on the
+ * outermost coast along random bearings. Inlets keep clear of the mountains so mines
+ * and the massif stay on land; everything stays inside the map.
+ */
+function coastFeatures(seed: number, outline: (x: number, z: number) => number, radius: number, mountains: [number, number][]) {
+  const random = mulberry32(seed ^ 0x3c0a57);
+  const coastAlong = (angle: number) => {
+    // March outward and keep the last point that is still land.
+    let coast = -1;
+    for (let r = 0.05; r <= 1.25; r += 0.025) if (outline(Math.cos(angle) * r * radius, Math.sin(angle) * r * radius) < 1) coast = r;
+    return coast;
+  };
+  const limit = 1.1;
+  const peninsulas: Capsule[] = [];
+  const inlets: Capsule[] = [];
+  const used: number[] = [];
+  const clearOf = (angle: number) => used.every((other) => Math.abs(Math.atan2(Math.sin(angle - other), Math.cos(angle - other))) > 0.55);
+  const peninsulaCount = 1 + Math.floor(random() * 3);
+  const inletCount = 2 + Math.floor(random() * 3);
+  for (let attempt = 0; attempt < 24 && peninsulas.length < peninsulaCount; attempt++) {
+    const angle = random() * Math.PI * 2;
+    const coast = coastAlong(angle);
+    if (coast < 0.4 || !clearOf(angle)) continue;
+    // Peninsulas bend a little as they reach out.
+    const reach = Math.min(limit, coast + 0.18 + random() * 0.24);
+    const bend = (random() - 0.5) * 0.5;
+    const start = coast - 0.18;
+    peninsulas.push({
+      ax: Math.cos(angle) * start, az: Math.sin(angle) * start,
+      bx: Math.cos(angle + bend * 0.4) * reach, bz: Math.sin(angle + bend * 0.4) * reach,
+      width: 0.1 + random() * 0.08, tip: 0.35 + random() * 0.3,
+    });
+    used.push(angle);
+  }
+  for (let attempt = 0; attempt < 32 && inlets.length < inletCount; attempt++) {
+    const angle = random() * Math.PI * 2;
+    const coast = coastAlong(angle);
+    if (coast < 0.55 || !clearOf(angle)) continue;
+    const depth = 0.22 + random() * 0.25;
+    const head = coast - depth;
+    const hx = Math.cos(angle + (random() - 0.5) * 0.3) * head;
+    const hz = Math.sin(angle + (random() - 0.5) * 0.3) * head;
+    if (outline(hx * radius, hz * radius) > 0.8) continue;
+    if (mountains.some(([x, z]) => Math.hypot(x / radius - hx, z / radius - hz) < 0.34 || Math.hypot(x / radius - Math.cos(angle) * (coast - depth / 2), z / radius - Math.sin(angle) * (coast - depth / 2)) < 0.3)) continue;
+    const mouth = coast + 0.1;
+    inlets.push({ ax: Math.cos(angle) * mouth, az: Math.sin(angle) * mouth, bx: hx, bz: hz, width: 0.07 + random() * 0.06, tip: 0.3 + random() * 0.3 });
+    used.push(angle);
+  }
+  return { peninsulas, inlets };
+}
+
 /** Mountain centres in the shape's frame, as fractions of the island radius. */
 const shapeLandmarks: Record<Exclude<IslandShape, "round">, { massif: [number, number]; ridge: [number, number]; range: [number, number] }> = {
   long: { massif: [0.62, 0.05], ridge: [-0.7, -0.08], range: [-0.15, 0.2] },
@@ -233,13 +306,33 @@ export class Terrain {
     const [mx, mz] = marks ? toTiles(marks.massif) : [-58 * s, -52 * s];
     const [rx, rz] = marks ? toTiles(marks.ridge) : [62 * s, -58 * s];
     const [gx, gz] = marks ? toTiles(marks.range) : [50 * s, 55 * s];
+    // The outline before peninsulas and inlets: the shape, bent by a slow warp so no lobe is
+    // a true circle, with a noisy coast and smaller coves cut into it.
+    const warp = (x: number, z: number): [number, number] => [
+      x + noise(x * 0.011 / s + 41.7, z * 0.011 / s - 9.2, 2) * radius * 0.16,
+      z + noise(x * 0.011 / s - 23.5, z * 0.011 / s + 17.9, 2) * radius * 0.16,
+    ];
+    const outline = (x: number, z: number) => {
+      const [wx, wz] = warp(x, z);
+      const coast = noise(wx * 0.025 / s + 11.3, wz * 0.025 / s - 4.7, 3) * 0.16;
+      const coves = noise(wx * 0.07 / s - 7.7, wz * 0.07 / s + 3.3, 2) * 0.06;
+      const u = wx / radius;
+      const v = wz / radius;
+      const ragged = shape === "jagged" ? noise(wx * 0.06 / s + 2.2, wz * 0.06 / s - 6.1, 3) * 0.28 : 0;
+      const base = shape === "round" ? Math.hypot(u, v * 1.12) : shapeDistance(shape, u * cos + v * sin, -u * sin + v * cos);
+      return base + coast + coves + ragged;
+    };
+    const features = coastFeatures(seed, outline, radius, [[mx, mz], [rx, rz], [gx, gz]]);
     const distance = (x: number, z: number) => {
-      const coast = noise(x * 0.025 + 11.3, z * 0.025 - 4.7, 3) * 0.16;
-      if (shape === "round") return Math.hypot(x, z * 1.12) / radius + coast;
+      let d = outline(x, z);
       const u = x / radius;
       const v = z / radius;
-      const ragged = shape === "jagged" ? noise(x * 0.06 + 2.2, z * 0.06 - 6.1, 3) * 0.28 : 0;
-      return shapeDistance(shape, u * cos + v * sin, -u * sin + v * cos) + coast + ragged;
+      // Wobble the arms so peninsulas and inlets have ragged sides, not straight capsule edges.
+      const wu = u + noise(x * 0.04 / s + 5.1, z * 0.04 / s - 2.6, 2) * 0.07;
+      const wv = v + noise(x * 0.04 / s - 8.4, z * 0.04 / s + 6.3, 2) * 0.07;
+      for (const arm of features.peninsulas) d = smoothMin(d, armDistance(arm, wu, wv) + noise(x * 0.09 / s + arm.ax * 9, z * 0.09 / s, 2) * 0.22, 0.18);
+      for (const inlet of features.inlets) d = smoothMax(d, 1 + 0.6 * (1 - armDistance(inlet, wu, wv)) + noise(x * 0.09 / s - 3.3, z * 0.09 / s + inlet.az * 7, 2) * 0.15, 0.08);
+      return d;
     };
     for (let cz = -terrain.half; cz <= terrain.half; cz++) {
       for (let cx = -terrain.half; cx <= terrain.half; cx++) {
