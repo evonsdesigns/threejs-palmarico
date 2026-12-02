@@ -19,7 +19,7 @@ import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
 import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
-import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
+import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
@@ -345,6 +345,8 @@ export interface ResidentPlan {
   school?: number | null;
   /** Construction site a Construction Office laborer is dispatched to instead of the office. */
   site?: number | null;
+  /** The palace, for a citizen marching in protest instead of going to work or school. */
+  march?: number | null;
 }
 
 /** Homes for residents; `groups` (resident indices per household) keeps families together where room allows. */
@@ -575,6 +577,8 @@ export interface GameSnapshot {
   averageRespect: number | null;
   /** Approval lost this month for health care, religion and entertainment the island does not provide. */
   neglect: Record<"health" | "religion" | "entertainment", number>;
+  /** Citizens marching on the palace this month during unrest (see `chooseMarchers`). Never saved; rechosen on load. */
+  marchers: number[];
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -646,6 +650,8 @@ export function planCitizenAssignments(state: GameSnapshot): ResidentPlan[] {
   if (state.employmentMode === "pooled") return plans;
   const indices = new Map(state.placed.map((building, index) => [building.id, index]));
   const crews = state.constructionSites.length ? constructionCrews(state).assignments : null;
+  const marching = new Set(state.marchers ?? []);
+  const palace = marching.size ? state.placed.findIndex((building) => building.type === "palace") : -1;
   return plans.map((plan, index) => {
     const workplace = state.citizenWorkplaces[state.citizenIds[index]];
     const work = workplace === null ? null : indices.get(workplace);
@@ -656,6 +662,8 @@ export function planCitizenAssignments(state: GameSnapshot): ResidentPlan[] {
     const siteId = crews?.get(state.citizenIds[index]);
     const site = siteId === undefined ? null : indices.get(siteId) ?? null;
     const assigned = state.schoolingMode === "attendance" ? { ...plan, work, school } : { ...plan, work };
+    // Marchers head for the palace in place of work, school or a construction site.
+    if (palace >= 0 && marching.has(state.citizenIds[index])) return { ...assigned, march: palace };
     return site === null ? assigned : { ...assigned, site };
   });
 }
@@ -1003,7 +1011,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1085,7 +1093,8 @@ export class GameState {
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
-    this.state = { ...this.state, averageRespect: averageRespect(this.state) };
+    this.state = { ...this.state, averageRespect: averageRespect(this.state), marchers: [] };
+    this.state = { ...this.state, marchers: chooseMarchers(this.state, currentMonthIndex(this.state)) };
     this.listeners.forEach((listener) => listener());
   }
 
@@ -1549,6 +1558,20 @@ export class GameState {
         foodOnHand({ ...this.state, citizenIds })),
       ...(gameOver || events.length ? { notice: gameOver ?? `${events.join(". ")}.` } : {}),
       ...(gameOver ? { policyLog: recordPolicy(this.state.policyLog, month, gameOver) } : {}),
+    });
+  }
+
+  /** The most disgruntled march on the palace while workers talk of, or hold, a general strike. */
+  private advanceMarches() {
+    if (this.state.gameOver) return;
+    const marchers = chooseMarchers(this.state, currentMonthIndex(this.state));
+    const before = this.state.marchers;
+    if (marchers.length === before.length && marchers.every((id, index) => id === before[index])) return;
+    const striking = this.state.unrest.strikeUntil !== null && this.state.unrest.strikeUntil > currentMonthIndex(this.state);
+    this.update({
+      marchers,
+      ...(marchers.length && !before.length ? { notice: `${marchers.length} disgruntled citizen(s) are ${striking ? "on strike and marching" : "demonstrating"} outside the palace.` }
+        : !marchers.length && before.length ? { notice: "The protesters have gone home from the palace." } : {}),
     });
   }
 
@@ -3041,6 +3064,7 @@ export class GameState {
     this.advanceStreetCrime();
     // The most disaffected may take up arms before others give up and emigrate.
     this.advanceRebellion();
+    this.advanceMarches();
     this.advanceEmigration();
     this.advanceLifeMonth();
     this.advanceShacks();

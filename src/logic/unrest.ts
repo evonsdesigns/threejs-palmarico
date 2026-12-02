@@ -114,3 +114,29 @@ export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militari
 }
 
 export const calmUnrest: Unrest = { protest: 0, coup: 0, strikeUntil: null };
+
+/** At most this many citizens march at once: fewer while workers only talk of a strike. */
+export const maxMarchers = 24;
+export const maxDemonstrators = 12;
+/** Citizens below this respect join a march. */
+export const marchRespect = 30;
+
+/**
+ * Who takes to the streets: once workers talk of a general strike (protest at the warning
+ * level) and throughout a strike, the most disgruntled adults march on the palace instead
+ * of going to work, worst first. Prisoners and anyone wanted by the police stay away.
+ */
+export function chooseMarchers(state: GameSnapshot, month: number): number[] {
+  const striking = state.unrest.strikeUntil !== null && state.unrest.strikeUntil > month;
+  if (!striking && state.unrest.protest < protestWarning) return [];
+  if (!state.placed.some((building) => building.type === "palace")) return [];
+  const away = new Set([...state.prisoners.map((entry) => entry.citizenId), ...state.citizenOrders.map((order) => order.citizenId)]);
+  return state.citizenIds
+    .filter((id) => !away.has(id) && isAdult(state, id))
+    .map((id) => ({ id, respect: citizenStatus(state, id)?.respect ?? 50 }))
+    .filter((entry) => entry.respect < marchRespect)
+    .sort((a, b) => a.respect - b.respect || a.id - b.id)
+    .slice(0, striking ? maxMarchers : maxDemonstrators)
+    .map((entry) => entry.id)
+    .sort((a, b) => a - b);
+}

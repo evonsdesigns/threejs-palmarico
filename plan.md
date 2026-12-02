@@ -389,7 +389,8 @@ stock is conserved and revenue is credited exactly once.
 - [x] Implement protests, street uprisings and coups as developing events, not just
   threshold-triggered game-over messages.
   Strike pressure and coup risk build over months with warnings; strikes cut output for
-  two months. Street marches are not yet drawn.
+  two months. When workers talk of a strike, and during one, up to 12–24 of the most
+  disgruntled citizens march on the palace with placards and demonstrate outside it.
 - [ ] Use actual employed officers/soldiers for dispatched orders and military duty.
   Current dispatch units stand in for pooled security staffing.
 - [ ] Extend existing targeted orders with resistance/escape, escorted detention and

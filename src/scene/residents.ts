@@ -58,6 +58,10 @@ interface Resident {
   working: number | null;
   /** Spot against the site's edge the laborer steps up to before starting to hammer. */
   approach: { x: number; z: number } | null;
+  /** Protest placard carried in the left hand, shown while marching and demonstrating. */
+  placard: THREE.Group;
+  /** Demonstrating outside the palace right now. */
+  protesting: boolean;
 }
 
 export class Residents {
@@ -122,6 +126,11 @@ export class Residents {
   private readonly hammerHead = new THREE.BoxGeometry(0.1, 0.1, 0.24);
   private readonly hammerWood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.9 });
   private readonly hammerIron = new THREE.MeshStandardMaterial({ color: 0x55585c, metalness: 0.6, roughness: 0.45 });
+  private readonly placardPole = new THREE.BoxGeometry(0.05, 1.1, 0.05);
+  private readonly placardBoard = new THREE.BoxGeometry(0.62, 0.42, 0.03);
+  private readonly placardBoards = [0xf1ead8, 0xe8d36a, 0xd9e2e8].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  private readonly placardInk = [0xb2322b, 0x1f1f1f, 0x2c4f8a].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
+  private readonly placardStripe = new THREE.BoxGeometry(0.46, 0.07, 0.035);
   /** Laborers last reported to the game as working on a site. */
   private reportedCrew: string | null = null;
   /** Told the citizen IDs of laborers working on construction sites whenever that set changes. */
@@ -348,7 +357,9 @@ export class Residents {
       const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
       const routeChanged = changedBuildings || person.detained !== Boolean(prisoner)
         || person.plan.home !== plan.home || person.plan.work !== plan.work || person.plan.school !== plan.school
-        || (person.plan.site ?? null) !== (plan.site ?? null);
+        || (person.plan.site ?? null) !== (plan.site ?? null) || (person.plan.march ?? null) !== (plan.march ?? null);
+      // Called out to march: walk off the job rather than finishing the shift.
+      if ((plan.march ?? null) !== null && (person.plan.march ?? null) === null && person.insideRole === "staff") { person.wait = 0; person.visit = null; }
       if (state.employmentMode === "individual" && person.insideRole === "staff" && person.inside !== plan.work) { person.wait = 0; person.visit = null; }
       if (person.insideRole === "student" && person.inside !== plan.school) { person.wait = 0; person.visit = null; }
       person.detained = Boolean(prisoner);
@@ -605,10 +616,14 @@ export class Residents {
         person.wait = Math.max(0, person.wait - delta);
         if (person.working !== null && person.approach) this.stepUpToSite(person, delta);
         else if (person.working !== null) this.swingHammer(person, delta);
+        else if (person.protesting) this.chant(person, delta);
         else person.limbs.forEach((limb) => { limb.rotation.x = 0; });
         return;
       }
       if (person.working !== null) this.stopWorking(person);
+      if (person.protesting) person.protesting = false;
+      // The placard goes everywhere with a marcher until the unrest is over.
+      person.placard.visible = (person.plan.march ?? null) !== null;
       if (person.visit) {
         events.push(person.visit);
         person.visit = null;
@@ -622,10 +637,11 @@ export class Residents {
       }
       const { service } = person.plan;
       const site = person.plan.site ?? null;
-      const route = [home, school ?? site ?? work ?? home, home, service ?? home];
+      const march = person.plan.march ?? null;
+      const route = [home, march ?? school ?? site ?? work ?? home, home, service ?? home];
       if (person.path === null) {
         const buildingIndex = route[person.step];
-        const roaming = (person.step === 1 && work === null && school === null && site === null) || (person.step === 3 && service === null);
+        const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
         if (!roaming && person.unreachable.has(buildingIndex)) {
           person.step = (person.step + 1) % route.length;
           person.wait = 1;
@@ -748,14 +764,15 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
-            const roaming = (person.step === 1 && work === null && school === null && site === null) || (person.step === 3 && service === null);
+            const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
             const housing = buildings.find((item) => item.id === state.placed[arrivedAt].type)!.housing > 0;
             const canEnter = !roaming && (arrivedAt === home ? housing : !housing);
             const serviceVisit = person.step === 3 && !roaming;
-            const schoolVisit = person.step === 1 && school !== null;
-            const workVisit = person.step === 1 && school === null && work !== null;
+            const marchVisit = person.step === 1 && march !== null && arrivedAt === march;
+            const schoolVisit = person.step === 1 && school !== null && !marchVisit;
+            const workVisit = person.step === 1 && school === null && work !== null && !marchVisit;
             // Office laborers and the palace's drafted helpers alike swing hammers on the site.
-            const siteShift = person.step === 1 && school === null && site !== null && arrivedAt === site && this.siteActive(state, site);
+            const siteShift = !marchVisit && person.step === 1 && school === null && site !== null && arrivedAt === site && this.siteActive(state, site);
             if (arrivedAt === home) person.full.clear();
             // No queues: if every seat is taken, try the next best service, or head home.
             if (serviceVisit && canEnter && this.guestsInside(arrivedAt) >= citizenServiceCapacity(state, arrivedAt)) {
@@ -769,7 +786,14 @@ export class Residents {
             }
             person.step = (person.step + 1) % route.length;
             person.avoiding = false;
-            if (siteShift) {
+            if (marchVisit) {
+              // Demonstrating outside the palace: placards up, chanting, facing the building.
+              person.wait = 14 + this.random() * 8;
+              person.protesting = true;
+              person.placard.visible = true;
+              const bounds = this.bounds[march];
+              person.model.rotation.y = this.siteFacing(bounds, person.model.position);
+            } else if (siteShift) {
               // Laborers work outdoors on the site, hammering away; the site only advances while
               // they are here, and a completed dwell counts as a shift for their office.
               person.wait = 12 + this.random() * 6;
@@ -865,6 +889,18 @@ export class Residents {
     }
   }
 
+  /** Pumping the placard up and down and the free fist in the air, out of step with neighbours. */
+  private chant(person: Resident, delta: number) {
+    person.stride += delta * 2.2;
+    const beat = Math.sin(person.stride * Math.PI);
+    const [leftLeg, rightLeg, leftArm, rightArm] = person.limbs;
+    leftLeg.rotation.x = 0;
+    rightLeg.rotation.x = 0;
+    leftArm.rotation.x = -2.5 - 0.35 * Math.max(0, beat);
+    rightArm.rotation.x = beat > 0.2 ? -2.9 : -0.4;
+    person.model.position.y = this.ground(person.model.position.x, person.model.position.z) + Math.max(0, beat) * 0.06;
+  }
+
   private stopWorking(person: Resident) {
     person.working = null;
     person.approach = null;
@@ -900,6 +936,8 @@ export class Residents {
     person.limbs.forEach((limb, i) => {
       limb.rotation.x = Math.sin(person.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1);
     });
+    // Marchers carry their placard held high.
+    if (person.placard.visible) person.limbs[2].rotation.x = -2.6;
     return travel;
   }
 
@@ -1273,7 +1311,28 @@ export class Residents {
     hammer.visible = false;
     hammer.traverse((part) => { part.castShadow = true; });
     limbs[3].add(hammer);
+    // A placard on a pole, held up in the left hand: a bold stripe or two of slogan on card.
+    const placard = new THREE.Group();
+    // The pole carries on from the hand, so with the arm raised the board stands above the head.
+    const pole = new THREE.Mesh(this.placardPole, this.hammerWood);
+    pole.position.y = -0.5;
+    const board = new THREE.Mesh(this.placardBoard, this.placardBoards[index % this.placardBoards.length]);
+    board.position.y = -1.12;
+    placard.add(pole, board);
+    const ink = this.placardInk[(index >> 1) % this.placardInk.length];
+    for (const y of [-1.05, -1.19]) {
+      for (const z of [-0.022, 0.022]) {
+        const stripe = new THREE.Mesh(this.placardStripe, ink);
+        stripe.position.set(0, y, z);
+        stripe.scale.set(y < -1.1 ? 0.7 : 1, 1, 0.3);
+        placard.add(stripe);
+      }
+    }
+    placard.position.y = -0.54;
+    placard.visible = false;
+    placard.traverse((part) => { part.castShadow = true; });
+    limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false };
   }
 }
