@@ -21,12 +21,13 @@ const shacks = (game) => game.getSnapshot().placed.filter((building) => building
 test("an abandoned shack falls into rubble after a year, and rubble clears for free", () => {
   const game = island();
   assert.ok(shacks(game).length > 0);
-  // New homes empty the shacks.
+  // New homes empty the shacks once residents look for somewhere better at the month's turn.
   assert.ok(game.place("house", 0, 100));
   assert.ok(game.place("bunkhouse", 0, 140));
+  assert.ok(shacks(game).every((shack) => game.residentsOf(shack.id).length > 0), "nobody leaves home the instant a house goes up");
+  game.advanceMonth();
   const spareId = shacks(game).find((shack) => game.residentsOf(shack.id).length === 0)?.id;
   assert.ok(spareId !== undefined, "someone moved out of a shack");
-  game.advanceMonth();
   const vacant = game.getSnapshot().placed.find((building) => building.id === spareId);
   assert.equal(typeof vacant.vacantSince, "number", "an empty shack is marked vacant");
   for (let month = 0; month < shackCollapseMonths; month++) {

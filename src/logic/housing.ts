@@ -122,6 +122,99 @@ export function marketHomes(placed: readonly PlacedBuilding[], defs: readonly Bu
   return homes;
 }
 
+/** A household in a rented home moves only for one this much more appealing (shack dwellers take any better home). */
+export const upgradeMargin = 8;
+
+/**
+ * Who lives where, by citizen ID (building ID, or null for nobody's home). Homes are kept:
+ * a household stays in the home it moved into until it is torn down or overfull, or the
+ * household can no longer afford the rent. With `upgrade` (the monthly look at the market)
+ * households that can afford a clearly better home with room for them move up, richest
+ * first. Newcomers and anyone without a home take the best home they can afford, then a
+ * free shack, then shacks split across members; whoever is left waits for a new shack.
+ */
+export function settleHomes(state: MarketState & Partial<Pick<GameSnapshot, "citizenHomes">>, options: { upgrade: boolean }): Record<number, number | null> {
+  const market = housingMarket(state);
+  const result: Record<number, number | null> = Object.fromEntries(state.citizenIds.map((id) => [id, null]));
+  if (!market) return result;
+  const defs = state.placed.map((building) => buildings.find((item) => item.id === building.type)!);
+  const indexById = new Map(state.placed.map((building, index) => [building.id, index]));
+  const appeal = (index: number) => market.desirability[index] ?? homeQuality(state.placed[index]);
+  const free = new Map<number, number>();
+  state.placed.forEach((building, index) => {
+    if (!building.underConstruction && isHome(building.type) && defs[index].housing > 0) free.set(index, defs[index].housing);
+  });
+  const rented = [...free.keys()].filter((index) => state.placed[index].type !== "shack").sort((a, b) => appeal(b) - appeal(a) || a - b);
+  const shacks = [...free.keys()].filter((index) => state.placed[index].type === "shack");
+  const groups = market.groups.map((group) => group.map((resident) => state.citizenIds[resident]));
+  const affordable = (index: number, budget: number) => buildingRent(state.placed[index]) <= budget + 1e-9;
+  const homeOf = new Map<number, number>();
+  const moveIn = (group: number, index: number) => {
+    homeOf.set(group, index);
+    free.set(index, free.get(index)! - groups[group].length);
+  };
+  const previous = (group: number) => {
+    for (const id of groups[group]) {
+      const buildingId = state.citizenHomes?.[id];
+      const index = buildingId === null || buildingId === undefined ? undefined : indexById.get(buildingId);
+      if (index !== undefined && free.has(index)) return index;
+    }
+    return undefined;
+  };
+  // Long-standing households (lowest citizen IDs) hold on to their homes first.
+  const seniority = groups.map((_, index) => index).sort((a, b) => Math.min(...groups[a]) - Math.min(...groups[b]));
+  const seeking: number[] = [];
+  const fallback = new Map<number, number>();
+  for (const group of seniority) {
+    const home = previous(group);
+    if (home === undefined) { seeking.push(group); continue; }
+    if (free.get(home)! >= groups[group].length && affordable(home, market.budgets[group])) moveIn(group, home);
+    else {
+      if (affordable(home, market.budgets[group])) fallback.set(group, home);
+      seeking.push(group);
+    }
+  }
+  const byBudget = (a: number, b: number) => market.budgets[b] - market.budgets[a] || a - b;
+  if (options.upgrade) {
+    for (const group of [...homeOf.keys()].sort(byBudget)) {
+      const current = homeOf.get(group)!;
+      const size = groups[group].length;
+      const better = rented.find((index) => index !== current && free.get(index)! >= size && affordable(index, market.budgets[group])
+        // Anyone in a shack takes a better rented home; others move only for a clear step up.
+        && appeal(index) >= appeal(current) + (state.placed[current].type === "shack" ? 1e-9 : upgradeMargin));
+      if (better === undefined) continue;
+      free.set(current, free.get(current)! + size);
+      moveIn(group, better);
+    }
+  }
+  for (const group of seeking.sort(byBudget)) {
+    const size = groups[group].length;
+    const home = rented.find((index) => free.get(index)! >= size && affordable(index, market.budgets[group]))
+      ?? shacks.find((index) => free.get(index)! >= size);
+    if (home !== undefined) { moveIn(group, home); continue; }
+    // No home fits everyone: as many as fit stay in the old home, the rest spread over shacks.
+    const kept = fallback.get(group);
+    for (const id of groups[group]) {
+      const room = kept !== undefined && free.get(kept)! > 0 ? kept : shacks.find((index) => free.get(index)! > 0);
+      if (room === undefined) break;
+      result[id] = state.placed[room].id;
+      free.set(room, free.get(room)! - 1);
+    }
+  }
+  for (const [group, index] of homeOf) for (const id of groups[group]) result[id] = state.placed[index].id;
+  return result;
+}
+
+/** Resident-indexed home building indices from `citizenHomes`, for market islands that track them. */
+export function ownedHomes(state: Pick<GameSnapshot, "housingMode" | "citizenIds" | "placed"> & Partial<Pick<GameSnapshot, "citizenHomes">>): (number | undefined)[] | undefined {
+  if (state.housingMode !== "market" || !state.citizenHomes) return undefined;
+  const indexById = new Map(state.placed.map((building, index) => [building.id, index]));
+  return state.citizenIds.map((id) => {
+    const buildingId = state.citizenHomes![id];
+    return buildingId === null || buildingId === undefined ? undefined : indexById.get(buildingId);
+  });
+}
+
 /** Residents with no home of their own (sleeping at the palace); the scene builds shacks for them. */
 export function shelterShortfall(state: Pick<GameSnapshot, "housing" | "population" | "housingMode" | "placed">, homes: readonly (number | null)[]): number {
   if (state.housingMode !== "market") return Math.max(0, state.population - state.housing);

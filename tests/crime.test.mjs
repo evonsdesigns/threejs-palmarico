@@ -22,13 +22,14 @@ function rough(withPolice) {
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { construction: "instant", life: "adults", money: 100000 });
   game.setSimulationModifiers({ approvalModifier: 0, populationGrowthMultiplier: 0 });
-  for (const [x, z] of [[0, 60], [20, 60], [0, 80], [20, 80]]) game.place("tenement", x, z);
-  game.place("casino", 40, 70);
-  if (withPolice) game.place("police-station", -20, 70);
   const save = game.createSave();
   for (const profile of Object.values(save.state.citizenProfiles)) profile.wealth = 50;
   const loaded = new GameState();
   loaded.restoreSave(save);
+  // Homes are taken as they go up (and kept), so residents now cashed up move straight in.
+  for (const [x, z] of [[0, 60], [20, 60], [0, 80], [20, 80]]) loaded.place("tenement", x, z);
+  loaded.place("casino", 40, 70);
+  if (withPolice) loaded.place("police-station", -20, 70);
   return loaded;
 }
 

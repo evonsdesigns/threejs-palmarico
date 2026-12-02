@@ -139,6 +139,13 @@ per-household monthly `rent` (defaults $0–$15, settable $0–$30; shacks are f
 highest-budget household choose first: the best-quality home with room for every
 member at an affordable rent, else a free shack, else members split across shacks.
 Households are family groups on family islands and single citizens otherwise.
+Homes are owned, not reassigned: `citizenHomes` (saved, citizen ID → building ID) is
+kept by `settleHomes`, which `update` runs only when buildings, citizens or the month
+change. A household keeps its home unless it is gone or overfull or the rent exceeds
+its budget; on the month's turn households move up, richest first, to an affordable
+home at least `upgradeMargin` (8) more desirable (any better home for shack dwellers).
+Those without a home then choose as in `marketHomes`. `planResidents` takes these
+homes (`ownedHomes`) instead of recomputing them.
 `shelterShortfall` counts residents left without a home; the scene builds shacks for
 them. `collectRent` runs after each month: each housed household pays its home's rent
 from members' cash (richest first, never below zero) and the treasury receives exactly

@@ -23,7 +23,7 @@ import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexVal
 export type SavedGameState = Pick<GameSnapshot,
   "money" | "slushFund" | "population" | "month" | "year" | "paused" | "speed" | "placed" |
   "citizenIds" | "citizenProfiles" | "citizenNeeds" | "citizenServiceUsage" | "touristGuests" | "educated" | "superpowers" |
-  "employmentMode" | "workExperienceMode" | "cropMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" |
+  "employmentMode" | "workExperienceMode" | "cropMode" | "citizenWorkplaces" | "educationProgress" | "employmentDismissals" | "recruitmentOrders" | "overseasHires" | "schoolingMode" | "citizenSchools" | "citizenHomes" |
   "rebels" | "rngSeed" | "nextElectionAt" | "election" | "lastElectionResult" | "electionRefusals" |
   "gameOver" | "activeEdicts" | "edictCooldowns" | "issuedOnce" | "prisoners" | "citizenOrders" |
   "constructionMode" | "constructionSites" | "lifeMode" |
@@ -207,6 +207,7 @@ export function parseGameSave(value: unknown): GameSave {
       overseasHires: count,
       schoolingMode: enumValue(["credits", "attendance"] as const),
       citizenSchools: dictionaryValue(nullable(idValue), numericKey),
+      citizenHomes: dictionaryValue(nullable(idValue), numericKey),
       recruitmentOrders: arrayValue(objectValue({
         id: idValue, buildingId: idValue, buildingType,
         education: enumValue(["high-school", "college"] as const), cost: numberValue(0),
@@ -433,7 +434,7 @@ const trueValue: Parser<true> = (value, path) => value === true ? true : invalid
 export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "money", "slushFund", "population", "month", "year", "paused", "speed", "placed",
   "citizenIds", "citizenProfiles", "citizenNeeds", "citizenServiceUsage", "touristGuests", "educated", "superpowers",
-  "employmentMode", "workExperienceMode", "cropMode", "citizenWorkplaces", "educationProgress", "employmentDismissals", "recruitmentOrders", "overseasHires", "schoolingMode", "citizenSchools",
+  "employmentMode", "workExperienceMode", "cropMode", "citizenWorkplaces", "educationProgress", "employmentDismissals", "recruitmentOrders", "overseasHires", "schoolingMode", "citizenSchools", "citizenHomes",
   "rebels", "rngSeed", "nextElectionAt", "election", "lastElectionResult", "electionRefusals",
   "gameOver", "activeEdicts", "edictCooldowns", "issuedOnce", "prisoners", "citizenOrders",
   "constructionMode", "constructionSites", "lifeMode",

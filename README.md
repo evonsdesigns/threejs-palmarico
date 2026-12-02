@@ -104,8 +104,11 @@ in the Game menu.
 Housing is a **market** on normal islands. Each home has a quality (shack 15 up to
 luxury house 90) and a rent you can set from $0 to $30 per household per month.
 Households can afford rent up to an estimated 30% of their wages plus a twelfth of
-their savings; the richest choose first and take the best home with room for the
-whole household, and anyone who cannot afford a home builds a free shack. Rent is
+their savings. **A household keeps the home it moves into**: it stays there until the
+home is torn down, the rent outgrows what it can pay, or (looking once a month) a
+clearly better home it can afford has room for everyone, so raises and inheritances
+let families move up. Newcomers and the homeless take the best home they can afford,
+richest first, and anyone who cannot afford a home builds a free shack. Rent is
 paid monthly from residents' cash into the treasury. A shack left empty for a year
 falls into rubble that houses nobody and spoils the view until you demolish it, which
 is free, so building better homes and waiting is cheaper than bulldozing occupied

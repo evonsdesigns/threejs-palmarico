@@ -23,7 +23,7 @@ import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, raidLoot, rebel
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, islandAttractiveness, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
-import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
+import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
@@ -348,7 +348,7 @@ export interface ResidentPlan {
 }
 
 /** Homes for residents; `groups` (resident indices per household) keeps families together where room allows. */
-export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[], budgets?: readonly number[], desirability?: readonly number[]): ResidentPlan[] {
+export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[], budgets?: readonly number[], desirability?: readonly number[], owned?: readonly (number | undefined)[]): ResidentPlan[] {
   const defs = placed.map((building) => buildings.find((item) => item.id === building.type)!);
   const homes: number[] = [];
   const jobs: number[] = [];
@@ -368,8 +368,8 @@ export function planResidents(placed: PlacedBuilding[], population: number, unav
     && citizenServiceNeeds(building).length ? [index] : []);
   const unrestrictedServices = services.filter((index) => placed[index].type !== "pub" || placed[index].dressCode !== "upscale");
   const fallback = placed.findIndex((building) => building.type === "palace");
-  const homeOf: (number | undefined)[] = groups && budgets ? marketHomes(placed, defs, population, groups, budgets, desirability)
-    : groups ? householdHomes(placed, defs, population, groups) : homes;
+  const homeOf: readonly (number | undefined)[] = owned ?? (groups && budgets ? marketHomes(placed, defs, population, groups, budgets, desirability)
+    : groups ? householdHomes(placed, defs, population, groups) : homes);
   let worker = 0;
   return Array.from({ length: population }, (_, resident) => {
     const availableServices = resident < Math.floor(population / 2) ? services : unrestrictedServices;
@@ -446,6 +446,11 @@ export interface GameSnapshot {
   overseasHires: number;
   schoolingMode: "credits" | "attendance";
   citizenSchools: Record<number, number | null>;
+  /**
+   * The home each citizen lives in (building ID, or null), on market-housing islands. Homes
+   * are kept until the household moves: see `settleHomes`.
+   */
+  citizenHomes: Record<number, number | null>;
   citizenNeeds: Record<number, CitizenNeeds>;
   citizenServiceUsage: Record<number, number>;
   lastCitizenEdict: { id: EdictId; citizenId: number } | null;
@@ -629,7 +634,7 @@ export function planCitizenAssignments(state: GameSnapshot): ResidentPlan[] {
   const detained = new Set(state.prisoners.map((prisoner) => prisoner.citizenId));
   const unavailable = new Set(state.citizenIds.flatMap((id, index) => detained.has(id) ? [index] : []));
   const market = housingMarket(state);
-  const plans = planResidents(state.placed, state.population, unavailable, market?.groups ?? residentGroups(state), market?.budgets, market?.desirability);
+  const plans = planResidents(state.placed, state.population, unavailable, market?.groups ?? residentGroups(state), market?.budgets, market?.desirability, ownedHomes(state));
   if (state.employmentMode === "pooled") return plans;
   const indices = new Map(state.placed.map((building, index) => [building.id, index]));
   const crews = state.constructionSites.length ? constructionCrews(state).assignments : null;
@@ -979,7 +984,7 @@ export class GameState {
     educationProgress: { highSchool: 0, college: 0 },
     employmentDismissals: [],
     recruitmentOrders: [], overseasHires: 0,
-    schoolingMode: "credits", citizenSchools: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])),
+    schoolingMode: "credits", citizenSchools: Object.fromEntries(Array.from({ length: 8 }, (_, index) => [index + 1, null])), citizenHomes: {},
     superpowers: { us: 50, ussr: 50 }, rebels: 0, rngSeed: 5381,
     nextElectionYear: 1954, nextElectionAt: 1954 * 12, election: null, lastElectionResult: null, electionRefusals: 0,
     gameOver: null, activeEdicts: [], edictCooldowns: {}, issuedOnce: {}, jailUsed: 0, jailReleases: [],
@@ -1144,6 +1149,14 @@ export class GameState {
         undefined, undefined, foodOnHand(next)));
       next.notice = `${departedOrders.length} security order(s) cancelled because their targets left the island. Reserved funds refunded.`;
     }
+    // Households keep their homes; they are only re-settled when homes or people change, and
+    // look for a better place once a month.
+    if (next.housingMode === "market") {
+      if (next.placed !== this.state.placed || next.citizenIds !== this.state.citizenIds || next.housingMode !== this.state.housingMode
+        || next.lifeMode !== this.state.lifeMode || next.month !== this.state.month || next.citizenHomes === this.state.citizenHomes && !Object.keys(next.citizenHomes).length) {
+        next.citizenHomes = settleHomes(next, { upgrade: next.month !== this.state.month });
+      }
+    } else if (Object.keys(next.citizenHomes).length) next.citizenHomes = {};
     const qualificationsChanged = next.citizenProfiles !== this.state.citizenProfiles && next.citizenIds.some((id) =>
       next.citizenProfiles[id].education !== this.state.citizenProfiles[id]?.education
       || next.citizenProfiles[id].bornAt !== this.state.citizenProfiles[id]?.bornAt);
@@ -1157,7 +1170,7 @@ export class GameState {
       || ((next.lifeMode === "families" || next.housingMode === "market") && next.month !== this.state.month)
       || patch.buildingStaffing !== undefined)) {
       const market = housingMarket(next);
-      const homes = planResidents(next.placed, next.population, undefined, market?.groups ?? residentGroups(next), market?.budgets, market?.desirability).map((plan) => plan.home);
+      const homes = planResidents(next.placed, next.population, undefined, market?.groups ?? residentGroups(next), market?.budgets, market?.desirability, ownedHomes(next)).map((plan) => plan.home);
       next.citizenWorkplaces = reconcileEmployment(next, homes);
       next.educated = countEducation(next.citizenProfiles, next.citizenIds);
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,

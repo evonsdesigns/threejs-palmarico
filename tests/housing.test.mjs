@@ -54,9 +54,11 @@ test("unaffordable homes leave residents short of shelter; savings let them rent
   assert.ok(shortfall > 0, "nobody can afford $30 rent, so shacks are still needed");
   const rich = original.getSnapshot().citizenIds.find((id) => original.getSnapshot().citizenWorkplaces[id] === null)
     ?? original.getSnapshot().citizenIds[0];
-  const game = withWealth(original, rich, 30 * savingsMonths * 2);
-  const plans = planCitizenAssignments(game.getSnapshot());
-  assert.equal(plans[game.getSnapshot().citizenIds.indexOf(rich)].home, index, "savings make the luxury house affordable");
+  const game = withWealth(original, rich, 30 * savingsMonths * 3);
+  const home = () => planCitizenAssignments(game.getSnapshot())[game.getSnapshot().citizenIds.indexOf(rich)].home;
+  assert.notEqual(home(), index, "a newly rich resident does not move the same instant");
+  game.advanceMonth();
+  assert.equal(home(), index, "at the month's look at the market, savings make the luxury house affordable");
   assert.equal(game.shelterShortfall(), shortfall - 1);
   const before = game.getSnapshot();
   game.advanceMonth();
