@@ -174,8 +174,11 @@ and G and C toggle the grids. Shortcuts are ignored while typing or while a popu
 current notice to read them, newest first, with their dates. Placement prompts are left
 out, and the history starts fresh when you load a save.
 
-**Cargo ships and planes.** Freighters glide in on a curve, slow to a stop alongside the
-Dock, rock gently while loading and ease away, trailing foam that stays small near shore.
+**Cargo ships and planes.** Freighters find their own way through deep water from the
+open sea beyond the map edge, steering round peninsulas and headlands, then run in
+alongside the Dock, slow to a stop, rock gently while loading and ease away the same way
+(or turn back if the coast ahead is closed), trailing foam that stays small near shore.
+A Dock in a land-locked lagoon gets no ship rather than one sailing over land.
 When valuables fly out as air cargo, a twin-prop cargo plane glides down onto each staffed
 Airport's runway, stops, turns round and takes off. Both show navigation lights at night.
 

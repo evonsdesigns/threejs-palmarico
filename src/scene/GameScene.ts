@@ -143,7 +143,8 @@ class GameScene {
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
     (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds), (x, z) => this.residents.isRoad(x, z));
-  private readonly freighters = new Freighters(this.scene);
+  // Ships keep to water deep enough for their hull; beyond the map edge it is all open sea.
+  private readonly freighters = new Freighters(this.scene, (x, z) => (this.terrain.heightAt(x, z) ?? -10) < -1.5, this.terrain.worldSize / 2);
   private readonly smoke = new Smoke(this.scene);
   private readonly cargoPlanes = new CargoPlanes(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));

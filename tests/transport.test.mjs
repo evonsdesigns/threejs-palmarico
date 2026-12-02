@@ -5,7 +5,7 @@ import { GameState } from "../src/logic/game.ts";
 import { defaultIslandModifiers } from "../src/logic/island.ts";
 import { advanceInventory, total } from "../src/logic/inventory.ts";
 import { Carts } from "../src/scene/carts.ts";
-import { Freighters, MOOR_TIME, SAIL_TIME } from "../src/scene/ships.ts";
+import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
 
 test("islands may start with a Dock after the palace and farm, and nothing else", () => {
   const game = new GameState();
@@ -108,16 +108,23 @@ test("freighters sail to each operating dock, moor and leave", () => {
   assert.equal(freighters.count, 1);
   const ship = scene.children[0];
   const start = ship.position.clone();
-  freighters.update(SAIL_TIME * 0.5);
-  const halfway = ship.position.clone();
-  freighters.update(SAIL_TIME * 0.5);
+  const track = [start];
+  let moored = -1;
+  for (let step = 0; step < 2000 && moored < 0; step++) {
+    const before = ship.position.clone();
+    freighters.update(0.1);
+    track.push(ship.position.clone());
+    if (step > 5 && Math.hypot(ship.position.x - before.x, ship.position.z - before.z) < 1e-6) moored = step;
+  }
+  assert.ok(moored > 0, "the ship comes to rest");
   assert.ok(ship.position.distanceTo(start) > 100, "the ship reached the berth");
   assert.ok(Math.abs(ship.position.x - (60 + 8 + 6)) < 1, "berth lies alongside the dock's sea edge");
-  assert.ok(halfway.distanceTo(ship.position) < start.distanceTo(halfway), "it slows down as it comes in");
+  const early = track[1].distanceTo(track[2]);
+  const late = track.at(-3).distanceTo(track.at(-2));
+  assert.ok(late < early, "it slows down as it comes in");
   freighters.update(MOOR_TIME);
-  freighters.update(0.1);
-  freighters.update(SAIL_TIME);
-  assert.equal(freighters.count, 0);
+  for (let step = 0; step < 2000 && freighters.count; step++) freighters.update(0.1);
+  assert.equal(freighters.count, 0, "it sails away and leaves the map");
   freighters.sync({ ...state, lastTrade: { ...state.lastTrade, freighter: false } });
   assert.equal(freighters.count, 0, "no ship without a freighter call");
   freighters.sync({ ...state, buildingOperation: [1, 0, 1], lastTrade: { ...state.lastTrade, month: 103 } });
