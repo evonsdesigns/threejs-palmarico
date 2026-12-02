@@ -176,3 +176,35 @@ test("cargo ships never meet: one waits at sea until the lanes and berth are cle
   assert.equal(meetings, 0, "no two hulls ever overlap");
   assert.equal(freighters.count, 0, "every ship got its turn and sailed away");
 });
+
+test("a dock in a notch: the ship comes straight in, turns to line up and eases sideways onto the berth", () => {
+  // Shore at x = 40 with headlands 26 units either side of the dock reaching 50 units out to sea.
+  const land = (x, z) => x < 40 || (x < 90 && Math.abs(z) > 26 && Math.abs(z) < 60);
+  const height = (x, z) => land(x, z) ? 2 : -6;
+  const dock = { id: 1, type: "dock", x: 34, z: 0, rotation: 1 };
+  const scene = new THREE.Scene();
+  const freighters = new Freighters(scene, height, 400);
+  freighters.sync({ placed: [dock], buildingOperation: [1], lastTrade: { month: 1, exports: 1, imports: 0, airCargo: false, freighter: true } });
+  assert.equal(freighters.count, 1, "the notched dock still gets a ship");
+  const ship = scene.children[0];
+  let aground = 0;
+  let struck = 0;
+  let alignedStill = 0;
+  let last = null;
+  let lastHeading = null;
+  for (let step = 0; step < 8000 && freighters.count; step++) {
+    freighters.update(0.1);
+    if (!ship.visible) continue;
+    ship.updateMatrixWorld();
+    if (hullPoints(ship).some((p) => land(p.x, p.z))) aground++;
+    if (hullPoints(ship).some((p) => onDock(dock, p.x, p.z)) || dockInHull(dock, ship)) struck++;
+    const heading = new THREE.Vector3(0, 0, 1).applyQuaternion(ship.quaternion).setY(0).normalize();
+    if (last && Math.hypot(ship.position.x - last.x, ship.position.z - last.z) < 1e-6 && heading.dot(lastHeading) > 0.99999 && Math.abs(heading.x) < 0.06) alignedStill++;
+    last = ship.position.clone();
+    lastHeading = heading;
+  }
+  assert.equal(aground, 0, "the hull never touches the headlands or the shore");
+  assert.equal(struck, 0, "the hull never touches the dock");
+  assert.ok(alignedStill > 20, "it moors lying parallel to the dock");
+  assert.equal(freighters.count, 0);
+});

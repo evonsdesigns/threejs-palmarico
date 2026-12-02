@@ -6,24 +6,21 @@ import { chartSea, corridor, routeToOpenSea, type SeaChart, type SeaPoint } from
 
 interface Ship {
   model: THREE.Group;
-  /** Route in from the open sea to the berth and back out; both run parallel to the dock at the berth. */
-  arrival: THREE.Curve<THREE.Vector3>;
-  departure: THREE.Curve<THREE.Vector3>;
-  arrivalLength: number;
-  departureLength: number;
+  /** The visit, step by step: sailing in, any turning or easing alongside, moored, and away again. */
+  segments: Segment[];
+  /** Seconds from setting off until the ship has sailed off the map. */
+  length: number;
   berth: THREE.Vector3;
-  /** Where only one side of the dock is open: backing out, then turning round before sailing off. */
-  turn?: Turn;
-  /**
-   * Seconds into the visit: negative while the ship is held back out at sea so it never
-   * meets another ship, then arriving, moored for MOOR_TIME and leaving.
-   */
+  /** Seconds into the visit; negative while the ship is held back out at sea so it never meets another ship. */
   clock: number;
   /** Seconds since the ship appeared, driving its gentle rocking. */
   age: number;
   /** Per-ship offset so several ships do not rock in step. */
   sway: number;
 }
+
+/** One timed step of a visit and where the ship is `t` seconds into it. */
+interface Segment { time: number; at: (t: number) => Pose }
 
 /** Simulated seconds a freighter stays at the berth. */
 export const MOOR_TIME = 4;
@@ -65,21 +62,9 @@ function departureAt(length: number, time: number) {
   return { distance: Math.min(length, slow + (time - gather) * CRUISE_SPEED), speed: 1 };
 }
 
-/**
- * Leaving the way it came: the ship backs out along its run-in (astern, still facing the
- * dock's closed side), pivots slowly in open water, then sails off bow first.
- */
-interface Turn {
-  astern: THREE.Curve<THREE.Vector3>;
-  asternTime: number;
-  pivot: THREE.Vector3;
-  /** Headings (radians, atan2(x, z)) before and after the pivot, and how long it takes. */
-  from: number;
-  to: number;
-  pivotTime: number;
-}
-/** Backing out is slow, and ships pivot at this rate (radians per second). */
+/** Backing out and easing sideways (tugs) are slow, and ships pivot at this rate (radians per second). */
 const ASTERN_SPEED = 7;
+const SLIDE_SPEED = 4;
 const PIVOT_RATE = 0.45;
 
 /** A rectangle the hull must not enter: centred at (x, z), extending along `front` and `side`. */
@@ -163,8 +148,7 @@ export class Freighters {
         routes = this.routes(chartAt, berth, front, side, dock);
       }
       if (!routes) return;
-      const { arrival, departure, turn } = routes;
-      const plan = { arrival, departure, turn, arrivalLength: arrival.getLength(), departureLength: departure.getLength() };
+      const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0) };
       // Hold the ship out at sea until its whole visit, in and out, keeps clear of every other ship.
       const delay = this.clearDelay(plan);
       if (delay === null) return;
@@ -185,7 +169,7 @@ export class Freighters {
       const ship = this.ships[index];
       ship.clock += delta;
       if (ship.clock >= 0) ship.age += delta;
-      if (ship.clock > visitLength(ship)) {
+      if (ship.clock > ship.length) {
         this.scene.remove(ship.model);
         this.ships.splice(index, 1);
         continue;
@@ -214,8 +198,8 @@ export class Freighters {
    * ever coming near another ship's, moored or under way; null if it would wait too long.
    */
   private clearDelay(plan: Visit): number | null {
-    const length = visitLength(plan);
-    const others = this.ships.map((ship) => ({ ship, end: visitLength(ship) }));
+    const length = plan.length;
+    const others = this.ships.map((ship) => ({ ship, end: ship.length }));
     for (let delay = 0; delay <= 240; delay += 3) {
       let clear = true;
       for (let time = 0; time <= length && clear; time += 0.25) {
@@ -234,35 +218,43 @@ export class Freighters {
   }
 
   /**
-   * The way in and out of a berth. Ships always come alongside: the last stretch runs
-   * exactly along the berth line so the hull lies parallel to the dock, and they leave
-   * carrying on the same way, so a ship never spins round at the quay. Out at sea they
-   * follow the shortest open-water lane to the edge of the map. Every candidate course is
-   * sailed in advance with the whole hull outline and thrown out if any of it would cross
-   * land or the dock itself. Narrow inlets get shorter run-ins and a finer chart; a dock no
-   * course reaches gets no ship rather than one that runs into something.
+   * The way in and out of a berth, as timed steps. Ships always lie alongside, parallel to
+   * the dock, and never spin at the quay. In order of preference:
+   * - sail in along the dock and carry straight on out the other way;
+   * - where only one side is open, sail in along it, then back out, pivot in open water
+   *   and sail off;
+   * - where the dock sits in a notch with no room to run alongside, come straight in from
+   *   offshore, stop, turn to line up with the dock and ease sideways onto the berth (as tugs
+   *   would push it), then reverse all that to leave.
+   * Out at sea ships follow the shortest open-water lane to the edge of the map. Every step
+   * is tried in advance with the whole hull outline and thrown out if any of it would cross
+   * land or the dock. A dock no course reaches gets no ship rather than one that runs into
+   * something.
    */
-  private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle): { arrival: THREE.Curve<THREE.Vector3>; departure: THREE.Curve<THREE.Vector3>; turn?: Turn } | null {
+  private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle): Segment[] | null {
     const point = (vector: THREE.Vector3): SeaPoint => ({ x: vector.x, z: vector.z });
     const toVector = (p: SeaPoint) => new THREE.Vector3(p.x, 0, p.z);
     const afloat = (x: number, z: number) => this.groundAt(x, z) < AFLOAT;
+    const fits = (position: THREE.Vector3, heading: THREE.Vector3) => this.hullFits(position, heading, afloat, dock);
+    const clear = (course: THREE.Curve<THREE.Vector3>) => this.hullClear(course, fits);
     // Ships approach along the dock from either side (arriving heading +side or -side).
     const approaches = [side.clone().negate(), side.clone()];
     type Leg = { approach: number; run: number; offset: number; lane: SeaPoint[] };
     const legs: Leg[] = [];
+    let chart = chartAt(false);
     for (const fine of [false, true]) {
+      chart = chartAt(fine);
       // Runs may angle in from offshore (`offset`) so the ship straightens out gradually.
       for (const [run, offset] of [[LEAD_IN, 2], [LEAD_IN, 14], [60, 26], [30, 2], [30, 12], [18, 2]]) {
         approaches.forEach((direction, approach) => {
           const end = berth.clone().addScaledVector(direction, run).addScaledVector(front, offset);
           if (!corridor(afloat, point(berth), point(berth.clone().addScaledVector(direction, run)), HULL_HALF_WIDTH, HULL_HALF_LENGTH)) return;
-          const lane = routeToOpenSea(chartAt(fine), point(end));
+          const lane = routeToOpenSea(chart, point(end));
           if (!lane) return;
           // Where the lane joins right beside the run's end, skip that point so the course has no jog.
           legs.push({ approach, run, offset, lane: lane.length > 2 && Math.hypot(lane[1].x - lane[0].x, lane[1].z - lane[0].z) < 12 ? lane.slice(1) : lane });
         });
       }
-      // The fine chart is only drawn when the coarse one gives no way in.
       if (legs.length) break;
     }
     // The run straightens out onto the berth line by its middle and stays on it to the berth.
@@ -271,38 +263,70 @@ export class Freighters {
       berth.clone().addScaledVector(approaches[leg.approach], leg.run * 0.4),
       berth.clone().addScaledVector(approaches[leg.approach], leg.run * 0.15),
     ];
-    const arrivalOf = (leg: Leg) => new THREE.CatmullRomCurve3([...[...leg.lane].reverse().map(toVector), ...run(leg), berth.clone()], false, "centripetal");
-    const departureOf = (leg: Leg) => new THREE.CatmullRomCurve3([berth.clone(), ...run(leg).reverse(), ...leg.lane.map(toVector)], false, "centripetal");
-    // Arrive from one side, leave out the other, so the ship keeps its heading at the quay.
-    const arrivals = legs.map((leg) => ({ leg, arrival: arrivalOf(leg) })).filter(({ arrival }) => this.hullClear(arrival, afloat, dock));
+    const curve = (points: THREE.Vector3[]) => new THREE.CatmullRomCurve3(points, false, "centripetal");
+    const arrivalOf = (leg: Leg) => curve([...[...leg.lane].reverse().map(toVector), ...run(leg), berth.clone()]);
+    const departureOf = (leg: Leg) => curve([berth.clone(), ...run(leg).reverse(), ...leg.lane.map(toVector)]);
+    const arrivals = legs.map((leg) => ({ leg, arrival: arrivalOf(leg) })).filter(({ arrival }) => clear(arrival));
+    // 1. In along one side, out along the other, keeping the same heading at the quay.
     for (const { leg: inbound, arrival } of arrivals) {
       for (const outbound of legs.filter((leg) => leg.approach !== inbound.approach)) {
         const departure = departureOf(outbound);
-        if (this.hullClear(departure, afloat, dock)) return { arrival, departure };
+        if (clear(departure)) return [sailIn(arrival), moor(endPose(arrival)), sailOut(departure)];
       }
     }
-    // Only one side open: back out along the run, turn round where there is room, sail off.
+    // 2. Only one side open: back out along the run, turn round where there is room, sail off.
     for (const { leg: inbound, arrival } of arrivals) {
       for (const outbound of legs.filter((leg) => leg.approach === inbound.approach)) {
-        const pivot = berth.clone().addScaledVector(approaches[outbound.approach], outbound.run).addScaledVector(front, outbound.offset);
-        if (!this.turningRoom(pivot, afloat, dock)) continue;
-        const astern = new THREE.CatmullRomCurve3([berth.clone(), ...run(outbound).reverse(), pivot.clone()], false, "centripetal");
-        if (!this.hullClear(astern, afloat, dock)) continue;
-        const lane = outbound.lane.map(toVector).filter((p, i) => i > 0 || p.distanceTo(pivot) > 1);
-        const departure = new THREE.CatmullRomCurve3([pivot.clone(), ...lane], false, "centripetal");
-        if (!this.hullClear(departure, afloat, dock)) continue;
-        const angle = (v: THREE.Vector3) => Math.atan2(v.x, v.z);
-        const from = angle(astern.getTangentAt(0.999).negate());
-        let to = angle(departure.getTangentAt(0));
-        // Turn the short way round.
-        while (to - from > Math.PI) to -= Math.PI * 2;
-        while (to - from < -Math.PI) to += Math.PI * 2;
-        const asternLength = astern.getLength();
-        const turn: Turn = { astern, asternTime: asternLength / ASTERN_SPEED + 2, pivot, from, to, pivotTime: Math.abs(to - from) / PIVOT_RATE + 1 };
-        return { arrival, departure, turn };
+        const pivotAt = berth.clone().addScaledVector(approaches[outbound.approach], outbound.run).addScaledVector(front, outbound.offset);
+        if (!this.turningRoom(pivotAt, afloat, dock)) continue;
+        const backing = curve([berth.clone(), ...run(outbound).reverse(), pivotAt.clone()]);
+        if (!clear(backing)) continue;
+        const departure = curve([pivotAt.clone(), ...outbound.lane.map(toVector).filter((p, i) => i > 0 || p.distanceTo(pivotAt) > 1)]);
+        if (!clear(departure)) continue;
+        return [sailIn(arrival), moor(endPose(arrival)), astern(backing),
+          pivot(pivotAt, backing.getTangentAt(0.999).negate(), departure.getTangentAt(0)), sailOut(departure)];
+      }
+    }
+    // 3. A dock in a notch: straight in from offshore, turn, ease sideways onto the berth.
+    for (const fine of [false, true]) {
+      chart = chartAt(fine);
+      for (const out of [20, 26, 32, 40, 50, 62]) {
+        const stop = berth.clone().addScaledVector(front, out);
+        if (!this.turningRoom(stop, afloat, dock)) continue;
+        const lane = routeToOpenSea(chart, point(stop));
+        if (!lane || lane.length < 2) continue;
+        const inbound = curve([...[...lane].reverse().map(toVector).slice(0, -1), stop.clone()]);
+        const outbound = curve([stop.clone(), ...lane.slice(1).map(toVector)]);
+        if (!clear(inbound) || !clear(outbound)) continue;
+        const arriving = inbound.getTangentAt(0.999).setY(0).normalize();
+        // Line up whichever way along the dock is the shorter turn.
+        const along = arriving.dot(side) >= 0 ? side.clone() : side.clone().negate();
+        if (!this.slideClear(stop, berth, along, fits)) continue;
+        const leaving = outbound.getTangentAt(0).setY(0).normalize();
+        return [sailIn(inbound), pivot(stop, arriving, along), slide(stop, berth, along),
+          moor({ position: berth.clone(), heading: along.clone(), speed: 0 }), slide(berth, stop, along), pivot(stop, along, leaving), sailOut(outbound)];
       }
     }
     return null;
+  }
+
+  /** Whether the hull, kept parallel to the dock, can ease sideways from `from` to `to`. */
+  private slideClear(from: THREE.Vector3, to: THREE.Vector3, heading: THREE.Vector3, fits: (position: THREE.Vector3, heading: THREE.Vector3) => boolean) {
+    const steps = Math.max(2, Math.ceil(from.distanceTo(to)));
+    for (let i = 0; i <= steps; i++) if (!fits(from.clone().lerp(to, i / steps), heading)) return false;
+    return true;
+  }
+
+  /** Whether every part of the hull at this pose is afloat and off the dock. */
+  private hullFits(position: THREE.Vector3, heading: THREE.Vector3, afloat: (x: number, z: number) => boolean, dock: Obstacle) {
+    for (let along = -HULL_HALF_LENGTH; along <= HULL_HALF_LENGTH + 0.01; along += 2.6) {
+      for (const across of [-HULL_HALF_WIDTH, 0, HULL_HALF_WIDTH]) {
+        const x = position.x + heading.x * along + heading.z * across;
+        const z = position.z + heading.z * along - heading.x * across;
+        if (!afloat(x, z) || insideObstacle(dock, x, z)) return false;
+      }
+    }
+    return true;
   }
 
   /** Whether a hull can swing right round at `pivot`: water all within its length, clear of the dock. */
@@ -318,26 +342,12 @@ export class Freighters {
     return true;
   }
 
-  /**
-   * Whether the whole hull stays afloat and off the dock at every pose along a course,
-   * sampled every unit or so.
-   */
-  private hullClear(course: THREE.Curve<THREE.Vector3>, afloat: (x: number, z: number) => boolean, dock: Obstacle) {
-    const length = course.getLength();
-    const steps = Math.max(2, Math.ceil(length / 1.5));
-    const outline: [number, number][] = [];
-    for (let along = -HULL_HALF_LENGTH; along <= HULL_HALF_LENGTH; along += 2.6) {
-      for (const across of [-HULL_HALF_WIDTH, 0, HULL_HALF_WIDTH]) outline.push([across, along]);
-    }
+  /** Whether the whole hull fits at every pose along a course, sampled every unit or so. */
+  private hullClear(course: THREE.Curve<THREE.Vector3>, fits: (position: THREE.Vector3, heading: THREE.Vector3) => boolean) {
+    const steps = Math.max(2, Math.ceil(course.getLength() / 1.5));
     for (let i = 0; i <= steps; i++) {
       const at = Math.min(i / steps, 1);
-      const position = course.getPointAt(at);
-      const tangent = course.getTangentAt(Math.min(at, 0.999)).setY(0).normalize();
-      for (const [across, along] of outline) {
-        const x = position.x + tangent.x * along + tangent.z * across;
-        const z = position.z + tangent.z * along - tangent.x * across;
-        if (!afloat(x, z) || insideObstacle(dock, x, z)) return false;
-      }
+      if (!fits(course.getPointAt(at), course.getTangentAt(Math.min(at, 0.999)).setY(0).normalize())) return false;
     }
     return true;
   }
@@ -359,46 +369,67 @@ export class Freighters {
   }
 }
 
-type Visit = Pick<Ship, "arrival" | "departure" | "arrivalLength" | "departureLength" | "turn">;
-
-/** Seconds from the start of a visit until the ship has sailed off the map. */
-function visitLength(ship: Visit) {
-  return sailTime(ship.arrivalLength) + MOOR_TIME + (ship.turn ? ship.turn.asternTime + ship.turn.pivotTime : 0) + departureTime(ship.departureLength);
-}
+type Visit = Pick<Ship, "segments" | "length">;
 
 /** Where a ship is `clock` seconds into its visit, or null before it sets off or after it has gone. */
 function poseAt(ship: Visit, clock: number): Pose | null {
-  if (clock < 0) return null;
-  const inbound = sailTime(ship.arrivalLength);
-  const along = (path: THREE.Curve<THREE.Vector3>, progress: number, speed: number): Pose => {
-    const at = Math.max(0, Math.min(1, progress));
-    return { position: path.getPointAt(at), heading: path.getTangentAt(Math.min(at, 0.999)).setY(0).normalize(), speed };
-  };
-  if (clock < inbound) {
-    const { distance, speed } = arrivalAt(ship.arrivalLength, clock);
-    return along(ship.arrival, distance / ship.arrivalLength, speed);
+  if (clock < 0 || clock > ship.length) return null;
+  let t = clock;
+  for (const segment of ship.segments) {
+    if (t <= segment.time) return segment.at(t);
+    t -= segment.time;
   }
-  // Moored, lying along the berth the way it came in.
-  if (clock < inbound + MOOR_TIME) return along(ship.arrival, 1, 0);
-  let leaving = clock - inbound - MOOR_TIME;
-  if (ship.turn) {
-    const { astern, asternTime, pivot, from, to, pivotTime } = ship.turn;
-    const ease = (u: number) => u * u * (3 - 2 * u);
-    if (leaving < asternTime) {
-      // Backing out: moving along the run while still facing the dock's closed side.
-      const pose = along(astern, ease(leaving / asternTime), 0.15);
-      return { ...pose, heading: pose.heading.negate() };
-    }
-    leaving -= asternTime;
-    if (leaving < pivotTime) {
-      const angle = from + (to - from) * ease(leaving / pivotTime);
-      return { position: pivot.clone(), heading: new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)), speed: 0.1 };
-    }
-    leaving -= pivotTime;
-  }
-  if (leaving > departureTime(ship.departureLength)) return null;
-  const { distance, speed } = departureAt(ship.departureLength, leaving);
-  return along(ship.departure, distance / ship.departureLength, speed);
+  const last = ship.segments[ship.segments.length - 1];
+  return last.at(last.time);
+}
+
+const ease = (u: number) => u * u * (3 - 2 * u);
+const along = (path: THREE.Curve<THREE.Vector3>, progress: number, speed: number): Pose => {
+  const at = Math.max(0, Math.min(1, progress));
+  return { position: path.getPointAt(at), heading: path.getTangentAt(Math.min(at, 0.999)).setY(0).normalize(), speed };
+};
+const endPose = (path: THREE.Curve<THREE.Vector3>): Pose => ({ ...along(path, 1, 0), speed: 0 });
+
+/** Sailing in from the open sea at cruising speed, slowing to a stop at the end. */
+function sailIn(path: THREE.Curve<THREE.Vector3>): Segment {
+  const length = path.getLength();
+  return { time: sailTime(length), at: (t) => { const { distance, speed } = arrivalAt(length, t); return along(path, distance / length, speed); } };
+}
+
+/** Getting under way from a standstill and sailing off the map. */
+function sailOut(path: THREE.Curve<THREE.Vector3>): Segment {
+  const length = path.getLength();
+  return { time: departureTime(length), at: (t) => { const { distance, speed } = departureAt(length, t); return along(path, distance / length, speed); } };
+}
+
+/** Tied up at the berth while cargo is loaded. */
+function moor(pose: Pose): Segment {
+  return { time: MOOR_TIME, at: () => ({ position: pose.position.clone(), heading: pose.heading.clone(), speed: 0 }) };
+}
+
+/** Backing slowly along a path while still facing the way it came. */
+function astern(path: THREE.Curve<THREE.Vector3>): Segment {
+  const time = path.getLength() / ASTERN_SPEED + 2;
+  return { time, at: (t) => { const pose = along(path, ease(t / time), 0.15); return { ...pose, heading: pose.heading.negate() }; } };
+}
+
+/** Turning on the spot from one heading to another, the short way round. */
+function pivot(at: THREE.Vector3, fromHeading: THREE.Vector3, toHeading: THREE.Vector3): Segment {
+  const from = Math.atan2(fromHeading.x, fromHeading.z);
+  let to = Math.atan2(toHeading.x, toHeading.z);
+  while (to - from > Math.PI) to -= Math.PI * 2;
+  while (to - from < -Math.PI) to += Math.PI * 2;
+  const time = Math.abs(to - from) / PIVOT_RATE + 1;
+  return { time, at: (t) => {
+    const angle = from + (to - from) * ease(Math.min(1, t / time));
+    return { position: at.clone(), heading: new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)), speed: 0.1 };
+  } };
+}
+
+/** Easing sideways (tugs alongside), keeping the same heading. */
+function slide(from: THREE.Vector3, to: THREE.Vector3, heading: THREE.Vector3): Segment {
+  const time = from.distanceTo(to) / SLIDE_SPEED + 2;
+  return { time, at: (t) => ({ position: from.clone().lerp(to, ease(Math.min(1, t / time))), heading: heading.clone(), speed: 0.05 }) };
 }
 
 /** Whether two hulls (each covered by circles along its keel) come closer than SHIP_SEPARATION. */
