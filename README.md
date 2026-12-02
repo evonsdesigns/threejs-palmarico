@@ -70,7 +70,8 @@ until it is finished. Construction Office laborers walk to the site and work on 
 only advances while its laborers are standing on it**, never from afar. They fell any
 trees on the footprint, level the ground and then raise the structure under
 scaffolding: the building goes up from the ground in six courses, never stretched or
-popped into place. A new farm's fields start as bare tilled soil and the crop grows in
+popped into place. After dark each site's two work lights cast warm pools over part of
+the lot, leaving its far corners in shadow. A new farm's fields start as bare tilled soil and the crop grows in
 over three months; **the first harvest comes only when it is grown**, including the
 starting farm. While the crop grows, residents live off the food they have on hand,
 which counts toward approval in place of the missing harvest. Each site takes up to 8 laborers, so several offices build several

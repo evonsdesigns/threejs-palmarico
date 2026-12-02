@@ -29,6 +29,7 @@ import type { WorldBuilding } from "../logic/game";
 import { parseWorldSave, type WorldSave } from "../logic/world-save";
 import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
+import { WorkLights } from "./work-lights";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
@@ -78,6 +79,7 @@ class GameScene {
 
   private readonly scene = new THREE.Scene();
   private readonly buildingLights = new BuildingLights(this.scene);
+  private readonly workLights = new WorkLights(this.scene);
   private readonly interiors = new InteriorOccupants(this.scene);
   private readonly renderer = (() => {
     const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -403,6 +405,7 @@ class GameScene {
     this.ambientLight.color.copy(this.nightAmbient).lerp(this.dayAmbient, daylight);
     this.ambientLight.groundColor.copy(this.nightGround).lerp(this.dayGround, daylight);
     this.buildingLights.update(daylight, this.controls.target);
+    this.workLights.update(daylight, this.controls.target, this.placedModels.filter((model) => model?.userData.underConstruction));
     this.interiors.update(delta, this.residents.insideCounts(), game.getSnapshot().placed, (index) => this.placedModels[index], daylight);
     if (this.water) this.water.setDaylight(daylight);
   }
@@ -534,7 +537,8 @@ class GameScene {
 
   private disposeBuilding(group: THREE.Group) {
     group.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
+      // Shared parts (work lights) outlive any one building.
+      if (child instanceof THREE.Mesh && !child.userData.shared) {
         child.geometry.dispose();
         const materials = Array.isArray(child.material) ? child.material : [child.material];
         materials.forEach((material) => material.dispose());
@@ -593,7 +597,7 @@ class GameScene {
     setUpgradeAdditions(finished, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
     const model = building.underConstruction || building.demolishing ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
+      if (child instanceof THREE.Mesh && !child.userData.noShadow) {
         child.castShadow = true;
         child.receiveShadow = true;
       }

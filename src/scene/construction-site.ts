@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GRID_TILE_SIZE } from "../logic/grid";
 import type { ConstructionPhase } from "../logic/construction";
+import { createWorkLights } from "./work-lights";
 
 const timber = new THREE.MeshStandardMaterial({ color: 0x9a7448, roughness: 0.9 });
 const stake = new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.8 });
@@ -74,6 +75,11 @@ export function createConstructionSite(structure: THREE.Group, sizeX: number, si
     }
   }
   site.add(scaffold);
+
+  // A couple of work lights at opposite corners light part of the lot after dark.
+  const workLights = createWorkLights(width, depth);
+  workLights.traverse((child) => { child.userData.shared = true; });
+  site.add(workLights);
 
   // Each site owns copies of the structure's materials so its clipping plane hides only its unbuilt part.
   const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
