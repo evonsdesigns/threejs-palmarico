@@ -5,6 +5,29 @@ import { chartSea, routeToOpenSea } from "../src/scene/sea-routes.ts";
 import { Freighters } from "../src/scene/ships.ts";
 import { buildings } from "../src/logic/game.ts";
 
+/** Whether a world point lies on a dock's 24 × 16 footprint. */
+function onDock(dock, x, z) {
+  const rotation = dock.rotation ?? 0;
+  const fx = Math.sin(rotation * Math.PI / 2);
+  const fz = Math.cos(rotation * Math.PI / 2);
+  const dx = x - dock.x;
+  const dz = z - dock.z;
+  return Math.abs(dx * fx + dz * fz) < 8 && Math.abs(dx * fz - dz * fx) < 12;
+}
+
+/** Whether a dock-footprint corner pokes into the hull at its pose (catches the dock's edge between hull samples). */
+function dockInHull(dock, ship) {
+  const rotation = dock.rotation ?? 0;
+  const fx = Math.sin(rotation * Math.PI / 2);
+  const fz = Math.cos(rotation * Math.PI / 2);
+  const local = (x, z) => ship.worldToLocal(new THREE.Vector3(x, ship.position.y, z));
+  for (const [a, b] of [[8, 12], [8, -12], [-8, 12], [-8, -12], [8, 0], [-8, 0], [0, 12], [0, -12]]) {
+    const p = local(dock.x + fx * a + fz * b, dock.z + fz * a - fx * b);
+    if (Math.abs(p.x) < 2.5 && Math.abs(p.z) < 12) return true;
+  }
+  return false;
+}
+
 /** Bow, stern, both beams and the quarters of a 24 × 5 freighter at its current pose. */
 function hullPoints(ship) {
   const points = [];
@@ -85,16 +108,71 @@ test("on generated islands, freighters reach every legal dock without any part o
       served++;
       const ship = scene.children[0];
       let aground = 0;
-      for (let step = 0; step < 6000 && freighters.count; step++) {
+      let struck = 0;
+      let still = 0;
+      let last = ship.position.clone();
+      let lastHeading = null;
+      let moored = false;
+      for (let step = 0; step < 8000 && freighters.count; step++) {
         freighters.update(0.1);
+        if (!ship.visible) continue;
         ship.updateMatrixWorld();
         // Any part of the hull over ground above the waterline is aground.
         if (hullPoints(ship).some((p) => height(p.x, p.z) > 0)) aground++;
+        if (hullPoints(ship).some((p) => onDock(dock, p.x, p.z)) || dockInHull(dock, ship)) struck++;
+        // Moored (not moving): the hull lies parallel to the dock's sea edge.
+        // (A ship pivoting in open water also stands still, but its heading keeps changing.)
+        const heading = new THREE.Vector3(0, 0, 1).applyQuaternion(ship.quaternion).setY(0).normalize();
+        const steady = lastHeading && heading.dot(lastHeading) > 0.99999;
+        lastHeading = heading;
+        // Ships stay moored for seconds; a pivot never holds one heading that long.
+        if (Math.hypot(ship.position.x - last.x, ship.position.z - last.z) < 1e-6 && steady) still++;
+        else still = 0;
+        if (still > 20) {
+          const front = new THREE.Vector3(Math.sin(dock.rotation * Math.PI / 2), 0, Math.cos(dock.rotation * Math.PI / 2));
+          assert.ok(Math.abs(heading.dot(front)) < 0.06, `${shape} seed ${seed}: moored ship lines up with the dock`);
+          moored = true;
+        }
+        last = ship.position.clone();
       }
       assert.equal(aground, 0, `${shape} seed ${seed}, dock at (${dock.x}, ${dock.z}) facing ${dock.rotation}: hull over land`);
+      assert.equal(struck, 0, `${shape} seed ${seed}, dock at (${dock.x}, ${dock.z}): hull ran into the dock`);
+      assert.ok(moored, "the ship moored");
       assert.equal(freighters.count, 0);
     }
   }
   assert.ok(checked >= 20, `${checked} legal docks found`);
   assert.ok(served >= checked * 0.85, `only ${served} of ${checked} legal docks got a ship`);
+});
+
+test("cargo ships never meet: one waits at sea until the lanes and berth are clear", () => {
+  const scene = new THREE.Scene();
+  // Open sea east of x = 40; two docks side by side on that shore.
+  const freighters = new Freighters(scene, (x) => x > 40 ? -10 : 2, 400);
+  const docks = [{ id: 1, type: "dock", x: 34, z: 0, rotation: 1 }, { id: 2, type: "dock", x: 34, z: 40, rotation: 1 }];
+  const call = (month) => freighters.sync({ placed: docks, buildingOperation: [1, 1], lastTrade: { month, exports: 1, imports: 0, airCargo: false, freighter: true } });
+  call(1);
+  // A second freighter calls while the first ships are still about: more ships for the same berths.
+  for (let i = 0; i < 40; i++) freighters.update(0.1);
+  call(2);
+  assert.equal(freighters.count, 4);
+  const ships = scene.children.filter((child) => child.isGroup || child.type === "Group");
+  let meetings = 0;
+  for (let step = 0; step < 12000 && freighters.count; step++) {
+    freighters.update(0.1);
+    const visible = ships.filter((ship) => ship.visible && ship.parent);
+    for (const ship of visible) ship.updateMatrixWorld();
+    for (let a = 0; a < visible.length; a++) {
+      for (let b = a + 1; b < visible.length; b++) {
+        // Hull outlines (24 × 5) must never overlap.
+        const inside = hullPoints(visible[a]).some((p) => {
+          const local = visible[b].worldToLocal(p.clone());
+          return Math.abs(local.x) < 2.5 && Math.abs(local.z) < 12;
+        });
+        if (inside) meetings++;
+      }
+    }
+  }
+  assert.equal(meetings, 0, "no two hulls ever overlap");
+  assert.equal(freighters.count, 0, "every ship got its turn and sailed away");
 });
