@@ -299,6 +299,7 @@ class GameScene {
     this.applyGraphics(loadGraphicsQuality());
     // Deferred so the game never updates in the middle of the residents' own sync.
     this.residents.onUnreachable = (buildingId) => queueMicrotask(() => buildingId === null ? game.clearUnreachable() : game.reportUnreachable(buildingId));
+    this.residents.onCrewOnSite = (citizenIds) => queueMicrotask(() => game.setLaborersOnSite(citizenIds));
     this.scene.add(this.ambientLight);
     this.updateDaylight(0);
     this.footprintOutline.visible = false;

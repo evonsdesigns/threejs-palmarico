@@ -45,11 +45,15 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
   }
   const unreachable = state.unreachableBuildings?.includes(building.id) ?? false;
   if (building.underConstruction) {
-    const crew = constructionCrews(state).laborers.get(building.id) ?? 0;
+    const crews = constructionCrews(state);
+    const crew = crews.laborers.get(building.id) ?? 0;
+    const working = crews.onSite.get(building.id) ?? 0;
     issues.push(unreachable
       ? { label: "Builders can't reach it", tone: "stopped", detail: "Laborers found no walking path to this site, so work has stopped.", fix: "Clear buildings or trees around it, or lay a road to it." }
       : crew > 0
-      ? { label: "Under construction", tone: "stopped", detail: `${crew} laborer${crew === 1 ? " is" : "s are"} building it; it provides nothing until it is finished.` }
+      ? { label: "Under construction", tone: "stopped", detail: working > 0
+        ? `${working} of ${crew} laborer${crew === 1 ? " is" : "s are"} on site building it; it provides nothing until it is finished.`
+        : `${crew} laborer${crew === 1 ? " is" : "s are"} assigned, but none is on site yet; work only advances while they are there.` }
       : { label: "Waiting for builders", tone: "stopped", detail: "No construction crew is working here yet.", fix: "Build or staff a Construction Office, or give this site high priority." });
     return finish("Under construction");
   }

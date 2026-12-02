@@ -557,6 +557,11 @@ export interface GameSnapshot {
    * them from afar.
    */
   unreachableBuildings: number[];
+  /**
+   * Citizen IDs of laborers the scene sees working on a construction site right now, or null
+   * when no scene is tracking them (then crews count as present). Never saved.
+   */
+  laborersOnSite: number[] | null;
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -982,7 +987,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1020,6 +1025,14 @@ export class GameState {
     });
   }
 
+  /** The scene reports which laborers are standing on a site, hammer in hand. */
+  setLaborersOnSite(citizenIds: readonly number[]) {
+    const next = [...citizenIds].sort((a, b) => a - b);
+    const current = this.state.laborersOnSite;
+    if (current && current.length === next.length && current.every((id, index) => id === next[index])) return;
+    this.update({ laborersOnSite: next });
+  }
+
   /** The map changed, so every building is worth trying to reach again. */
   clearUnreachable() {
     if (this.state.unreachableBuildings.length) this.update({ unreachableBuildings: [] });
@@ -1052,7 +1065,7 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [],
+      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null,
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };

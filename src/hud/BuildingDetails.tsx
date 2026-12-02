@@ -114,6 +114,7 @@ const BuildingDetails: React.FC = () => {
             const fraction = constructionFraction(site);
             const phase = constructionPhase(site);
             const laborers = crews.laborers.get(site.buildingId) ?? 0;
+            const working = crews.onSite.get(site.buildingId) ?? 0;
             const eta = constructionEta(site, crews.rates.get(site.buildingId) ?? 0, crews.baseRates.get(site.buildingId) ?? 0);
             const position = constructionQueue(state.constructionSites).findIndex((entry) => entry.buildingId === site.buildingId) + 1;
             return (
@@ -125,10 +126,11 @@ const BuildingDetails: React.FC = () => {
                 <dl className="inspection-metrics">
                   <div><dt>Queue position</dt><dd>{position} of {state.constructionSites.length}{site.priority ? " (priority)" : ""}</dd></div>
                   <div><dt>Crew</dt><dd>{crews.palaceCrewSite === site.buildingId ? `Palace crew (${laborers})` : `${laborers} / ${constructionCrewLimit} laborers`}</dd></div>
-                  <div><dt>Estimated time</dt><dd>{eta === null ? "Waiting for laborers" : eta < 1 ? "Under a month" : `${Math.ceil(eta)} month(s)`}</dd></div>
+                  <div><dt>On site now</dt><dd>{working} of {laborers}</dd></div>
+                  <div><dt>Estimated time</dt><dd>{laborers === 0 ? "Waiting for laborers" : eta === null ? "Paused until the crew arrives" : eta < 1 ? "Under a month" : `${Math.ceil(eta)} month(s)`}</dd></div>
                   <div><dt>Points</dt><dd>{Math.floor(site.progress)} / {site.clearing + site.preparation + site.structure}</dd></div>
                 </dl>
-                {eta === null && <p className="inspection-note" role="status">No crew is working here. Build or staff a Construction Office, or give this site priority.</p>}
+                {laborers === 0 && <p className="inspection-note" role="status">No crew is working here. Build or staff a Construction Office, or give this site priority.</p>}
                 {site.demolition ? <p className="inspection-note">The building keeps working until the crew has taken it down; anyone still living here is then evicted. Demolition takes about {Math.round(demolitionShare * 100)}% of the work of building it (estimate).</p>
                   : <p className="inspection-note">Unfinished buildings provide no jobs, housing, services or production. {site.clearing > 0 ? "Trees are felled first, then " : ""}the ground is leveled before the structure rises; laborer experience speeds only the structure. Points and rates are Palmarico estimates.</p>}
                 <label className="inspection-checkbox">

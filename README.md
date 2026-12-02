@@ -66,7 +66,8 @@ substations are exempt and may stand right beside anything.
 
 On a normal island each new building (except roads and automatic shacks) starts
 as a **construction site** and provides no jobs, housing, services or production
-until it is finished. Construction Office laborers walk to the site, fell any
+until it is finished. Construction Office laborers walk to the site and work on it with hammers; **a site
+only advances while its laborers are standing on it**, never from afar. They fell any
 trees on the footprint, level the ground and then raise the structure under
 scaffolding: the building goes up from the ground in six courses, never stretched or
 popped into place. A new farm's fields start as bare tilled soil and the crop grows in
@@ -75,9 +76,10 @@ starting farm. While the crop grows, residents live off the food they have on ha
 which counts toward approval in place of the missing harvest. Each site takes up to 8 laborers, so several offices build several
 sites at once; experienced laborers raise structures faster, while clearing and
 leveling run at the same rate for everyone. Without a staffed Construction Office
-a small palace crew (2 laborers) slowly builds the first site in the queue, so a
+the palace drafts two jobless adults who walk out and slowly build the first site in
+the queue, so a
 Construction Office is a sensible first project. Inspect a site to see its phase,
-progress, crew and estimated time, tick **High priority** to move it to the front
+progress, crew, how many laborers are on site right now and estimated time, tick **High priority** to move it to the front
 of the queue, or **Cancel construction** to refund the unspent share of its price.
 Construction points, laborer rates and refunds are Palmarico estimates. Islands
 saved before construction sites existed keep instant completion until you choose

@@ -213,7 +213,9 @@ actual attendance and operating output agree; education is not allocated twice.
   New normal islands mark sites at placement; trees are felled during the clearing
   phase, then the pad is leveled and the structure rises under scaffolding. Office
   laborers are real citizens dispatched to the site, and a completed site dwell counts
-  as a work shift. Terrain is still reserved/graded at placement (the preparation
+  as a work shift. Progress counts only laborers the scene sees standing on the site,
+  each swinging a hammer; the palace crew is two drafted jobless adults who walk out
+  too. Terrain is still reserved/graded at placement (the preparation
   phase is a labor delay), and commute distance does not yet slow crews.
 - [x] Add construction-office assignments, queues, priorities and progress/status
   inspection. Incomplete buildings must not produce or provide services.

@@ -1,5 +1,6 @@
 import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { rotatedTiles } from "./grid";
+import { canWork } from "./households";
 import { workConditionOutput } from "./work-conditions";
 
 /**
@@ -112,12 +113,15 @@ export interface ConstructionCrews {
   baseRates: Map<number, number>;
   /** Individual laborers dispatched to a site: citizen ID to building ID. */
   assignments: Map<number, number>;
+  /** Laborers physically working on each site right now, by building ID. */
+  onSite: Map<number, number>;
   /** Site the palace crew is working on, if no office crew is available. */
   palaceCrewSite: number | null;
 }
 
 type CrewState = Pick<GameSnapshot, "placed" | "constructionSites" | "employmentMode" | "citizenIds"
-  | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners"> & Partial<Pick<GameSnapshot, "unreachableBuildings">>;
+  | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners">
+  & Partial<Pick<GameSnapshot, "unreachableBuildings" | "laborersOnSite" | "citizenSchools" | "lifeMode" | "citizenProfiles" | "month" | "year">>;
 
 /** Estimated building-phase speed from the office's retained laborer experience (max 2.5x). */
 export function laborerSkillMultiplier(skill: number): number {
@@ -126,7 +130,7 @@ export function laborerSkillMultiplier(skill: number): number {
 
 export function constructionCrews(state: CrewState): ConstructionCrews {
   const crews: ConstructionCrews = {
-    laborers: new Map(), rates: new Map(), baseRates: new Map(), assignments: new Map(), palaceCrewSite: null,
+    laborers: new Map(), rates: new Map(), baseRates: new Map(), assignments: new Map(), onSite: new Map(), palaceCrewSite: null,
   };
   // Sites nobody can walk to are left alone rather than built from afar.
   const blocked = new Set(state.unreachableBuildings ?? []);
@@ -150,27 +154,49 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
       for (let i = 0; i < count; i++) workforce.push({ citizenId: null, multiplier: 1, pace: workConditionOutput(state.placed[index]) });
     }
   }
+  const palace = state.placed.some((building) => building.type === "palace");
+  // Without an office crew, the palace drafts idle adults to walk out and build the first site.
+  let palaceCrew = false;
+  if (!workforce.length && palace && state.employmentMode === "individual") {
+    const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
+    for (const id of [...state.citizenIds].sort((a, b) => a - b)) {
+      if (workforce.length >= palaceCrewLaborers) break;
+      if (state.citizenWorkplaces[id] !== null || (state.citizenSchools?.[id] ?? null) !== null || detained.has(id)) continue;
+      if (state.lifeMode && state.citizenProfiles && state.month !== undefined && state.year !== undefined
+        && !canWork({ lifeMode: state.lifeMode, citizenProfiles: state.citizenProfiles, month: state.month, year: state.year }, id)) continue;
+      workforce.push({ citizenId: id, multiplier: 1, pace: 1 });
+    }
+    palaceCrew = workforce.length > 0;
+  }
+  // Once the scene reports who is standing on the sites, only those laborers make progress.
+  const present = state.laborersOnSite ? new Set(state.laborersOnSite) : null;
   if (!workforce.length) {
-    if (!state.placed.some((building) => building.type === "palace")) return crews;
+    // An abstract palace crew only stands in when nobody's footsteps are being tracked.
+    if (!palace || present) return crews;
     const site = queue[0];
     crews.palaceCrewSite = site.buildingId;
     crews.laborers.set(site.buildingId, palaceCrewLaborers);
     crews.rates.set(site.buildingId, palaceCrewLaborers * laborerPointsPerMonth);
     crews.baseRates.set(site.buildingId, palaceCrewLaborers * laborerPointsPerMonth);
+    crews.onSite.set(site.buildingId, palaceCrewLaborers);
     return crews;
   }
+  if (palaceCrew) crews.palaceCrewSite = queue[0].buildingId;
   let next = 0;
   for (const site of queue) {
     let count = 0;
     while (count < constructionCrewLimit && next < workforce.length) {
       const laborer = workforce[next++];
       count++;
+      if (laborer.citizenId !== null) crews.assignments.set(laborer.citizenId, site.buildingId);
+      // A laborer still walking over, resting at home or at a service builds nothing.
+      if (present && laborer.citizenId !== null && !present.has(laborer.citizenId)) continue;
+      crews.onSite.set(site.buildingId, (crews.onSite.get(site.buildingId) ?? 0) + 1);
       crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * laborer.pace * laborerPointsPerMonth);
       crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + laborer.pace * laborerPointsPerMonth);
-      if (laborer.citizenId !== null) crews.assignments.set(laborer.citizenId, site.buildingId);
     }
     if (count) crews.laborers.set(site.buildingId, count);
-    if (next >= workforce.length) break;
+    if (next >= workforce.length || palaceCrew) break;
   }
   return crews;
 }

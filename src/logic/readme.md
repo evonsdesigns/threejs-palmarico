@@ -84,7 +84,11 @@ employment each laborer is a real citizen, dispatched in `planCitizenAssignments
 through `ResidentPlan.site`; completing a site dwell counts as a shift for their office.
 A laborer completes 40 points a month; the office's retained experience multiplies
 the structure phase by `1 + skill/10` (up to 2.5×) but not clearing or leveling. With
-no working office a 2-laborer palace crew works on the first queued site. Labor is
+no working office the palace drafts up to 2 idle working-age citizens (individual
+employment) for the first queued site; pooled islands keep an abstract 2-laborer crew.
+The scene reports who is physically on a site through `setLaborersOnSite()` (the
+transient `laborersOnSite` snapshot field); once it is non-null only those laborers add
+points, and `ConstructionCrews.onSite` counts them. Headless games leave it null. Labor is
 applied in fifth-of-a-month steps during `advanceTime` and the remainder in
 `advanceMonth`, so it is never applied twice; loading resumes from the saved partial
 month. Finished sites drop the flag and recalculate in one update.

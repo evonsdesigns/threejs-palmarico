@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { GameState } from "../src/logic/game.ts";
+import { constructionCrews } from "../src/logic/construction.ts";
+import { buildingStatus } from "../src/logic/building-status.ts";
+import { Residents } from "../src/scene/residents.ts";
+
+function island() {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "sites", life: "adults", money: 100000 });
+  assert.ok(game.place("market", 0, 60));
+  const index = game.getSnapshot().placed.length - 1;
+  return { game, index, id: game.getSnapshot().placed[index].id };
+}
+
+const progress = (game, id) => game.getSnapshot().constructionSites.find((site) => site.buildingId === id).progress;
+
+test("without an office the palace drafts idle adults who must walk to the site", () => {
+  const { game, id } = island();
+  const crews = constructionCrews(game.getSnapshot());
+  assert.equal(crews.palaceCrewSite, id);
+  const drafted = [...crews.assignments].filter(([, site]) => site === id).map(([citizen]) => citizen);
+  assert.equal(drafted.length, 2, "two real citizens are sent out");
+  for (const citizen of drafted) assert.equal(game.getSnapshot().citizenWorkplaces[citizen], null, "only the jobless are drafted");
+});
+
+test("a site only advances while its laborers are physically on it", () => {
+  const { game, index, id } = island();
+  const drafted = [...constructionCrews(game.getSnapshot()).assignments.keys()];
+  game.setLaborersOnSite([]);
+  let crews = constructionCrews(game.getSnapshot());
+  assert.equal(crews.laborers.get(id), 2, "the crew is still assigned");
+  assert.equal(crews.rates.get(id) ?? 0, 0, "but builds nothing from afar");
+  assert.match(buildingStatus(game.getSnapshot(), index).issues[0].detail, /none is on site/);
+  const before = progress(game, id);
+  game.advanceTime(5);
+  assert.equal(progress(game, id), before, "a month passes with nobody on site and nothing is built");
+
+  game.setLaborersOnSite([drafted[0]]);
+  crews = constructionCrews(game.getSnapshot());
+  assert.equal(crews.onSite.get(id), 1);
+  assert.ok(crews.rates.get(id) > 0);
+  assert.match(buildingStatus(game.getSnapshot(), index).issues[0].detail, /1 of 2 laborers are on site/);
+  game.advanceTime(5);
+  assert.ok(progress(game, id) > before, "work resumes once someone is there");
+});
+
+test("presence is never saved; a restored island waits for the scene to report again", () => {
+  const { game } = island();
+  game.setLaborersOnSite([1]);
+  const save = game.createSave();
+  assert.equal("laborersOnSite" in save.state, false);
+  const loaded = new GameState();
+  loaded.restoreSave(save);
+  assert.equal(loaded.getSnapshot().laborersOnSite, null);
+});
+
+test("laborers on site swing a hammer and are reported to the game; it is put away when they leave", () => {
+  const { game, index } = island();
+  const state = game.getSnapshot();
+  const models = state.placed.map((building) => {
+    const model = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6));
+    model.position.set(building.x, 2, building.z);
+    return model;
+  });
+  const residents = new Residents(new THREE.Scene(), () => 2, [], (i) => models[i]);
+  const reports = [];
+  residents.onCrewOnSite = (ids) => reports.push(ids);
+  residents.sync(state);
+  const laborer = residents.people.find((person) => person.plan.site === index);
+  assert.ok(laborer, "a drafted citizen is planned to the site");
+  for (const person of residents.people) if (person !== laborer) person.wait = 10000;
+  const site = state.placed[index];
+  laborer.model.position.set(site.x - 9, 2, site.z);
+  laborer.step = 1;
+  laborer.wait = 0;
+  laborer.path = null;
+  for (let i = 0; i < 400 && laborer.working === null; i++) residents.update(0.05, game.getSnapshot());
+  assert.deepEqual(reports[0], [], "the game hears at once that nobody is on site yet");
+  assert.equal(laborer.working, index, "the laborer reaches the site and starts work");
+  assert.equal(laborer.hammer.visible, true);
+  assert.deepEqual(reports.at(-1), [laborer.model.userData.citizenId]);
+
+  const angles = [];
+  for (let i = 0; i < 30; i++) {
+    residents.update(0.05, game.getSnapshot());
+    angles.push(laborer.limbs[3].rotation.x);
+  }
+  assert.ok(Math.min(...angles) < -2.2 && Math.max(...angles) > -1.2, "the arm raises the hammer overhead and brings it down");
+
+  laborer.wait = 0.01;
+  for (let i = 0; i < 3; i++) residents.update(0.05, game.getSnapshot());
+  assert.equal(laborer.working, null);
+  assert.equal(laborer.hammer.visible, false);
+  assert.deepEqual(reports.at(-1), [], "the game hears that nobody is on site any more");
+});

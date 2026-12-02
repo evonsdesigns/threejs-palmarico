@@ -52,6 +52,10 @@ interface Resident {
   tag: THREE.Mesh;
   /** Info-mode rating arrow over the head, colored red to green. */
   arrow: THREE.Mesh;
+  /** Hammer carried in the right hand, shown only while working on a construction site. */
+  hammer: THREE.Group;
+  /** Building index of the construction site this laborer is working on right now. */
+  working: number | null;
 }
 
 export class Residents {
@@ -112,6 +116,14 @@ export class Residents {
   private readonly leg = new THREE.CylinderGeometry(0.1, 0.075, 0.58, 8);
   private readonly skirt = new THREE.CylinderGeometry(0.2, 0.31, 0.58, 12);
   private readonly hand = new THREE.SphereGeometry(0.065, 8, 6);
+  private readonly hammerHandle = new THREE.BoxGeometry(0.045, 0.42, 0.045);
+  private readonly hammerHead = new THREE.BoxGeometry(0.1, 0.1, 0.24);
+  private readonly hammerWood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.9 });
+  private readonly hammerIron = new THREE.MeshStandardMaterial({ color: 0x55585c, metalness: 0.6, roughness: 0.45 });
+  /** Laborers last reported to the game as working on a site. */
+  private reportedCrew: string | null = null;
+  /** Told the citizen IDs of laborers working on construction sites whenever that set changes. */
+  onCrewOnSite: ((citizenIds: number[]) => void) | null = null;
   private readonly shoe = new THREE.SphereGeometry(0.1, 8, 6);
   private readonly faceDetail = new THREE.SphereGeometry(0.022, 8, 6);
   private readonly hatBrim = new THREE.CylinderGeometry(0.4, 0.4, 0.045, 16);
@@ -586,11 +598,14 @@ export class Residents {
       const { home, work } = person.plan;
       const school = person.plan.school ?? null;
       if (home === null) return;
+      if (person.working !== null && !this.siteActive(state, person.working)) person.wait = 0;
       if (person.wait > 0) {
         person.wait = Math.max(0, person.wait - delta);
-        person.limbs.forEach((limb) => { limb.rotation.x = 0; });
+        if (person.working !== null) this.swingHammer(person, delta);
+        else person.limbs.forEach((limb) => { limb.rotation.x = 0; });
         return;
       }
+      if (person.working !== null) this.stopWorking(person);
       if (person.visit) {
         events.push(person.visit);
         person.visit = null;
@@ -607,7 +622,7 @@ export class Residents {
       const route = [home, school ?? site ?? work ?? home, home, service ?? home];
       if (person.path === null) {
         const buildingIndex = route[person.step];
-        const roaming = (person.step === 1 && work === null && school === null) || (person.step === 3 && service === null);
+        const roaming = (person.step === 1 && work === null && school === null && site === null) || (person.step === 3 && service === null);
         if (!roaming && person.unreachable.has(buildingIndex)) {
           person.step = (person.step + 1) % route.length;
           person.wait = 1;
@@ -730,13 +745,14 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
-            const roaming = (person.step === 1 && work === null && school === null) || (person.step === 3 && service === null);
+            const roaming = (person.step === 1 && work === null && school === null && site === null) || (person.step === 3 && service === null);
             const housing = buildings.find((item) => item.id === state.placed[arrivedAt].type)!.housing > 0;
             const canEnter = !roaming && (arrivedAt === home ? housing : !housing);
             const serviceVisit = person.step === 3 && !roaming;
             const schoolVisit = person.step === 1 && school !== null;
             const workVisit = person.step === 1 && school === null && work !== null;
-            const siteShift = workVisit && site !== null && arrivedAt === site;
+            // Office laborers and the palace's drafted helpers alike swing hammers on the site.
+            const siteShift = person.step === 1 && school === null && site !== null && arrivedAt === site && this.siteActive(state, site);
             if (arrivedAt === home) person.full.clear();
             // No queues: if every seat is taken, try the next best service, or head home.
             if (serviceVisit && canEnter && this.guestsInside(arrivedAt) >= citizenServiceCapacity(state, arrivedAt)) {
@@ -751,9 +767,14 @@ export class Residents {
             person.step = (person.step + 1) % route.length;
             person.avoiding = false;
             if (siteShift) {
-              // Laborers work outdoors on the site; a completed dwell counts as a shift for their office.
-              person.wait = 5 + this.random() * 4;
-              if (workAttendanceBlock(state, person.model.userData.citizenId, work) === null) {
+              // Laborers work outdoors on the site, hammering away; the site only advances while
+              // they are here, and a completed dwell counts as a shift for their office.
+              person.wait = 12 + this.random() * 6;
+              person.working = site;
+              person.hammer.visible = true;
+              const bounds = this.bounds[site];
+              person.model.rotation.y = Math.atan2((bounds.minX + bounds.maxX) / 2 - person.model.position.x, (bounds.minZ + bounds.maxZ) / 2 - person.model.position.z);
+              if (work !== null && workAttendanceBlock(state, person.model.userData.citizenId, work) === null) {
                 person.visit = { type: "work", citizenId: person.model.userData.citizenId, buildingIndex: work };
               }
             } else if (!canEnter) {
@@ -780,7 +801,45 @@ export class Residents {
     });
     events.push(...this.updateOrders(delta, state));
     this.syncSelection();
+    this.reportCrew();
     return events;
+  }
+
+  /** Whether a building still has construction or demolition work left. */
+  private siteActive(state: GameSnapshot, index: number): boolean {
+    const building = state.placed[index];
+    return !!building && state.constructionSites.some((site) => site.buildingId === building.id);
+  }
+
+  /** Raises the hammer slowly overhead and brings it down sharply, the other arm steadying the work. */
+  private swingHammer(person: Resident, delta: number) {
+    person.stride += delta * 1.4;
+    const phase = person.stride % 1;
+    const raised = -2.7;
+    const struck = -0.6;
+    const angle = phase < 0.7 ? struck + (raised - struck) * Math.sin(phase / 0.7 * Math.PI / 2) : raised + (struck - raised) * ((phase - 0.7) / 0.3) ** 2;
+    const [leftLeg, rightLeg, leftArm, rightArm] = person.limbs;
+    leftLeg.rotation.x = 0;
+    rightLeg.rotation.x = 0;
+    rightArm.rotation.x = angle;
+    leftArm.rotation.x = -0.75;
+    // A little dip of the whole body on each blow.
+    person.model.position.y = this.ground(person.model.position.x, person.model.position.z) - (phase > 0.95 ? 0.04 : 0);
+  }
+
+  private stopWorking(person: Resident) {
+    person.working = null;
+    person.hammer.visible = false;
+    person.limbs.forEach((limb) => { limb.rotation.x = 0; });
+  }
+
+  /** Tells the game which laborers are on a site, but only when that changes. */
+  private reportCrew() {
+    const ids = this.people.filter((person) => person.working !== null && !person.detained).map((person) => person.model.userData.citizenId as number).sort((a, b) => a - b);
+    const key = ids.join(",");
+    if (key === this.reportedCrew || !this.onCrewOnSite) return;
+    this.reportedCrew = key;
+    this.onCrewOnSite?.(ids);
   }
 
   private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[]) {
@@ -1164,7 +1223,18 @@ export class Residents {
       model.add(pivot);
       limbs.push(pivot);
     }
+    // The hammer sits in the right hand, its handle extending the arm and its head across the end.
+    const hammer = new THREE.Group();
+    const handle = new THREE.Mesh(this.hammerHandle, this.hammerWood);
+    handle.position.y = -0.17;
+    const hammerHead = new THREE.Mesh(this.hammerHead, this.hammerIron);
+    hammerHead.position.y = -0.36;
+    hammer.add(handle, hammerHead);
+    hammer.position.y = -0.54;
+    hammer.visible = false;
+    hammer.traverse((part) => { part.castShadow = true; });
+    limbs[3].add(hammer);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null };
   }
 }
