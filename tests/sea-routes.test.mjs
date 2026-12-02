@@ -5,6 +5,15 @@ import { chartSea, routeToOpenSea } from "../src/scene/sea-routes.ts";
 import { Freighters } from "../src/scene/ships.ts";
 import { buildings } from "../src/logic/game.ts";
 
+/** Bow, stern, both beams and the quarters of a 24 × 5 freighter at its current pose. */
+function hullPoints(ship) {
+  const points = [];
+  for (const [x, z] of [[0, 12], [0, -12], [2.5, 0], [-2.5, 0], [2.5, 8], [-2.5, 8], [2.5, -8], [-2.5, -8], [0, 0]]) {
+    points.push(ship.localToWorld(new THREE.Vector3(x, 0, z)));
+  }
+  return points;
+}
+
 /** A round island with a long peninsula reaching east, past a dock on the south coast. */
 const land = (x, z) => Math.hypot(x, z) < 200 || (x > 0 && x < 420 && Math.abs(z - 120) < 30);
 const isWater = (x, z) => !land(x, z);
@@ -24,7 +33,7 @@ test("routes out to sea never cross land and end beyond the map", () => {
 
 test("freighters steer around a peninsula to reach a dock tucked behind it", () => {
   const scene = new THREE.Scene();
-  const freighters = new Freighters(scene, isWater, 500);
+  const freighters = new Freighters(scene, (x, z) => land(x, z) ? 3 : -10, 500);
   // A dock on the island's east shore, facing east, just south of the peninsula's root.
   const depth = buildings.find((item) => item.id === "dock").tiles[1] * 4;
   const dock = { id: 1, type: "dock", x: 200 - depth / 2 + 2, z: 40, rotation: 1 };
@@ -33,46 +42,59 @@ test("freighters steer around a peninsula to reach a dock tucked behind it", () 
   let onLand = 0;
   for (let step = 0; step < 3000 && freighters.count; step++) {
     freighters.update(0.1);
-    if (land(ship.position.x, ship.position.z)) onLand++;
+    ship.updateMatrixWorld();
+    if (hullPoints(ship).some((p) => land(p.x, p.z))) onLand++;
   }
   assert.equal(onLand, 0, "the hull never touches land, in or out");
   assert.equal(freighters.count, 0);
 });
 
-test("on generated islands, freighters reach coastal docks without running aground", async () => {
+test("on generated islands, freighters reach every legal dock without any part of the hull over land", async () => {
   const { Terrain, islandShapes } = await import("../src/logic/terrain.ts");
-  const { GRID_TILE_SIZE } = await import("../src/logic/grid.ts");
-  const depth = buildings.find((item) => item.id === "dock").tiles[1] * GRID_TILE_SIZE;
+  const { footprintAt, footprintCenter, rotatedTiles } = await import("../src/logic/grid.ts");
+  const dockTiles = buildings.find((item) => item.id === "dock").tiles;
   let checked = 0;
+  let served = 0;
   for (const [seed, shape] of [[1959, "round"], [42, "twin"], [7, "long"], [99, "crescent"], [5, "jagged"]]) {
     assert.ok(islandShapes.includes(shape));
     const terrain = Terrain.generate(seed, 256, { shape });
     const height = (x, z) => terrain.heightAt(x, z) ?? -10;
-    const isWater = (x, z) => height(x, z) < -1.5;
-    // Walk out from the middle in each compass direction to the first deep water: a dock faces it there.
-    for (const rotation of [0, 1, 2, 3]) {
-      const fx = Math.round(Math.sin(rotation * Math.PI / 2));
-      const fz = Math.round(Math.cos(rotation * Math.PI / 2));
-      let r = 0;
-      while (r < 520 && !isWater(fx * r, fz * r)) r += 2;
-      if (r >= 520) continue;
-      const berth = { x: fx * (r + 4), z: fz * (r + 4) };
-      const dock = { id: 1, type: "dock", x: berth.x - fx * (depth / 2 + 6), z: berth.z - fz * (depth / 2 + 6), rotation };
+    // Walk out from the middle along several bearings to the first spot the game itself
+    // would accept a Dock facing the sea (back on dry land, front over water).
+    for (let bearing = 0; bearing < 8; bearing++) {
+      const angle = bearing * Math.PI / 4 + 0.3;
+      let dock = null;
+      for (let r = 0; r < 520 && !dock; r += 4) {
+        const x = Math.cos(angle) * r;
+        const z = Math.sin(angle) * r;
+        for (const rotation of [0, 1, 2, 3]) {
+          const footprint = footprintAt(x, z, ...rotatedTiles(dockTiles, rotation));
+          if (terrain.evaluate(footprint, rotation, true).error) continue;
+          const centre = footprintCenter(footprint);
+          dock = { id: 1, type: "dock", x: centre.x, z: centre.z, rotation };
+          break;
+        }
+      }
+      if (!dock) continue;
+      checked++;
       const scene = new THREE.Scene();
-      const freighters = new Freighters(scene, isWater, terrain.worldSize / 2);
+      const freighters = new Freighters(scene, height, terrain.worldSize / 2);
       freighters.sync({ placed: [dock], buildingOperation: [1], lastTrade: { month: 1, exports: 1, imports: 0, airCargo: false, freighter: true } });
       // A dock in a land-locked lagoon gets no ship at all.
       if (!freighters.count) continue;
+      served++;
       const ship = scene.children[0];
       let aground = 0;
       for (let step = 0; step < 6000 && freighters.count; step++) {
         freighters.update(0.1);
-        if (height(ship.position.x, ship.position.z) > -0.5) aground++;
+        ship.updateMatrixWorld();
+        // Any part of the hull over ground above the waterline is aground.
+        if (hullPoints(ship).some((p) => height(p.x, p.z) > 0)) aground++;
       }
-      assert.equal(aground, 0, `${shape} seed ${seed}, dock facing ${rotation}: hull over land`);
+      assert.equal(aground, 0, `${shape} seed ${seed}, dock at (${dock.x}, ${dock.z}) facing ${dock.rotation}: hull over land`);
       assert.equal(freighters.count, 0);
-      checked++;
     }
   }
-  assert.ok(checked >= 16, `only ${checked} of 20 coastal docks got a ship`);
+  assert.ok(checked >= 20, `${checked} legal docks found`);
+  assert.ok(served >= checked * 0.85, `only ${served} of ${checked} legal docks got a ship`);
 });

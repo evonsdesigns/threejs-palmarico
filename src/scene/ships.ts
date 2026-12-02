@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
 import { createFreighter, setShipLights, setWake } from "./freighter-model";
-import { chartSea, wetLine, routeToOpenSea, type SeaChart, type SeaPoint } from "./sea-routes";
+import { chartSea, corridor, routeToOpenSea, type SeaChart, type SeaPoint } from "./sea-routes";
 
 type Phase = "arriving" | "moored" | "leaving";
 
@@ -29,6 +29,12 @@ export const CRUISE_SPEED = 45;
 const HARBOUR_DISTANCE = 80;
 /** Straight run alongside the dock before mooring and after casting off. */
 const LEAD_IN = 45;
+/** Half the freighter's beam plus a little water, and half its length. */
+const HULL_HALF_WIDTH = 3.5;
+const HULL_HALF_LENGTH = 13;
+/** Sea bed depth for open-sea lanes, and the most the hull may draw alongside the dock. */
+const DEEP_WATER = -1.5;
+const AFLOAT = -0.4;
 
 /** Seconds to sail a route of `length`: cruising, then slowing (cubic ease) over the last stretch. */
 export function sailTime(length: number) {
@@ -72,16 +78,17 @@ export class Freighters {
   private lastTrade: GameSnapshot["lastTrade"] = null;
 
   private readonly scene: THREE.Scene;
-  private readonly isWater: (x: number, z: number) => boolean;
+  private readonly groundAt: (x: number, z: number) => number;
   private readonly extent: number;
 
   /**
-   * `isWater` says whether a world point is water deep enough to sail; `extent` is half the
-   * map's width, beyond which everything is open sea.
+   * `groundAt` is the sea bed or land height at a world point (0 is the waterline); `extent`
+   * is half the map's width, beyond which everything is open sea. Lanes at sea keep to deep
+   * water; alongside the dock the hull only needs to stay afloat, clear of any land.
    */
-  constructor(scene: THREE.Scene, isWater: (x: number, z: number) => boolean = () => true, extent = 300) {
+  constructor(scene: THREE.Scene, groundAt: (x: number, z: number) => number, extent: number) {
     this.scene = scene;
-    this.isWater = isWater;
+    this.groundAt = groundAt;
     this.extent = extent;
   }
 
@@ -94,7 +101,8 @@ export class Freighters {
     // fine chart for narrow inlets is only drawn if some dock needs it.
     const charted = new Map<boolean, SeaChart>();
     const chartAt = (fine: boolean) => {
-      if (!charted.has(fine)) charted.set(fine, fine ? chartSea(this.isWater, this.extent + 96, 4, 3) : chartSea(this.isWater, this.extent + 96));
+      const deep = (x: number, z: number) => this.groundAt(x, z) < DEEP_WATER;
+      if (!charted.has(fine)) charted.set(fine, fine ? chartSea(deep, this.extent + 96, 4, 3) : chartSea(deep, this.extent + 96));
       return charted.get(fine)!;
     };
     state.placed.forEach((building, index) => {
@@ -105,8 +113,14 @@ export class Freighters {
       const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
       // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
       // edge and carry on the same way, so the hull never runs into the pier.
-      const berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + 6);
-      const routes = this.routes(chartAt, berth, front, side);
+      // Moor 6 units off the dock's sea edge, or a little further out where the shore is
+      // too close for the whole hull to lie alongside in deep water.
+      let routes: ReturnType<Freighters["routes"]> = null;
+      let berth = new THREE.Vector3();
+      for (let gap = 6; gap <= 18 && !routes; gap += 3) {
+        berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
+        routes = this.routes(chartAt, berth, front, side);
+      }
       if (!routes) return;
       const { arrival, departure } = routes;
       const model = this.createShip();
@@ -181,33 +195,63 @@ export class Freighters {
   private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3) {
     const point = (vector: THREE.Vector3): SeaPoint => ({ x: vector.x, z: vector.z });
     const toVector = (p: SeaPoint) => new THREE.Vector3(p.x, 0, p.z);
+    const afloat = (x: number, z: number) => this.groundAt(x, z) < AFLOAT;
+    // Lead-in directions in order of preference: alongside either way, then straight in from offshore.
+    const approaches = [side.clone().negate(), side.clone(), front.clone()];
+    type Leg = { approach: number; run: number; offset: number; lane: SeaPoint[] };
+    const legs: Leg[] = [];
     for (const fine of [false, true]) {
-      const chart = chartAt(fine);
-      for (const run of [LEAD_IN, 30, 18]) {
-        // Lead-in directions in order of preference: alongside either way, then straight in from offshore.
-        const approaches = [side.clone().negate(), side.clone(), front.clone()];
-        const legs = approaches.map((direction) => {
-          const end = berth.clone().addScaledVector(direction, run).addScaledVector(front, direction === approaches[2] ? 0 : 2);
-          if (!wetLine(chart, point(berth), point(end))) return null;
-          const lane = routeToOpenSea(chart, point(end));
-          if (!lane) return null;
+      // Runs alongside may also angle in from offshore (`offset`), so the ship straightens out
+      // gradually instead of turning hard beside the shore.
+      for (const [run, offset] of [[LEAD_IN, 2], [LEAD_IN, 14], [60, 26], [30, 2], [30, 12], [18, 2]]) {
+        approaches.forEach((direction, approach) => {
+          if (approach === 2 && offset !== 2) return;
+          const end = berth.clone().addScaledVector(direction, run).addScaledVector(front, approach === 2 ? 0 : offset);
+          // The whole hull must fit along the run-in, from a ship-length beyond the berth to past its end.
+          if (!corridor(afloat, point(berth), point(end), HULL_HALF_WIDTH, HULL_HALF_LENGTH)) return;
+          const lane = routeToOpenSea(chartAt(fine), point(end));
+          if (!lane) return;
           // Where the lane joins right beside the lead-in point, skip it so the course has no jog.
-          const tidy = lane.length > 2 && Math.hypot(lane[1].x - lane[0].x, lane[1].z - lane[0].z) < 12 ? lane.slice(1) : lane;
-          return { direction, run, lane: tidy };
+          legs.push({ approach, run, offset: approach === 2 ? 0 : offset, lane: lane.length > 2 && Math.hypot(lane[1].x - lane[0].x, lane[1].z - lane[0].z) < 12 ? lane.slice(1) : lane });
         });
-        const inbound = legs.find((leg) => leg !== null);
-        if (!inbound) continue;
-        // Leave the same way the ship was heading if that side is open, else back the way it came.
-        const ahead = inbound.direction === approaches[0] ? legs[1] : inbound.direction === approaches[1] ? legs[0] : null;
-        const outbound = ahead ?? inbound;
-        const halfway = (leg: NonNullable<typeof inbound>) => berth.clone().addScaledVector(leg.direction, leg.run / 2).addScaledVector(front, leg.direction === approaches[2] ? 0 : 1);
-        return {
-          arrival: new THREE.CatmullRomCurve3([...[...inbound.lane].reverse().map(toVector), halfway(inbound), berth.clone()], false, "centripetal"),
-          departure: new THREE.CatmullRomCurve3([berth.clone(), halfway(outbound), ...outbound.lane.map(toVector)], false, "centripetal"),
-        };
+      }
+      // The fine chart is only drawn when the coarse one gives no way in.
+      if (legs.length) break;
+    }
+    // Halfway along the run the ship is already nearly parallel to the dock.
+    const halfway = (leg: Leg) => berth.clone().addScaledVector(approaches[leg.approach], leg.run / 2).addScaledVector(front, leg.offset / 4);
+    const arrivalOf = (leg: Leg) => new THREE.CatmullRomCurve3([...[...leg.lane].reverse().map(toVector), halfway(leg), berth.clone()], false, "centripetal");
+    const departureOf = (leg: Leg) => new THREE.CatmullRomCurve3([berth.clone(), halfway(leg), ...leg.lane.map(toVector)], false, "centripetal");
+    // Every candidate is sailed in advance with the full hull outline; any course that would
+    // put part of the ship over land, even swinging its stern on a turn, is thrown out.
+    for (const inbound of legs) {
+      const arrival = arrivalOf(inbound);
+      if (!this.hullClear(arrival, afloat)) continue;
+      // Leave the same way the ship was heading if that side is open, else back the way it came.
+      const ahead = inbound.approach === 0 ? 1 : inbound.approach === 1 ? 0 : -1;
+      for (const outbound of [...legs.filter((leg) => leg.approach === ahead), ...legs.filter((leg) => leg.approach !== ahead)]) {
+        const departure = departureOf(outbound);
+        if (this.hullClear(departure, afloat)) return { arrival, departure };
       }
     }
     return null;
+  }
+
+  /** Whether the whole hull stays afloat at every pose along a course, sampled every couple of units. */
+  private hullClear(course: THREE.Curve<THREE.Vector3>, afloat: (x: number, z: number) => boolean) {
+    const length = course.getLength();
+    const steps = Math.max(2, Math.ceil(length / 2));
+    const outline = [[0, HULL_HALF_LENGTH], [0, -HULL_HALF_LENGTH], [HULL_HALF_WIDTH, 0], [-HULL_HALF_WIDTH, 0],
+      [HULL_HALF_WIDTH, 8], [-HULL_HALF_WIDTH, 8], [HULL_HALF_WIDTH, -8], [-HULL_HALF_WIDTH, -8], [0, 0]];
+    for (let i = 0; i <= steps; i++) {
+      const at = Math.min(i / steps, 1);
+      const position = course.getPointAt(at);
+      const tangent = course.getTangentAt(Math.min(at, 0.999)).setY(0).normalize();
+      for (const [across, along] of outline) {
+        if (!afloat(position.x + tangent.x * along + tangent.z * across, position.z + tangent.z * along - tangent.x * across)) return false;
+      }
+    }
+    return true;
   }
 
   /** Removes every ship after loading a save; the loaded month's visit is not replayed. */

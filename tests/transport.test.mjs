@@ -102,7 +102,8 @@ test("each trip is pushed by one of the office's own teamsters, who leaves the s
 
 test("freighters sail to each operating dock, moor and leave", () => {
   const scene = new THREE.Scene();
-  const freighters = new Freighters(scene);
+  // An open sea everywhere east of x = 40 (the shore the dock stands on).
+  const freighters = new Freighters(scene, (x) => x > 40 ? -10 : 2, 300);
   const state = { ...world(), lastTrade: { month: 100, exports: 500, imports: 0, airCargo: false, freighter: true } };
   freighters.sync(state);
   assert.equal(freighters.count, 1);

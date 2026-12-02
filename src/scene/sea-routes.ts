@@ -71,6 +71,26 @@ export function wetLine(chart: SeaChart, a: SeaPoint, b: SeaPoint, step = 2): bo
 }
 
 /**
+ * Whether a hull `halfWidth` wide fits all along `a`–`b`, reaching `extend` beyond each
+ * end (half the ship's length), so nothing of the ship touches land on a straight run.
+ */
+export function corridor(isWater: (x: number, z: number) => boolean, a: SeaPoint, b: SeaPoint, halfWidth: number, extend: number, step = 1.5): boolean {
+  const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const ux = (b.x - a.x) / length;
+  const uz = (b.z - a.z) / length;
+  const steps = Math.max(1, Math.ceil((length + extend * 2) / step));
+  for (let i = 0; i <= steps; i++) {
+    const t = -extend + (length + extend * 2) * i / steps;
+    const x = a.x + ux * t;
+    const z = a.z + uz * t;
+    for (const side of [-halfWidth, -halfWidth / 2, 0, halfWidth / 2, halfWidth]) {
+      if (!isWater(x - uz * side, z + ux * side)) return false;
+    }
+  }
+  return true;
+}
+
+/**
  * The shortest open-water route from `from` out to the edge of the chart (the open sea),
  * straightened, starting at `from`. Null when `from` is shut in by land.
  */
