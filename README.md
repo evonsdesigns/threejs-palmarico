@@ -123,6 +123,11 @@ citizen with no church sours far faster than an indifferent one), and up to 25 i
 Basic services such as a clinic or pub (quality 35) count as being looked after. The
 citizen inspector lists each grievance, the ★ figure in the HUD shows the average respect
 of adult citizens each month, and deeply disgruntled households may emigrate.
+Government approval itself also falls by up to 10 points each for health care, religion
+and entertainment the island does not provide for its people (one seat looks after about
+four citizens a month). The penalty grows with the island, so a new colony has time to
+build, but a growing island left without a clinic, church or pub drifts toward protests
+and a general strike. Hover the ★ to see which services are short.
 Each rented home also has a **maintenance** level (minimal upkeep −10 quality at half
 upkeep, well kept +10 quality at 1.75× upkeep) and a one-time **modern amenities**
 upgrade (half the home's price, +15 quality, 25% more upkeep). Households also weigh

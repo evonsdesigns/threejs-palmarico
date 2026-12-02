@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from "react";
-import { game, gameSpeeds } from "../../logic/game";
+import { game, gameSpeeds, type GameSnapshot } from "../../logic/game";
 import MusicPlayer from "./MusicPlayer";
 import "./stats-panel.css";
 
@@ -49,7 +49,7 @@ const StatsPanel: React.FC<{ onGameMenu: () => void }> = ({ onGameMenu }) => {
       </div>
       <div className="island-stats__footer">
         <span title="Food supply / population">Food {state.food}/{state.population}</span>
-        <span title={state.averageRespect === null ? "Approval" : `Average respect of adult citizens (government approval ${state.approval}%), taken each month; unmet needs lower it.`}>★ {state.averageRespect ?? state.approval}%</span>
+        <span title={approvalTitle(state)}>★ {state.averageRespect ?? state.approval}%</span>
         <MusicPlayer />
         <button type="button" onClick={onGameMenu} aria-label="Game menu" title="Save / load island">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10M1 6h10M1 10h10" stroke="currentColor" strokeWidth="2" /></svg>
@@ -63,3 +63,16 @@ const StatsPanel: React.FC<{ onGameMenu: () => void }> = ({ onGameMenu }) => {
 };
 
 export default StatsPanel;
+
+const neglectLabels = { health: "health care", religion: "religion", entertainment: "entertainment" } as const;
+
+/** The star's tooltip: what it measures and which missing services are costing approval. */
+function approvalTitle(state: GameSnapshot) {
+  const lost = (Object.keys(neglectLabels) as (keyof typeof neglectLabels)[])
+    .filter((need) => (state.neglect?.[need] ?? 0) >= 0.5)
+    .map((need) => `${neglectLabels[need]} −${Math.round(state.neglect[need])}`);
+  const neglect = lost.length ? ` Not enough provided: ${lost.join(", ")}.` : "";
+  return state.averageRespect === null
+    ? `Approval.${neglect}`
+    : `Average respect of adult citizens (government approval ${state.approval}%), taken each month; unmet needs lower it.${neglect}`;
+}

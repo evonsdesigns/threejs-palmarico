@@ -151,3 +151,32 @@ export function chooseCitizenService(state: GameSnapshot, citizenId: number, ori
   }
   return chosen;
 }
+
+/** Services whose absence lowers island approval; food has its own score. Palmarico estimates. */
+export const neglectedServices = ["health", "religion", "entertainment"] as const;
+/** Approval lost for each of those with no provision at all on a fully grown island. */
+export const neglectPenalty = 10;
+/** Citizens one seat can look after over a month, as visitors come and go. */
+export const visitsPerSeat = 4;
+/** Islands this size feel the full weight of neglect; a new colony feels a quarter of it. */
+export const neglectFullAt = 60;
+
+/**
+ * Approval lost because the island does not provide for its people: for health care,
+ * religion and entertainment, the share of the population the operating seats cannot look
+ * after, times `neglectPenalty`. It grows with the island, so founders get time to build.
+ */
+export function serviceNeglect(placed: readonly PlacedBuilding[], operation: readonly number[], population: number): Record<typeof neglectedServices[number], number> {
+  const ramp = Math.min(1, Math.max(0.25, population / neglectFullAt));
+  const seats = { health: 0, religion: 0, entertainment: 0 };
+  placed.forEach((building, index) => {
+    if (building.underConstruction || !(operation[index] > 0)) return;
+    const capacity = (buildingEffects[building.type].capacity ?? (building.type === "market" ? 40 : 16)) * operation[index];
+    for (const need of citizenServiceNeeds(building)) if (need in seats) seats[need as keyof typeof seats] += capacity;
+  });
+  const penalty = (need: keyof typeof seats) => {
+    const coverage = population ? Math.min(1, seats[need] * visitsPerSeat / population) : 1;
+    return Math.round(neglectPenalty * (1 - coverage) * ramp * 10) / 10;
+  };
+  return { health: penalty("health"), religion: penalty("religion"), entertainment: penalty("entertainment") };
+}

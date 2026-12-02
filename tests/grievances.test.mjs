@@ -40,3 +40,37 @@ test("left without church, clinic or entertainment, citizens grow disgruntled an
   assert.ok(state.averageRespect <= before - 15, `respect falls with neglect (${before} → ${state.averageRespect})`);
   assert.ok(state.averageRespect < state.approval, "the headline figure sits below government approval when needs go unmet");
 });
+
+test("island approval falls where clinics, churches and entertainment do not cover the people", async () => {
+  const { serviceNeglect, neglectPenalty } = await import("../src/logic/citizen-needs.ts");
+  const none = serviceNeglect([], [], 60);
+  assert.deepEqual(none, { health: neglectPenalty, religion: neglectPenalty, entertainment: neglectPenalty }, "a grown island with nothing loses the lot");
+  assert.ok(serviceNeglect([], [], 8).health < neglectPenalty / 2, "a new colony gets time to build");
+  const church = serviceNeglect([{ type: "church", x: 0, z: 0 }], [1], 60);
+  assert.equal(church.religion, 0, "a staffed church covers sixty people");
+  assert.equal(serviceNeglect([{ type: "church", x: 0, z: 0 }], [0], 60).religion, neglectPenalty, "an empty church covers no one");
+  assert.ok(serviceNeglect([{ type: "pub", x: 0, z: 0 }], [1], 120).entertainment > 0, "one small pub cannot entertain a big island");
+
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "farm", x: 30, z: 60 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", population: 30, money: 100000 });
+  const before = game.getSnapshot();
+  assert.ok(before.neglect.religion > 0);
+  assert.ok(game.place("church", -120, -60));
+  const after = game.getSnapshot();
+  assert.ok(after.approval > before.approval, "building for the people's needs wins approval back");
+});
+
+test("left alone, a growing colony's people turn to protest", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "farm", x: 30, z: 60 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+    { construction: "instant", population: 30, money: 100000 });
+  let spot = 0;
+  let protest = 0;
+  for (let month = 0; month < 40; month++) {
+    for (let guard = 0; guard < 60 && game.shelterShortfall() > 0; guard++, spot++) game.addShack(-300 + (spot % 25) * 12, 120 + Math.floor(spot / 25) * 12);
+    game.advanceMonth();
+    protest = Math.max(protest, game.getSnapshot().unrest.protest);
+  }
+  assert.ok(protest >= 60, `workers talk of a general strike (protest ${protest})`);
+});

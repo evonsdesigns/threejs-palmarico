@@ -50,7 +50,8 @@ test("the starting settlement adds housing and production without construction c
   assert.equal(state.housing, state.population);
   assert.equal(state.food, 16);
   assert.equal(state.jobs, 4);
-  assert.equal(state.approval, 85);
+  // Eight founders with no clinic, church or entertainment: a quarter of the full neglect penalty (−7.5).
+  assert.equal(state.approval, 78);
   assert.equal(game.place("palace", 200, 0), false);
   assert.equal(game.place("shack", 200, 0), false);
   assert.equal(game.addShack(200, 0), false);
@@ -89,7 +90,7 @@ test("monthly simulation supports growth, income, pause, and year rollover", () 
   game.place("market", 80, 0);
   const before = game.getSnapshot();
   assert.equal(before.food, 10);
-  assert.equal(before.approval, 85);
+  assert.equal(before.approval, 78, "a small colony's neglect penalty is light");
   game.togglePause();
   game.advanceMonth();
   assert.equal(game.getSnapshot().month, 1);
@@ -297,16 +298,17 @@ test("teamster work hours trade farm and ranch hauling against approval", () => 
   let state = game.getSnapshot();
   assert.equal(state.placed[1].workMode, "normal");
   assert.equal(state.balance, 100 + 158 - 100);
-  assert.equal(state.approval, 55);
+  // Neglect of health, religion and entertainment costs 7.5 on a small island.
+  assert.equal(state.approval, 48);
   game.setBuildingWorkMode(1, "sweatshop");
   state = game.getSnapshot();
   assert.ok(Math.abs(state.haulingBonus - 0.1) < 1e-9);
   assert.equal(state.balance, 162);
-  assert.equal(state.approval, 52);
+  assert.equal(state.approval, 45);
   game.setBuildingWorkMode(1, "easy");
   state = game.getSnapshot();
   assert.equal(state.balance, 156);
-  assert.equal(state.approval, 57);
+  assert.equal(state.approval, 50);
   assert.throws(() => game.setBuildingWorkMode(0, "easy"), /non-teamster/);
 });
 

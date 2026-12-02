@@ -5,7 +5,7 @@ import { combineEdictModifiers, currentMonthIndex, citizenOrderSource, detention
 import { calculatePower, type PowerSummary } from "./power";
 import { citizenStatus, citizenOrderBlock, citizenOrderStatusLabels, type CitizenOrder, type CitizenOrderStatus, type Prisoner } from "./citizens";
 import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequired, electionSupport, electionVote, eligibleElectionOpponent, type Election, type ElectionResponse, type ElectionResult } from "./elections";
-import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, citizenServiceQuality, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
+import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, citizenServiceQuality, serviceNeglect, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
@@ -573,6 +573,8 @@ export interface GameSnapshot {
    * (the HUD then shows `approval`). Never saved; recounted on load.
    */
   averageRespect: number | null;
+  /** Approval lost this month for health care, religion and entertainment the island does not provide. */
+  neglect: Record<"health" | "religion" | "entertainment", number>;
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -821,6 +823,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const hasSchool = placed.some((building) => building.type === "high-school" || building.type === "college");
   const newEntertainmentCount = placed.reduce((sum, building, index) => sum + (entertainmentTypes.includes(building.type) ? buildingOperation[index] : 0), 0);
   const mediaBonus = Math.min(4, island.media / 20 * 2);
+  const neglect = serviceNeglect(placed, buildingOperation, population);
   const approvalModifiers = (hasReligiousBuilding ? island.ratings.religion / 100 * 8 : 0)
     + Math.min(6, newEntertainmentCount * 1.5)
     + (placed.some((building, i) => building.type === "hospital" && buildingOperation[i] > 0) ? 5 : 0)
@@ -830,6 +833,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     - Math.max(0, island.ratings.crime - 40) * 0.5
     - Math.max(0, 50 - island.ratings.liberty) * 0.2
     - Math.max(0, 40 - island.ratings.environment) * 0.25
+    // Neglect: no clinic, church or entertainment for the people costs approval too.
+    - Object.values(neglect).reduce((sum, points) => sum + points, 0)
     + modifiers.approvalModifier;
   const baseApproval = 20 + 30 * housingScore + 35 * foodScore + (clinic ? 15 : 0) + teamsterMorale;
   island.factions.loyalists.respect = clamp(island.factions.loyalists.respect + baseApproval / 10);
@@ -923,7 +928,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   breakdown.buildings = balance - Object.values(breakdown).reduce((sum, amount) => sum + amount, 0);
   return {
     balanceBreakdown: breakdown,
-    housing, food: staffedFood, jobs, approval, balance, pubVisitors, pubStaffedCapacity,
+    housing, food: staffedFood, jobs, approval, neglect, balance, pubVisitors, pubStaffedCapacity,
     restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
     buildingExportIncome, exportIncome: buildingExportIncome.reduce((sum, amount) => sum + amount, 0),
     buildingServiceEstimate, serviceIncomeEstimate: buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0),

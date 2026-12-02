@@ -15,7 +15,7 @@ test("normal starting islands preserve base needs and population growth while pa
   game.initializeIsland(starterBuildings.map((type, index) => ({ type, x: index * 30, z: 0 })), { crops: "instant", construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   for (let i = 0; i < 4; i++) game.addShack(i * 12, 30);
   const before = game.getSnapshot();
-  assert.equal(before.approval, 85);
+  assert.equal(before.approval, 78, "base approval less a small colony's neglect penalty");
   assert.equal(before.balance, 226);
   assert.equal(before.buildingPayroll.reduce((sum, amount) => sum + amount, 0), 24);
   assert.equal(before.food, 16);
