@@ -1197,6 +1197,12 @@ export class GameState {
           currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next)));
       }
     }
+    // Recount the headline respect when homes or citizens change (founders moving into their
+    // first shacks, say), not only at the month's turn; roads and other buildings leave it be.
+    if (next.housingMode === "market" && (next.citizenIds !== this.state.citizenIds
+      || (next.placed !== this.state.placed && homeCount(next.placed) !== homeCount(this.state.placed)))) {
+      next.averageRespect = averageRespect(next);
+    }
     if (next.modifiers.cancelElections && next.election) {
       if (electionDecisionRequired(next.election) && !next.gameOver) next.paused = false;
       next.election = null;
@@ -3038,6 +3044,8 @@ export class GameState {
     this.closeLedgerMonth();
   }
 }
+
+const homeCount = (placed: readonly PlacedBuilding[]) => placed.reduce((sum, building) => sum + (isHome(building.type) && !building.underConstruction ? 1 : 0), 0);
 
 /** The average respect of adult citizens, or null on an island with none (or no personal ratings). */
 export function averageRespect(state: GameSnapshot): number | null {
