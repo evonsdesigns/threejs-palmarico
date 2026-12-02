@@ -81,6 +81,38 @@ export function categorySatisfaction(needs: CitizenNeeds, job: number | null, ho
   return result;
 }
 
+/**
+ * Below this satisfaction a part of life becomes a grievance, and at zero it costs up to
+ * this much respect (times how much the citizen cares). Palmarico estimates.
+ */
+export const contentAt = 30;
+export const maxGrievance = 10;
+/** However many needs go unmet, grievances cost at most this much respect in all. */
+export const grievanceCap = 25;
+/** Basic homes (bunkhouses, tenements) are no grievance; shacks and having no home are. */
+const contentAtFor: Partial<Record<HappinessCategory, number>> = { housing: 20 };
+/** The parts of life that turn into grievances when left unmet (jobs are judged separately). */
+export const grievanceCategories = ["food", "housing", "health", "religion", "entertainment", "environment", "safety", "liberty"] as const satisfies readonly HappinessCategory[];
+
+export interface Grievance { category: HappinessCategory; satisfaction: number; respect: number }
+
+/**
+ * What a citizen is disgruntled about: every rated part of life below `contentAt`, costing
+ * respect in proportion to how unmet it is and how much they care. A devout citizen with no
+ * church, or a young one with nothing to do, sours on El Presidente far faster than others.
+ * Worst first.
+ */
+export function citizenGrievances(satisfaction: Partial<Record<HappinessCategory, number>>, priorities: Record<HappinessCategory, number>): Grievance[] {
+  const result: Grievance[] = [];
+  for (const category of grievanceCategories) {
+    const value = satisfaction[category];
+    const threshold = contentAtFor[category] ?? contentAt;
+    if (value === undefined || value >= threshold) continue;
+    result.push({ category, satisfaction: value, respect: -Math.round((threshold - value) / threshold * maxGrievance * priorities[category]) });
+  }
+  return result.filter((grievance) => grievance.respect < 0).sort((a, b) => a.respect - b.respect);
+}
+
 /** Happiness 0–100: satisfaction in each applicable category, weighted by priority. */
 export function weightedHappiness(satisfaction: Partial<Record<HappinessCategory, number>>, priorities: Record<HappinessCategory, number>): number {
   let total = 0;

@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { GameState } from "../src/logic/game.ts";
 import { ledgerTotal } from "../src/logic/ledger.ts";
 import { electionDecisionRequired } from "../src/logic/elections.ts";
+import { citizenNeedIds, citizenServiceNeeds } from "../src/logic/citizen-needs.ts";
 
 /**
  * Ten years on a normal island with every modern system on: construction crews,
  * families, inventories and freighters, rent and housing choice, growing crops and paid
- * services. A scripted build order stands in for a player; shacks are added the way the
- * scene adds them. The run is saved and reloaded midway and must stay consistent.
+ * services. A scripted build order stands in for a player; shacks are added and service
+ * visits made the way the scene's residents make them. The run is saved and reloaded midway and must stay consistent.
  */
 const buildOrder = {
   1: [["construction-office", -10, 70], ["bunkhouse", -60, 70], ["clinic", 40, 70]],
@@ -18,6 +19,12 @@ const buildOrder = {
   26: [["cigar-factory", 150, 130], ["teamsters-office", 150, 70]],
   36: [["high-school", -170, 70], ["house", -170, 130]],
   50: [["apartment", -60, 190], ["restaurant", 40, 190]],
+  // Services keep pace as the island grows; neglected needs would cost the election.
+  56: [["clinic", -170, 190], ["pub", 150, 190], ["market", -110, 190]],
+  64: [["church", -170, 250], ["apartment", -60, 250], ["tenement", 40, 250]],
+  72: [["hospital", 150, 250], ["pub", -110, 250], ["market", -10, 310]],
+  80: [["apartment", -170, 310], ["restaurant", 90, 310], ["clinic", 150, 310]],
+  88: [["tenement", -110, 310], ["pub", 40, 370], ["market", -60, 370]],
 };
 
 function island() {
@@ -25,6 +32,21 @@ function island() {
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { money: 40000 });
   return game;
+}
+
+/**
+ * Citizens' trips to the market, clinic, church and pub, which the scene's walkers make:
+ * each month every citizen visits the nearest open provider of anything they need.
+ */
+function serviceVisits(game) {
+  const state = game.getSnapshot();
+  for (const id of state.citizenIds) {
+    for (const need of citizenNeedIds) {
+      if (state.citizenNeeds[id]?.levels[need] > 60) continue;
+      const providers = game.getSnapshot().placed.flatMap((building, index) => citizenServiceNeeds(building).includes(need) ? [index] : []);
+      for (const index of providers) if (game.completeCitizenService(id, index, need) === null) break;
+    }
+  }
 }
 
 let shackSpot = 0;
@@ -66,6 +88,7 @@ test("a normal island runs ten years through a build order and a midway save", {
       }
     }
     shelter(game);
+    serviceVisits(game);
     // El Presidente agrees to hold elections and runs them fairly.
     for (let guard = 0; guard < 3 && electionDecisionRequired(game.getSnapshot().election); guard++) {
       const phase = game.getSnapshot().election.phase;

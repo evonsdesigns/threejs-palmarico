@@ -49,7 +49,7 @@ const StatsPanel: React.FC<{ onGameMenu: () => void }> = ({ onGameMenu }) => {
       </div>
       <div className="island-stats__footer">
         <span title="Food supply / population">Food {state.food}/{state.population}</span>
-        <span title="Approval">★ {state.approval}%</span>
+        <span title={state.averageRespect === null ? "Approval" : `Average respect of adult citizens (government approval ${state.approval}%), taken each month; unmet needs lower it.`}>★ {state.averageRespect ?? state.approval}%</span>
         <MusicPlayer />
         <button type="button" onClick={onGameMenu} aria-label="Game menu" title="Save / load island">
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10M1 6h10M1 10h10" stroke="currentColor" strokeWidth="2" /></svg>

@@ -114,6 +114,15 @@ falls into rubble that houses nobody and spoils the view until you demolish it, 
 is free, so building better homes and waiting is cheaper than bulldozing occupied
 shacks. Home quality sets each
 citizen's housing satisfaction, which feeds their respect and election support.
+
+**Unmet needs make citizens disgruntled.** Any part of life a citizen rates that falls
+below 30% satisfied (food, health care, religion or entertainment going unserved, a shack
+or no home at all, or an ugly, polluted, dangerous or repressive neighbourhood) becomes a
+grievance. Each costs up to 10 respect, scaled by how much that citizen cares (a devout
+citizen with no church sours far faster than an indifferent one), and up to 25 in all.
+Basic services such as a clinic or pub (quality 35) count as being looked after. The
+citizen inspector lists each grievance, the ★ figure in the HUD shows the average respect
+of adult citizens each month, and deeply disgruntled households may emigrate.
 Each rented home also has a **maintenance** level (minimal upkeep −10 quality at half
 upkeep, well kept +10 quality at 1.75× upkeep) and a one-time **modern amenities**
 upgrade (half the home's price, +15 quality, 25% more upkeep). Households also weigh

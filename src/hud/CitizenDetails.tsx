@@ -70,6 +70,10 @@ const CitizenDetails: React.FC = () => {
             Happiness: <b>{status.happiness}%</b> · Cares most about {status.cares.map((category) => happinessLabels[category].toLowerCase()).join(" and ")}
           </p>
           <p title="Political respect for El Presidente: island approval plus personal happiness and temporary effects.">Estimated respect: {status.respect}%</p>
+          {status.grievances.length > 0 && <p className="inspection-note citizen-details__grievances" aria-label="Grievances"
+            title="Parts of life below half satisfied cost respect, more so the more this citizen cares about them.">
+            Disgruntled about: {status.grievances.map((grievance) => `${happinessLabels[grievance.category].toLowerCase()} ${grievance.respect}`).join(" · ")}
+          </p>}
           {status.temporaryEffects.length > 0 && <p className="inspection-note" aria-label="Temporary effects">
             Temporary: {status.temporaryEffects.map((effect) => `${effect.label} ${effect.respect >= 0 ? "+" : ""}${effect.respect}${effect.months !== null ? ` (${effect.months} mo left)` : ""}`).join(" · ")}
           </p>}

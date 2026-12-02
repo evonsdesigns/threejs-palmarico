@@ -8,6 +8,8 @@ function island(construction = "instant") {
   const game = new GameState();
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { construction, life: "adults", money: 100000 });
+  // Shelter as the scene would build it: homeless founders would soon give up and leave.
+  for (let spot = 0; game.shelterShortfall() > 0 && spot < 40; spot++) game.addShack(-150 + (spot % 6) * 12, 90 + Math.floor(spot / 6) * 12);
   return game;
 }
 

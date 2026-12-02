@@ -25,7 +25,7 @@ import { advanceResources, cropChangeMonths, siteYield, sowFields, surveyFields,
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
-import { advanceLife, canWork, childrenOf, foundingCouples, lifeRoll, residentGroups, type LifeMode } from "./households";
+import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
@@ -567,6 +567,12 @@ export interface GameSnapshot {
    * when no scene is tracking them (then crews count as present). Never saved.
    */
   laborersOnSite: number[] | null;
+  /**
+   * How citizens feel about El Presidente: the average respect of adults (0–100), taken
+   * each month, so unmet needs show in the headline figure. Null before the first count
+   * (the HUD then shows `approval`). Never saved; recounted on load.
+   */
+  averageRespect: number | null;
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -992,7 +998,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1070,10 +1076,11 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null,
+      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null,
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
+    this.state = { ...this.state, averageRespect: averageRespect(this.state) };
     this.listeners.forEach((listener) => listener());
   }
 
@@ -1320,6 +1327,7 @@ export class GameState {
           : `Your palace and ${farmText} are ready. Residents will build shacks if they need shelter.`;
       })(),
     });
+    this.update({ averageRespect: averageRespect(this.state) });
     this.openingBooks = false;
   }
 
@@ -1546,7 +1554,7 @@ export class GameState {
       // Who left, so the scene can walk them down to the Dock instead of having them vanish.
       lastMigration: { ...this.state.lastMigration, departures: gone.size, emigrants: [...gone] },
       ...this.simulate(this.state.placed, citizenIds.length),
-      notice: `${gone.size} unhappy resident(s) left the island (${names.map((name) => `the ${name}s`).join(", ")}), citing no work or no proper home.`,
+      notice: `${gone.size} unhappy resident(s) left the island (${names.map((name) => `the ${name}s`).join(", ")}), citing no work, no proper home or needs left unmet.`,
     });
   }
 
@@ -3026,8 +3034,17 @@ export class GameState {
     this.advanceLifeMonth();
     this.advanceShacks();
     this.advanceElectionMonth();
+    this.update({ averageRespect: averageRespect(this.state) });
     this.closeLedgerMonth();
   }
+}
+
+/** The average respect of adult citizens, or null on an island with none (or no personal ratings). */
+export function averageRespect(state: GameSnapshot): number | null {
+  if (state.housingMode !== "market") return null;
+  const adults = state.citizenIds.filter((id) => isAdult(state, id));
+  if (!adults.length) return null;
+  return Math.round(adults.reduce((sum, id) => sum + (citizenStatus(state, id)?.respect ?? 50), 0) / adults.length);
 }
 
 export const game = new GameState();

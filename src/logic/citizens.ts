@@ -3,7 +3,7 @@ import { currentMonthIndex } from "./edicts";
 import { citizenJobSatisfaction } from "./employment";
 import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
 import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
-import { categorySatisfaction, citizenPriorities, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
+import { categorySatisfaction, citizenGrievances, citizenPriorities, grievanceCap, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
 import { robberyOf, robberyRespect } from "./crime";
 
 export interface Prisoner {
@@ -79,6 +79,10 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const robbery = robberyOf(state, citizenId);
   const crimeChange = robbery && !robbery.solved ? -robberyRespect : 0;
   const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
+  // Unmet needs (no church, no clinic, nothing to do, a shack, an ugly or dangerous
+  // neighbourhood) sour the citizen on El Presidente, more so the more they care.
+  const grievances = citizenGrievances(satisfaction, priorities);
+  const grievanceAdjustment = Math.max(-grievanceCap, grievances.reduce((sum, grievance) => sum + grievance.respect, 0));
   const eviction = state.evictions.find((entry) => entry.citizenId === citizenId);
   const evictionLeft = eviction ? Math.max(0, eviction.month + evictionMonths - month) : 0;
   const evictionChange = evictionLeft > 0 ? -Math.round(evictionRespect * evictionLeft / evictionMonths) : 0;
@@ -104,6 +108,7 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     temporaryEffects,
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery, evictionAdjustment: evictionChange,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange))),
+    grievances, grievanceAdjustment,
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + grievanceAdjustment))),
   };
 }

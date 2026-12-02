@@ -88,9 +88,11 @@ export function emigratingHouseholds(state: GameSnapshot, month: number): number
     if (group.some((id) => detained.has(id) || state.citizenOrders.some((order) => order.citizenId === id))) return false;
     const adults = group.filter((id) => canWork(state, id) || state.lifeMode !== "families");
     if (!adults.length || adults.some((id) => (citizenStatus(state, id)?.respect ?? 100) >= 25)) return false;
+    // No job, no proper home, or deeply disgruntled over needs the island leaves unmet.
     const struggling = adults.some((id) => {
       const home = plans[index.get(id)!].home;
-      return state.citizenWorkplaces[id] === null || home === null || !isHome(state.placed[home].type);
+      return state.citizenWorkplaces[id] === null || home === null || !isHome(state.placed[home].type)
+        || (citizenStatus(state, id)?.grievanceAdjustment ?? 0) <= -25;
     });
     return struggling && lifeRoll(month, group[0], 7) < emigrationChance;
   });

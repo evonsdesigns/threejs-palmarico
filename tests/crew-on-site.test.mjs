@@ -9,6 +9,8 @@ import { Residents } from "../src/scene/residents.ts";
 function island() {
   const game = new GameState();
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "sites", life: "adults", money: 100000 });
+  // Shelter as the scene would build it, so nobody leaves the island homeless mid-test.
+  for (let spot = 0; game.shelterShortfall() > 0 && spot < 40; spot++) game.addShack(-150 + (spot % 6) * 12, 90 + Math.floor(spot / 6) * 12);
   assert.ok(game.place("market", 0, 60));
   const index = game.getSnapshot().placed.length - 1;
   return { game, index, id: game.getSnapshot().placed[index].id };
