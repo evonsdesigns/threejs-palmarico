@@ -1,0 +1,14 @@
+.scenario-picker { display: grid; gap: 8px; font: 12px/1.35 Arial, sans-serif; }
+.scenario-picker h3 { margin: 0; font: bold 14px Georgia, serif; }
+.scenario-picker__blurb { margin: 0 0 4px; color: #baad93; }
+.scenario-picker ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.scenario-picker__card { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 2px ridge #92795b; background: rgba(0, 0, 0, .22); padding: 6px 8px; }
+.scenario-picker__card > div { min-width: 0; }
+.scenario-picker__card strong { display: block; font: bold 13px Georgia, serif; }
+.scenario-picker__card small { display: block; color: #d5a660; margin-bottom: 2px; }
+.scenario-picker__card p { margin: 0; }
+.scenario-picker__goals { margin-top: 4px !important; list-style: disc !important; padding-left: 16px !important; display: block !important; color: #eee3c5; }
+.scenario-picker button { border: 2px ridge #ad9c78; background: #4a4035; color: #f0dfb6; cursor: pointer; font: bold 13px Georgia, serif; padding: 6px 14px; }
+.scenario-picker button:hover:not(:disabled) { background: #5d5042; }
+.scenario-picker button:disabled { opacity: .5; cursor: default; }
+.scenario-picker button:focus-visible { outline: 2px solid white; }

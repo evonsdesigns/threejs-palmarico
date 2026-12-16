@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
+import { createMapTerrain, mapDefinitions, type ShoreProbe } from "../logic/maps";
+import { launch } from "./launch";
 import { fishingQuality, mineralDeposit, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -49,7 +51,8 @@ class GameScene {
   private readonly nightAmbient = new THREE.Color(0x9caec9);
   private readonly dayGround = new THREE.Color(0x4c6650);
   private readonly nightGround = new THREE.Color(0x536273);
-  private readonly terrain = Terrain.generate();
+  private readonly map = mapDefinitions[launch.scenario.map];
+  private readonly terrain = createMapTerrain(launch.scenario.map);
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -163,6 +166,7 @@ class GameScene {
       this.treeGrove = grove;
       this.scene.add(grove.group);
       this.terrain.restoreSave(save.terrain);
+      this.water.refreshDepth();
       models.forEach((model, index) => {
         this.scene.add(model);
         const building = save.game.state.placed[index];
@@ -237,6 +241,7 @@ class GameScene {
     this.scene.add(this.terrainMesh.mesh);
     this.terrain.onChange(() => this.residents.invalidateTerrain());
     this.water = new WaterScene(this.scene, (x, z) => this.terrain.heightAt(x, z), this.terrain.worldSize);
+    game.setOpenEnded(launch.scenario.openEnded);
     this.createStartingSettlement();
     this.settlementReady = true;
     this.syncShacks();
@@ -572,28 +577,44 @@ class GameScene {
   }
 
   private createStartingSettlement() {
-    if (import.meta.env.DEV && !new URLSearchParams(window.location.search).has("normal-start")) {
+    if (launch.showcase) {
       this.createShowcase();
       return;
     }
     const placed: PlacedBuilding[] = [];
     for (const type of starterBuildings) {
       const definition = buildings.find((item) => item.id === type)!;
-      const site = this.findSite(definition, placed);
+      const site = this.findSite(definition, placed, this.map.origin.tx, this.map.origin.tz);
       const building: PlacedBuilding = type === "farm"
         ? { type, x: site.x, z: site.z, crop: "corn", soil: this.surveySite(definition, footprintAt(site.x, site.z, ...definition.tiles), 0).soil }
         : { type, x: site.x, z: site.z };
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, site);
     }
-    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, placed);
+    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, placed, this.map.shoreProbes);
     if (dock) {
       const building: PlacedBuilding = { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation };
       placed.push(building);
       this.addPlacedModel(placed.length - 1, building, dock.site);
     }
-    // Development builds start with a large treasury for testing; production uses the normal $3,000.
-    game.initializeIsland(placed, import.meta.env.DEV ? { money: devStartingMoney } : {});
+    // Historic landmarks (such as the forts of Old San Juan) come free with the map.
+    const landmarks: PlacedBuilding[] = [];
+    for (const landmark of this.map.landmarks) {
+      const definition = buildings.find((item) => item.id === landmark.type)!;
+      try {
+        const site = this.findSite(definition, [...placed, ...landmarks], landmark.tx, landmark.tz, 14);
+        const building: PlacedBuilding = { type: landmark.type, x: site.x, z: site.z };
+        landmarks.push(building);
+        this.addPlacedModel(placed.length + landmarks.length - 1, building, site);
+      } catch {
+        // A landmark with no room is simply left out.
+      }
+    }
+    // The scenario sets the treasury; otherwise development builds start with a large one for testing, and production uses the normal $3,000.
+    const money = launch.scenario.startingMoney ?? (import.meta.env.DEV ? devStartingMoney : undefined);
+    game.initializeIsland(placed, { ...(money === undefined ? {} : { money }), landmarks });
+    const palace = placed[0];
+    if (this.map.origin.tx !== 0 || this.map.origin.tz !== 0) this.focusOn(palace.x, palace.z);
   }
 
   // Lays out one of every building in packed rows; coastal buildings go on the eastern shore, facing the sea.
@@ -648,17 +669,30 @@ class GameScene {
     game.initializeShowcase(placed, { money: devStartingMoney });
   }
 
+  /** Pans the camera so the given ground point is at the centre of the view. */
+  private focusOn(x: number, z: number) {
+    const dx = x - this.controls.target.x;
+    const dz = z - this.controls.target.z;
+    this.camera.position.x += dx;
+    this.camera.position.z += dz;
+    this.controls.target.x += dx;
+    this.controls.target.z += dz;
+    this.controls.update();
+  }
+
   /**
    * Nearest shore site for a coastal building: walks from the island centre to the
    * waterline east, south, west and north, facing the sea in each direction.
    */
-  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[]): { site: THREE.Vector3; rotation: Rotation } | null {
-    const directions: { dx: number; dz: number; rotation: Rotation }[] = [
-      { dx: 1, dz: 0, rotation: 1 }, { dx: 0, dz: 1, rotation: 0 }, { dx: -1, dz: 0, rotation: 3 }, { dx: 0, dz: -1, rotation: 2 },
+  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[], probes: ShoreProbe[] = []): { site: THREE.Vector3; rotation: Rotation } | null {
+    const directions: ShoreProbe[] = [
+      ...probes,
+      { tx: 0, tz: 0, dx: 1, dz: 0, rotation: 1 }, { tx: 0, tz: 0, dx: 0, dz: 1, rotation: 0 },
+      { tx: 0, tz: 0, dx: -1, dz: 0, rotation: 3 }, { tx: 0, tz: 0, dx: 0, dz: -1, rotation: 2 },
     ];
-    for (const { dx, dz, rotation } of directions) {
-      let x = 0;
-      let z = 0;
+    for (const { tx, tz, dx, dz, rotation } of directions) {
+      let x = tx * GRID_TILE_SIZE;
+      let z = tz * GRID_TILE_SIZE;
       while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += dx * GRID_TILE_SIZE; z += dz * GRID_TILE_SIZE; }
       if (this.terrainHeight(x, z) === null) continue;
       try {

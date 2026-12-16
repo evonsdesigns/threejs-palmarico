@@ -805,6 +805,8 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
 export class GameState {
   private listeners = new Set<() => void>();
   private initialized = false;
+  /** Open games (sandbox scenarios) never end in overthrow, a coup, a lost election or an invasion. Not saved: the launching scenario sets it. */
+  private openEnded = false;
   private elapsed = 0;
   private warnedRelations = false;
   private nextCitizenId = 9;
@@ -917,7 +919,15 @@ export class GameState {
     if (amount) this.pendingLedger = addEntries(this.pendingLedger, { [category]: amount });
   }
 
+  setOpenEnded(openEnded: boolean) {
+    this.openEnded = openEnded;
+  }
+
   private update(patch: Partial<GameSnapshot>) {
+    if (this.openEnded && patch.gameOver) {
+      const reason = patch.gameOver;
+      patch = { ...patch, gameOver: null, paused: this.state.paused, ...(patch.notice === reason ? { notice: `${reason} In an open game your reign continues.` } : {}) };
+    }
     if (patch.population !== undefined && patch.population !== this.state.population && patch.citizenIds === undefined) {
       const citizenIds = [...this.state.citizenIds];
       const detained = new Set((patch.prisoners ?? this.state.prisoners).map((prisoner) => prisoner.citizenId));
@@ -1064,14 +1074,16 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; landmarks?: PlacedBuilding[] } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     const expected = placed.length === starterBuildings.length + 1 ? [...starterBuildings, starterDock] : starterBuildings;
     if (placed.length !== expected.length || placed.some((item, index) => item.type !== expected[index])) {
       throw new Error("Invalid starting settlement.");
     }
+    const landmarks = options.landmarks ?? [];
+    if (landmarks.some((item) => !buildings.find((definition) => definition.id === item.type)?.landmark)) throw new Error("Only historic landmarks can be pre-placed.");
     this.initialized = true;
-    const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++ }));
+    const worldPlaced = [...placed, ...landmarks].map((item) => ({ ...item, id: this.nextBuildingId++ }));
     const lifeMode = options.life ?? "families";
     const citizenProfiles = { ...this.state.citizenProfiles };
     if (lifeMode === "families") for (const [a, b] of foundingCouples(this.state.citizenIds)) {
@@ -1114,7 +1126,7 @@ export class GameState {
       placed: worldPlaced,
       money: options.money ?? this.state.money,
       ...this.simulate(worldPlaced, this.state.population, options.money ?? this.state.money),
-      notice: "Developer showcase: one of every building. Add ?normal-start to the URL for a regular island.",
+      notice: "Developer showcase: one of every building. Add ?normal-start or ?scenario=<id> to the URL for a regular start.",
     });
     this.openingBooks = false;
   }

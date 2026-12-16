@@ -3,6 +3,8 @@ import { game } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
+import ScenarioPicker from "./ScenarioPicker";
+import { scenarioUrl } from "../logic/scenarios";
 import "./game-menu.css";
 
 const GameMenu: React.FC<{
@@ -68,7 +70,7 @@ const GameMenu: React.FC<{
           {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
         </section>}
         <div className="game-menu__files">
-          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("new"); }}>New island</button>
+          <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("new"); }}>New game</button>
           <button type="button" disabled={busy} onClick={() => { setConversion(null); setConfirmation(null); setNewIsland("restart"); }}>Restart</button>
           <label><span><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</span></label>
         </div>
@@ -176,16 +178,14 @@ const GameMenu: React.FC<{
           }}>Confirm housing market</button>
           <button type="button" onClick={() => setConversion(null)}>Cancel housing conversion</button>
         </div>}
-        {newIsland && <div className="game-menu__confirmation" role="status">
-          <p>{newIsland === "new" ? "Start a normal island with a palace and farm?" : "Restart this page's starting setup?"} Unsaved progress will be lost. Browser save slots are kept.</p>
-          <button type="button" onClick={() => {
-            if (newIsland === "restart") window.location.reload();
-            else {
-              const url = new URL(window.location.href);
-              url.searchParams.set("normal-start", "");
-              window.location.assign(url.href);
-            }
-          }}>Confirm {newIsland === "new" ? "new island" : "restart"}</button>
+        {newIsland === "restart" && <div className="game-menu__confirmation" role="status">
+          <p>Restart this page's starting setup? Unsaved progress will be lost. Browser save slots are kept.</p>
+          <button type="button" onClick={() => window.location.reload()}>Confirm restart</button>
+          <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
+        </div>}
+        {newIsland === "new" && <div className="game-menu__confirmation" role="status">
+          <p>Start a new game? Choose a scenario or open-ended game. Unsaved progress will be lost; browser save slots are kept.</p>
+          <ScenarioPicker onPick={(scenario) => window.location.assign(scenarioUrl(scenario.id, window.location.href))} />
           <button type="button" onClick={() => setNewIsland(null)}>Cancel</button>
         </div>}
         <p>Save slots stay in this browser. Export a file for backups or another computer.</p>

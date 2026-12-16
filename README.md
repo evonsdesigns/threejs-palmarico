@@ -21,11 +21,28 @@ Building footprints and grid rules follow the Tropico 1 reference in
 
 ## Play
 
-When running the development server (`npm run dev`), the island starts as a
+Production builds open a **start screen** where you pick what to play:
+
+- **Scenarios** have goals and a ruler who can fall: *Classic Palmarico* (the standard game, no fixed goal) and
+  *Heritage Port: Old San Juan* (grow the city, host tourists, keep approval up and save money by 1965).
+- **Open-ended games** are sandboxes with a generous $25,000 treasury, no goals, and no game-over: rebels, coups,
+  lost elections and superpower invasions are announced but never end the reign.
+
+Each is played on a **map**. *Palmarico Island* is the original volcanic island. *Old San Juan, Puerto Rico* is the
+walled colonial city on its narrow islet: Atlantic cliffs on the north, San Juan Bay on the south, El Morro on the
+north-western headland and San Cristóbal on the north-east (both free historic forts that draw tourists), the
+low spit of Puerta de Tierra running east and Isla de Cabras across the western channel. Your palace stands on the
+bay shore, standing in for La Fortaleza. The in-game menu's **New game** button reopens the picker.
+
+The start is chosen with the URL, so a scenario can be linked: `?scenario=<id>` where the id is one of
+`palmarico-classic`, `old-san-juan-heritage`, `palmarico-open` or `old-san-juan-open` (see `src/logic/scenarios.ts`).
+Scenarios, maps and objectives are defined in `src/logic/scenarios.ts` and `src/logic/maps.ts`; add an entry to either
+list to add a scenario or a map. Saves carry their own terrain, so a save from one map loads onto any other.
+
+When running the development server (`npm run dev`) with no `?scenario`, the island starts as a
 developer showcase with one of every implemented building laid out in a grid
 for quick inspection. Open `http://127.0.0.1:5173/?normal-start` (or your dev
-URL with `?normal-start`) for the regular start described below; production
-builds always use the regular start.
+URL with `?normal-start`) for the classic start, or `?scenario=<id>` for any scenario.
 
 Each new island starts with a palace, a farm and a Dock on the nearest shore. Residents without housing
 automatically build shacks that shelter two people each, so the eight starting
