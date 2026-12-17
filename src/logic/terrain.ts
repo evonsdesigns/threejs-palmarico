@@ -53,7 +53,7 @@ export interface CornerBounds {
   maxZ: number;
 }
 
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -64,7 +64,7 @@ function mulberry32(seed: number) {
   };
 }
 
-function createNoise(seed: number) {
+export function createNoise(seed: number) {
   const random = mulberry32(seed);
   const permutation = Array.from({ length: 256 }, (_, index) => index);
   for (let index = 255; index > 0; index--) {
@@ -107,7 +107,7 @@ function createNoise(seed: number) {
   };
 }
 
-const smoothstep = (edge0: number, edge1: number, value: number) => {
+export const smoothstep = (edge0: number, edge1: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 };

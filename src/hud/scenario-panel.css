@@ -1,0 +1,7 @@
+.scenario-panel { position: absolute; top: 8px; left: 8px; width: 250px; box-sizing: border-box; padding: 6px 8px; pointer-events: auto; color: #eee3c5; background: linear-gradient(135deg, rgba(87, 67, 51, .94), rgba(53, 41, 31, .94)); border: 2px ridge #92795b; font: 11px/1.35 Arial, sans-serif; }
+.scenario-panel strong { display: block; font: bold 12px Georgia, serif; margin-bottom: 3px; }
+.scenario-panel ul { list-style: none; margin: 0 0 3px; padding: 0; }
+.scenario-panel li { margin-bottom: 2px; }
+.scenario-panel li small { display: block; margin-left: 16px; color: #baad93; }
+.scenario-panel li.is-done { color: #b9e39a; }
+.scenario-panel > small { color: #d5a660; }

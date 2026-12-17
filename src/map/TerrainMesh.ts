@@ -12,11 +12,14 @@ const weights: Record<typeof terrainTypes[number], [number, number, number, numb
   rock: [0, 0, 0, 255],
 };
 
+const SKIRT_DEPTH = -12;
+
 /** Renders a {@link Terrain} with one vertex per tile corner, so the mesh follows the tile grid exactly. */
 export class TerrainMesh {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly typeTexture: THREE.DataTexture;
   private readonly gridMode = { value: 0 };
+  private readonly skirtTops: { vertex: number; corner: number }[];
 
   constructor(private readonly terrain: Terrain, groundTexture: THREE.Texture) {
     const corners = terrain.size + 1;
@@ -40,8 +43,39 @@ export class TerrainMesh {
         indices.push(a, d, b, a, c, d);
       }
     }
+    // Land that runs off the map edge gets a skirt so its cut side is solid, not open to the sky.
+    const skirtPositions: number[] = [];
+    const skirtIndices: number[] = [];
+    const base = corners * corners;
+    // Each skirt top vertex follows its terrain corner when the ground changes.
+    const skirtTops: { vertex: number; corner: number }[] = [];
+    const addSkirt = (ax: number, az: number, bx: number, bz: number, outX: number, outZ: number) => {
+      const ha = terrain.cornerHeight(ax, az);
+      const hb = terrain.cornerHeight(bx, bz);
+      const first = base + skirtPositions.length / 3;
+      skirtTops.push({ vertex: first, corner: terrain.cornerIndex(ax, az) }, { vertex: first + 1, corner: terrain.cornerIndex(bx, bz) });
+      skirtPositions.push(ax * GRID_TILE_SIZE, ha, az * GRID_TILE_SIZE, bx * GRID_TILE_SIZE, hb, bz * GRID_TILE_SIZE,
+        ax * GRID_TILE_SIZE, SKIRT_DEPTH, az * GRID_TILE_SIZE, bx * GRID_TILE_SIZE, SKIRT_DEPTH, bz * GRID_TILE_SIZE);
+      // Wind the two triangles so they face away from the map.
+      const alongX = bx - ax;
+      const alongZ = bz - az;
+      const facesOut = (alongX * outZ - alongZ * outX) < 0;
+      if (facesOut) skirtIndices.push(first, first + 1, first + 3, first, first + 3, first + 2);
+      else skirtIndices.push(first, first + 3, first + 1, first, first + 2, first + 3);
+    };
+    for (let i = -terrain.half; i < terrain.half; i++) {
+      addSkirt(i, -terrain.half, i + 1, -terrain.half, 0, -1);
+      addSkirt(i, terrain.half, i + 1, terrain.half, 0, 1);
+      addSkirt(-terrain.half, i, -terrain.half, i + 1, -1, 0);
+      addSkirt(terrain.half, i, terrain.half, i + 1, 1, 0);
+    }
+    const allPositions = new Float32Array(positions.length + skirtPositions.length);
+    allPositions.set(positions);
+    allPositions.set(skirtPositions, positions.length);
+    indices.push(...skirtIndices);
+    this.skirtTops = skirtTops;
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("position", new THREE.BufferAttribute(allPositions, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
@@ -145,6 +179,7 @@ export class TerrainMesh {
         position.setY(index, this.terrain.heights[index]);
       }
     }
+    for (const { vertex, corner } of this.skirtTops) position.setY(vertex, this.terrain.heights[corner]);
     position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
     this.mesh.geometry.computeBoundingSphere();

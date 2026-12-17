@@ -7,6 +7,8 @@ import NotificationsPanel from "./notifications/NotificationsPanel";
 import { buildings, game, restaurantTableSettingDetails, teamsterWorkModeDetails } from "../logic/game";
 import { edictDefinitions } from "../logic/edicts";
 import ElectionPanel from "./ElectionPanel";
+import ScenarioPanel from "./ScenarioPanel";
+import { launch } from "../scene/launch";
 import GameScene from "../scene/GameScene";
 import { currentMonthIndex } from "../logic/edicts";
 import { writeSave } from "../logic/save-storage";
@@ -73,6 +75,7 @@ const HUD: React.FC = () => {
           : "Select a building to build"}
       </Box>
       <Minimap />
+      {!launch.showcase && <ScenarioPanel scenario={launch.scenario} />}
       <NotificationsPanel />
       <ElectionPanel />
       <StatsPanel onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />

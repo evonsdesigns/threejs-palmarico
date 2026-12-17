@@ -4,21 +4,17 @@ export class WaterScene {
   private readonly time = { value: 0 };
   private readonly daylight = { value: 1 };
 
-  constructor(scene: THREE.Scene, heightAt: (x: number, z: number) => number | null, terrainSize: number) {
-    const resolution = 257;
-    const pixels = new Uint8Array(resolution * resolution * 4);
-    for (let z = 0; z < resolution; z++) {
-      for (let x = 0; x < resolution; x++) {
-        const height = heightAt((x / (resolution - 1) - 0.5) * terrainSize, (z / (resolution - 1) - 0.5) * terrainSize);
-        if (height === null) throw new Error("Unable to sample island terrain for the water.");
-        const offset = (z * resolution + x) * 4;
-        pixels[offset] = Math.round(THREE.MathUtils.clamp(-height / 3, 0, 1) * 255);
-        pixels[offset + 3] = 255;
-      }
-    }
-    const depth = new THREE.DataTexture(pixels, resolution, resolution, THREE.RGBAFormat);
-    depth.magFilter = depth.minFilter = THREE.LinearFilter;
-    depth.needsUpdate = true;
+  private readonly pixels: Uint8Array;
+  private readonly depth: THREE.DataTexture;
+  private static readonly resolution = 257;
+
+  constructor(scene: THREE.Scene, private readonly heightAt: (x: number, z: number) => number | null, private readonly terrainSize: number) {
+    const resolution = WaterScene.resolution;
+    this.pixels = new Uint8Array(resolution * resolution * 4);
+    this.depth = new THREE.DataTexture(this.pixels, resolution, resolution, THREE.RGBAFormat);
+    this.depth.magFilter = this.depth.minFilter = THREE.LinearFilter;
+    this.refreshDepth();
+    const depth = this.depth;
 
     const material = new THREE.MeshBasicMaterial();
     material.onBeforeCompile = (shader) => {
@@ -65,6 +61,21 @@ export class WaterScene {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(2048, 2048), material);
     water.rotation.x = -Math.PI / 2;
     scene.add(water);
+  }
+
+  /** Re-samples the seabed, for when the terrain is replaced wholesale (loading a save from another map). */
+  refreshDepth() {
+    const resolution = WaterScene.resolution;
+    for (let z = 0; z < resolution; z++) {
+      for (let x = 0; x < resolution; x++) {
+        const height = this.heightAt((x / (resolution - 1) - 0.5) * this.terrainSize, (z / (resolution - 1) - 0.5) * this.terrainSize);
+        if (height === null) throw new Error("Unable to sample island terrain for the water.");
+        const offset = (z * resolution + x) * 4;
+        this.pixels[offset] = Math.round(THREE.MathUtils.clamp(-height / 3, 0, 1) * 255);
+        this.pixels[offset + 3] = 255;
+      }
+    }
+    this.depth.needsUpdate = true;
   }
 
   update(delta: number) {
