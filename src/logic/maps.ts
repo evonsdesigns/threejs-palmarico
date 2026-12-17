@@ -2,7 +2,7 @@ import type { BuildingType } from "./game";
 import type { Rotation } from "./grid";
 import { createNoise, DRY_HEIGHT, smoothstep, Terrain, terrainTypes, type TerrainType } from "./terrain";
 
-export const mapIds = ["palmarico", "old-san-juan"] as const;
+export const mapIds = ["palmarico", "old-san-juan", "st-thomas"] as const;
 export type MapId = typeof mapIds[number];
 
 /** Walk from a tile in a direction until the sea: the first dock site is found at the waterline. */
@@ -148,6 +148,77 @@ function createOldSanJuan(seed = 1521): Terrain {
   return terrain;
 }
 
+/**
+ * St. Thomas, U.S. Virgin Islands, around Charlotte Amalie at roughly 18 m a tile: a long
+ * east-west island with a mountainous spine, cut off by the east and west map edges. Charlotte
+ * Amalie and its harbour face the Caribbean on the south coast, with Hassel Island across the
+ * harbour mouth, Frenchtown and the Crown Bay and Havensight cruise docks either side, and the
+ * airport on the low spit at Lindbergh Bay. Magens Bay cuts into the north coast beyond the ridge;
+ * Water Island lies to the south, and Hans Lollik and Thatch Cay to the north.
+ */
+const gauss = (x: number, centre: number, width: number) => Math.exp(-(((x - centre) / width) ** 2));
+
+/** North shore: Hull Bay, Magens Bay, Mahogany Run and Smith Bay cut into a steady coast. */
+const stThomasNorthShore = (x: number) => -62 + 12 * gauss(x, -78, 9) + 28 * gauss(x, -3, 19) + 8 * gauss(x, 25, 7) + 10 * gauss(x, 62, 10);
+/** South shore: the harbour of Charlotte Amalie, Crown Bay, the airport spit and Great Bay. */
+const stThomasSouthShore = (x: number) => 22 - 28 * gauss(x, -8, 30) - 6 * gauss(x, -58, 8) + 12 * gauss(x, -98, 16) - 8 * gauss(x, 88, 14);
+/** Ridge height: Crown Mountain to the west, the saddle above the town, and the eastern hills. */
+const stThomasRidge = (x: number) => 6 + 16 * gauss(x, -48, 28) + 12 * gauss(x, 40, 26) + 5 * gauss(x, -8, 40);
+
+function createStThomas(seed = 1493): Terrain {
+  const size = 256;
+  const terrain = new Terrain(size);
+  const noise = createNoise(seed);
+  const islands = [
+    { x: -22, z: 26, rx: 5, rz: 13, height: 7 },
+    { x: -40, z: 84, rx: 30, rz: 10, height: 9 },
+    { x: 28, z: -106, rx: 14, rz: 8, height: 15 },
+    { x: -38, z: -104, rx: 7, rz: 4, height: 7 },
+  ];
+  for (let cz = -terrain.half; cz <= terrain.half; cz++) {
+    for (let cx = -terrain.half; cx <= terrain.half; cx++) {
+      const hills = noise(cx * 0.06, cz * 0.06, 2) * 0.7;
+      const north = stThomasNorthShore(cx);
+      const south = stThomasSouthShore(cx);
+      const halfWidth = (south - north) / 2;
+      // Signed position across the island: -1 at the north shore, +1 at the south shore.
+      const across = (cz - (north + south) / 2) / halfWidth;
+      const edge = Math.abs(across) + noise(cx * 0.05 + 3.3, cz * 0.05 - 1.9, 3) * 0.1;
+      const land = smoothstep(1.06, 0.97, edge);
+      const seaFloor = -4 - 2.5 * smoothstep(1.06, 1.6, edge);
+      // Steep slopes up from the north coast (gentler round Magens Bay) to the spine, then down to the harbour towns.
+      const bay = gauss(cx, -3, 19);
+      const cliff = smoothstep(-1, -0.55 + 0.4 * bay, across);
+      const slope = smoothstep(-0.5, 0.75, across);
+      const ground = 1.4 + (stThomasRidge(cx) - 1.4) * cliff * (1 - slope * 0.9) + hills * land;
+      let height = seaFloor + (ground - seaFloor) * land;
+      for (const island of islands) {
+        const distance = Math.hypot((cx - island.x) / island.rx, (cz - island.z) / island.rz) + noise(cx * 0.2, cz * 0.2) * 0.12;
+        height = Math.max(height, -4 + (island.height + 4) * smoothstep(1.05, 0.6, distance));
+      }
+      terrain.heights[terrain.cornerIndex(cx, cz)] = height;
+    }
+  }
+  for (let tz = -terrain.half; tz < terrain.half; tz++) {
+    for (let tx = -terrain.half; tx < terrain.half; tx++) {
+      const corners = terrain.tileCorners(tx, tz);
+      const low = Math.min(...corners);
+      const high = Math.max(...corners);
+      const average = corners.reduce((sum, height) => sum + height, 0) / 4;
+      let type: TerrainType = "grass";
+      if (average < 0) type = "water";
+      else if (low < DRY_HEIGHT + 0.9) type = "sand";
+      else if (high - low > 2.4) type = "rock";
+      else if (average > 5 && noise(tx * 0.07 - 2.1, tz * 0.07 + 6.4, 2) > -0.1) type = "jungle";
+      else if (noise(tx * 0.14 + 5.1, tz * 0.14 + 8.3) > 0.3) type = "dirt";
+      terrain.types[terrain.tileIndex(tx, tz)] = terrainTypes.indexOf(type);
+    }
+  }
+  return terrain;
+}
+
+const stPalace = { tx: -2, tz: -15 };
+
 const sjMorro = sanJuanTile(6, -1);
 const sjCristobal = sanJuanTile(78, -4);
 const sjPalace = sanJuanTile(26, 17);
@@ -174,6 +245,20 @@ export const mapDefinitions: Record<MapId, MapDefinition> = {
       { type: "colonial-fort", tx: sjCristobal.tx, tz: sjCristobal.tz },
     ],
     create: () => createOldSanJuan(),
+  },
+  "st-thomas": {
+    id: "st-thomas",
+    name: "St. Thomas, U.S. Virgin Islands",
+    blurb: "Charlotte Amalie and its harbour on the south coast of St. Thomas, with the mountain spine behind, Magens Bay to the north and the cruise docks, Hassel Island and Water Island offshore. The island runs on past the east and west edges.",
+    origin: { tx: stPalace.tx, tz: stPalace.tz },
+    // Walk south from the palace to the harbour; the dock faces the water.
+    shoreProbes: [{ tx: stPalace.tx, tz: stPalace.tz, dx: 0, dz: 1, rotation: 0 }],
+    landmarks: [
+      // Fort Christian on the waterfront and Fort Skytsborg (Blackbeard's Castle) on its hill.
+      { type: "colonial-fort", tx: stPalace.tx - 8, tz: stPalace.tz + 8 },
+      { type: "colonial-fort", tx: stPalace.tx + 16, tz: stPalace.tz - 8 },
+    ],
+    create: () => createStThomas(),
   },
 };
 

@@ -5,6 +5,32 @@ import { defaultScenarioId, findScenario, parseLaunch, scenarios, scenarioStatus
 import { GameState } from "../src/logic/game.ts";
 import { DRY_HEIGHT } from "../src/logic/terrain.ts";
 
+// Is there a valid footprint (per terrain.evaluate) within `ring` tiles of `near`?
+function fits(terrain, tiles, rotation, coastal, near, ring) {
+  for (let r = 0; r <= ring; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const footprint = { minX: near.tx + dx, minZ: near.tz + dz, sizeX: tiles[0], sizeZ: tiles[1] };
+    if (!terrain.evaluate(footprint, rotation, coastal).error) return true;
+  }
+  return false;
+}
+
+// The starting palace, farm, dock and landmarks all have room on the map.
+function assertSpawnWorks(mapId) {
+  const map = mapDefinitions[mapId];
+  const terrain = map.create();
+  assert.ok(fits(terrain, [6, 5], 0, false, map.origin, 12), `${mapId} palace`);
+  assert.ok(fits(terrain, [4, 3], 0, false, { tx: map.origin.tx + 2, tz: map.origin.tz }, 20), `${mapId} farm`);
+  const probe = map.shoreProbes[0];
+  if (!probe) return; // The original island keeps the default dock search.
+  assert.deepEqual([probe.dx, probe.dz], [0, 1]);
+  let steps = 0;
+  while ((terrain.heightAt(probe.tx * 4, (probe.tz + steps) * 4) ?? -1) >= 0) steps++;
+  assert.ok(steps > 1 && steps < 30, `${mapId}: sea ${steps} tiles south of the palace`);
+  assert.ok(fits(terrain, [6, 4], 0, true, { tx: probe.tx, tz: probe.tz + steps }, 16), `${mapId} dock`);
+  for (const landmark of map.landmarks) assert.ok(fits(terrain, [4, 4], 0, false, landmark, 14), `${mapId} ${landmark.type}`);
+}
+
 const state = (overrides = {}) => ({ population: 8, money: 3000, approval: 50, year: 1950, tourists: 0, ratings: { tourism: 0 }, ...overrides });
 
 test("every scenario names a real map and has unique ids", () => {
@@ -13,6 +39,10 @@ test("every scenario names a real map and has unique ids", () => {
   assert.ok(findScenario(defaultScenarioId));
   assert.ok(scenarios.some((scenario) => scenario.mode === "open" && scenario.map === "old-san-juan"));
   assert.ok(scenarios.some((scenario) => scenario.mode === "scenario" && scenario.map === "old-san-juan"));
+  for (const mapId of mapIds) {
+    assert.ok(scenarios.some((scenario) => scenario.mode === "open" && scenario.map === mapId), `${mapId} has an open game`);
+    assert.ok(scenarios.some((scenario) => scenario.mode === "scenario" && scenario.map === mapId), `${mapId} has a scenario`);
+  }
   for (const scenario of scenarios.filter((item) => item.mode === "open")) assert.equal(scenario.openEnded, true);
 });
 
@@ -60,26 +90,36 @@ test("Old San Juan is a deterministic islet: Atlantic to the north, land cut off
   assert.ok(morro.tx < cristobal.tx && morro.tz < cristobal.tz);
 });
 
-test("Old San Juan has room for the palace, the dock and both forts near their places", () => {
-  const map = mapDefinitions["old-san-juan"];
-  const terrain = map.create();
-  const fits = (tiles, rotation, coastal, near, ring) => {
-    for (let r = 0; r <= ring; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-      const footprint = { minX: near.tx + dx, minZ: near.tz + dz, sizeX: tiles[0], sizeZ: tiles[1] };
-      if (!terrain.evaluate(footprint, rotation, coastal).error) return true;
-    }
-    return false;
-  };
-  assert.ok(fits([6, 5], 0, false, { tx: map.origin.tx, tz: map.origin.tz }, 12), "palace");
-  assert.ok(fits([4, 3], 0, false, { tx: map.origin.tx + 2, tz: map.origin.tz }, 20), "farm");
-  const probe = map.shoreProbes[0];
-  assert.deepEqual([probe.dx, probe.dz], [0, 1]);
-  let steps = 0;
-  while ((terrain.heightAt(probe.tx * 4, (probe.tz + steps) * 4) ?? -1) >= 0) steps++;
-  assert.ok(steps > 1 && steps < 30, `bay ${steps} tiles south of the palace`);
-  assert.ok(fits([6, 4], 0, true, { tx: probe.tx, tz: probe.tz + steps }, 16), "dock on the bay");
-  for (const landmark of map.landmarks) assert.ok(fits([4, 4], 0, false, landmark, 14), landmark.type);
+test("every map has room for the palace, the dock and its landmarks near their places", () => {
+  for (const mapId of mapIds) assertSpawnWorks(mapId);
+});
+
+test("St. Thomas is a long island cut off at its east and west ends, with a harbour, Magens Bay and offshore islands", () => {
+  const terrain = createMapTerrain("st-thomas");
+  assert.deepEqual(terrain.heights, mapDefinitions["st-thomas"].create().heights);
+  const edge = (fn) => { let land = 0; for (let i = -terrain.half; i < terrain.half; i++) if (fn(i) !== "water") land++; return land; };
+  assert.ok(edge((i) => terrain.tileType(-terrain.half, i)) > 40, "the island runs off the west edge");
+  assert.ok(edge((i) => terrain.tileType(terrain.half - 1, i)) > 40, "and off the east edge");
+  assert.equal(edge((i) => terrain.tileType(i, -terrain.half)), 0, "open sea to the north");
+  assert.equal(edge((i) => terrain.tileType(i, terrain.half - 1)), 0, "and to the south");
+  // Magens Bay: sea well inland on the north coast, between land to either side.
+  assert.equal(terrain.tileType(-3, -45), "water");
+  assert.notEqual(terrain.tileType(-40, -45), "water");
+  assert.notEqual(terrain.tileType(40, -45), "water");
+  // Charlotte Amalie's harbour: sea in the south-centre, land at the same latitude to either side.
+  assert.equal(terrain.tileType(-8, 2), "water");
+  assert.notEqual(terrain.tileType(-60, 2), "water");
+  assert.notEqual(terrain.tileType(50, 2), "water");
+  // A mountain spine, steep rock somewhere, and Water Island to the south.
+  assert.ok(Math.max(...terrain.heights) > 18);
+  assert.ok(Array.from(terrain.types).some((type) => type === 5));
+  assert.notEqual(terrain.tileType(-40, 84), "water");
+  let buildable = 0;
+  for (let z = -terrain.half; z < terrain.half; z++) for (let x = -terrain.half; x < terrain.half; x++) {
+    const type = terrain.tileType(x, z);
+    if (type === "grass" || type === "dirt") buildable++;
+  }
+  assert.ok(buildable > 4000, `buildable ${buildable}`);
 });
 
 test("objectives are checked against the game, and a deadline marks them missed", () => {
