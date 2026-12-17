@@ -50,70 +50,81 @@ function lookup(table: Table, x: number) {
 }
 
 /**
- * Old San Juan sits on a narrow islet that runs west to east: the Atlantic and high cliffs on
- * the north, San Juan Bay and low wharves on the south, El Morro on the western headland and
- * San Cristóbal on the northeast. The thin spit of Puerta de Tierra tails off to the east.
- * The map is laid out in "local" tiles (x along the islet, z across it) and tilted a little.
+ * Old San Juan, laid out from the real geography at roughly 12 m a tile. The old city is a narrow
+ * islet running north-west to south-east: El Morro on the north-western tip, the Atlantic and its
+ * cliffs along the whole north coast (La Perla on a low shelf below the wall, San Cristóbal on its
+ * hill), La Fortaleza on the south-western bluff above San Juan Bay, and the harbour piers along
+ * the bay shore. To the south-east the islet narrows into Puerta de Tierra, which runs on to the
+ * map edge (towards Condado). Across the bay lies the mainland (Cataño) and, past the channel
+ * west of El Morro, the Punta Salinas shore with Isla de Cabras off it. Land runs off the map
+ * edges; it is simply cut off there.
+ *
+ * Coordinates: `u` runs along the islet from El Morro towards Puerta de Tierra and `v` across it
+ * (negative = Atlantic side, positive = bay side).
  */
-const SJ_TILT = -0.1;
-/** Local coordinates are measured from this point so the whole islet fits the 256-tile map. */
-const SJ_SHIFT = { x: 8, z: 0 };
+const SJ_TILT = 0.45;
+/** World tile of El Morro's tip (u = 0, v = 0). */
+const SJ_MORRO = { x: -84, z: -46 };
 
-/** Local islet coordinates (tiles) for a world tile corner. */
 function sanJuanLocal(cx: number, cz: number) {
+  const dx = cx - SJ_MORRO.x;
+  const dz = cz - SJ_MORRO.z;
   const cos = Math.cos(SJ_TILT);
   const sin = Math.sin(SJ_TILT);
-  return { x: cx * cos + cz * sin + SJ_SHIFT.x, z: -cx * sin + cz * cos + SJ_SHIFT.z };
+  return { u: dx * cos + dz * sin, v: -dx * sin + dz * cos };
 }
 
-/** World tile corner for a local islet position. */
-export function sanJuanTile(lx: number, lz: number) {
+/** World tile for a position on the islet (u along it, v across it). */
+export function sanJuanTile(u: number, v: number) {
   const cos = Math.cos(SJ_TILT);
   const sin = Math.sin(SJ_TILT);
-  const x = lx - SJ_SHIFT.x;
-  const z = lz - SJ_SHIFT.z;
-  return { tx: Math.round(x * cos - z * sin), tz: Math.round(x * sin + z * cos) };
+  return { tx: Math.round(SJ_MORRO.x + u * cos - v * sin), tz: Math.round(SJ_MORRO.z + u * sin + v * cos) };
 }
 
-const SJ_NORTH: Table = [[-86, -3], [-78, -11], [-66, -17], [-46, -19], [-16, -17], [16, -16], [42, -15], [54, -11], [64, -5], [88, -5], [104, -4], [110, -1]];
-const SJ_SOUTH: Table = [[-86, -1], [-80, 5], [-68, 10], [-54, 14], [-36, 19], [-12, 18], [12, 19], [36, 16], [50, 11], [60, 6], [86, 5], [102, 5], [110, 1]];
-/** Height of the north-side ridge: the Morro headland, the old-town spine, San Cristóbal's hill, then the low spit. */
-const SJ_CREST: Table = [[-86, 11], [-76, 17], [-64, 13], [-44, 9], [-14, 7.5], [20, 8], [40, 10], [52, 6], [62, 2.6], [120, 2.2]];
+/** Atlantic (north) and bay (south) shores of the islet and its Puerta de Tierra spit, by u. */
+const SJ_NORTH: Table = [[-6, -4], [0, -10], [14, -14], [40, -15], [70, -15], [100, -15], [130, -14], [170, -14], [230, -16], [320, -22]];
+const SJ_SOUTH: Table = [[-6, -2], [0, 4], [8, 16], [20, 25], [40, 27], [70, 26], [88, 22], [104, 17], [120, 10], [140, 9], [200, 10], [235, 14], [320, 20]];
+/** Height of the old-town ridge: the Morro headland, Campo del Morro, San Cristóbal's hill, then the low spit. */
+const SJ_CREST: Table = [[-6, 15], [4, 17], [15, 13], [30, 9], [50, 8], [66, 10], [78, 12], [92, 8], [110, 5.5], [124, 4], [150, 3], [320, 2.6]];
 
-const ISLA_DE_CABRAS = { x: -112, z: 8, radius: 7 };
+const ISLA_DE_CABRAS = { x: -96, z: 18, rx: 8, rz: 4 };
+
+const clampRange = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 function createOldSanJuan(seed = 1521): Terrain {
   const size = 256;
   const terrain = new Terrain(size);
   const noise = createNoise(seed);
-  const profile = (cx: number, cz: number) => {
-    const { x, z } = sanJuanLocal(cx, cz);
-    const north = lookup(SJ_NORTH, x);
-    const south = lookup(SJ_SOUTH, x);
-    const halfWidth = (south - north) / 2;
-    const inRange = x > SJ_NORTH[0][0] && x < SJ_NORTH[SJ_NORTH.length - 1][0] && halfWidth > 0.4;
-    // Signed distance across the islet: -1 at the Atlantic shore, +1 at the bay shore.
-    const across = inRange ? (z - (north + south) / 2) / halfWidth : 9;
-    const coast = noise(cx * 0.05 + 3.3, cz * 0.05 - 1.9, 3) * 0.17;
-    const edge = Math.abs(across) + (inRange ? coast : 0);
-    return { x, across, edge };
-  };
   for (let cz = -terrain.half; cz <= terrain.half; cz++) {
     for (let cx = -terrain.half; cx <= terrain.half; cx++) {
-      const { x, across, edge } = profile(cx, cz);
-      const land = smoothstep(1.06, 0.97, edge);
-      const seaFloor = -4 - 2.5 * smoothstep(1.06, 1.6, edge);
-      const crest = lookup(SJ_CREST, x);
-      // North cliffs climb to the crest; the old town then eases down to the low bay shore.
-      const cliff = smoothstep(-1, -0.68, across);
-      const slope = smoothstep(-0.55, 0.92, across);
-      const hills = noise(cx * 0.06, cz * 0.06, 2) * 0.8;
-      const ground = 1.3 + (crest - 1.3) * cliff * (1 - slope * 0.88) + hills * land;
-      let height = seaFloor + (ground - seaFloor) * land;
-      // Isla de Cabras, a small islet across the western channel.
-      const cabras = Math.hypot(cx - ISLA_DE_CABRAS.x, cz - ISLA_DE_CABRAS.z) / ISLA_DE_CABRAS.radius + noise(cx * 0.2, cz * 0.2) * 0.12;
-      const cabrasLand = smoothstep(1.05, 0.85, cabras);
-      height = Math.max(height, -4 + (3.4 - -4) * cabrasLand);
+      const hills = noise(cx * 0.06, cz * 0.06, 2) * 0.5;
+      // The islet and Puerta de Tierra.
+      const { u, v } = sanJuanLocal(cx, cz);
+      const north = lookup(SJ_NORTH, u);
+      const south = lookup(SJ_SOUTH, u);
+      const halfWidth = (south - north) / 2;
+      const inRange = u > SJ_NORTH[0][0] && halfWidth > 0.4;
+      // Signed position across the islet: -1 at the Atlantic shore, +1 at the bay shore.
+      const across = inRange ? (v - (north + south) / 2) / halfWidth : 9;
+      const edge = Math.abs(across) + (inRange ? noise(cx * 0.05 + 3.3, cz * 0.05 - 1.9, 3) * 0.12 : 0);
+      const islet = smoothstep(1.06, 0.97, edge);
+      // La Perla: a low shelf below the north wall between the two forts.
+      const shelf = smoothstep(36, 46, u) * smoothstep(84, 74, u) * 0.14;
+      const cliff = smoothstep(-1 + shelf, -0.83 + shelf, across);
+      const slope = smoothstep(-0.5, 0.9, across);
+      const ground = 1.3 + (lookup(SJ_CREST, u) - 1.3) * cliff * (1 - slope * 0.85) + hills * islet;
+      let height = -4 - 2.5 * smoothstep(1.06, 1.6, edge) + (ground + 4 + 2.5 * smoothstep(1.06, 1.6, edge)) * islet;
+      // Mainland across San Juan Bay (Cataño), cut off by the south edge.
+      const mainShore = 100 + noise(cx * 0.03, 7.7, 2) * 7 - Math.max(0, cx - 20) * 0.1;
+      const main = smoothstep(mainShore - 1, mainShore + 1, cz);
+      height = Math.max(height, -5 + (1.4 + clampRange((cz - mainShore) * 0.3, 0, 9) + hills * 2 + 5) * main);
+      // The Punta Salinas shore west of the bay mouth, cut off by the west edge.
+      const westShore = -108 + noise(7.7, cz * 0.04, 2) * 6;
+      const west = smoothstep(westShore + 1, westShore - 1, cx) * smoothstep(24, 28, cz);
+      height = Math.max(height, -5 + (1.4 + clampRange((westShore - cx) * 0.3, 0, 7) + hills * 2 + 5) * west);
+      // Isla de Cabras, off that shore.
+      const cabras = Math.hypot((cx - ISLA_DE_CABRAS.x) / ISLA_DE_CABRAS.rx, (cz - ISLA_DE_CABRAS.z) / ISLA_DE_CABRAS.rz) + noise(cx * 0.2, cz * 0.2) * 0.12;
+      height = Math.max(height, -4 + 7.4 * smoothstep(1.05, 0.85, cabras));
       terrain.heights[terrain.cornerIndex(cx, cz)] = height;
     }
   }
@@ -123,22 +134,23 @@ function createOldSanJuan(seed = 1521): Terrain {
       const low = Math.min(...corners);
       const high = Math.max(...corners);
       const average = corners.reduce((sum, height) => sum + height, 0) / 4;
-      const { x } = sanJuanLocal(tx + 0.5, tz + 0.5);
+      const { u } = sanJuanLocal(tx + 0.5, tz + 0.5);
+      const onMainland = tz > 85 || (tx < -100 && tz > 20);
       let type: TerrainType = "grass";
       if (average < 0) type = "water";
       else if (low < DRY_HEIGHT + 0.9) type = "sand";
       else if (high - low > 2.4) type = "rock";
-      else if (x > 58 && noise(tx * 0.09 - 2.1, tz * 0.09 + 6.4, 2) > 0.08) type = "jungle";
-      else if (noise(tx * 0.14 + 5.1, tz * 0.14 + 8.3) > 0.3) type = "dirt";
+      else if ((onMainland || u > 150) && noise(tx * 0.09 - 2.1, tz * 0.09 + 6.4, 2) > 0.05) type = "jungle";
+      else if (!onMainland && noise(tx * 0.14 + 5.1, tz * 0.14 + 8.3) > 0.3) type = "dirt";
       terrain.types[terrain.tileIndex(tx, tz)] = terrainTypes.indexOf(type);
     }
   }
   return terrain;
 }
 
-const sjFortress = sanJuanTile(-70, -6);
-const sjCristobal = sanJuanTile(40, -8);
-const sjPalace = sanJuanTile(-30, 11);
+const sjMorro = sanJuanTile(6, -1);
+const sjCristobal = sanJuanTile(78, -4);
+const sjPalace = sanJuanTile(26, 17);
 
 export const mapDefinitions: Record<MapId, MapDefinition> = {
   palmarico: {
@@ -158,7 +170,7 @@ export const mapDefinitions: Record<MapId, MapDefinition> = {
     // Walk south from the palace to the bay; the dock faces the water.
     shoreProbes: [{ tx: sjPalace.tx, tz: sjPalace.tz, dx: 0, dz: 1, rotation: 0 }],
     landmarks: [
-      { type: "colonial-fort", tx: sjFortress.tx, tz: sjFortress.tz },
+      { type: "colonial-fort", tx: sjMorro.tx, tz: sjMorro.tz },
       { type: "colonial-fort", tx: sjCristobal.tx, tz: sjCristobal.tz },
     ],
     create: () => createOldSanJuan(),

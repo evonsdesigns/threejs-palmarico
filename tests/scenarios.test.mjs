@@ -33,16 +33,17 @@ test("the default map is unchanged and the Palmarico map is the original island"
   assert.ok(createMapTerrain("palmarico").heightAt(0, 0) > DRY_HEIGHT);
 });
 
-test("Old San Juan is a deterministic islet with sea on every side and buildable ground", () => {
+test("Old San Juan is a deterministic islet: Atlantic to the north, land cut off at the east, south and west edges", () => {
   const a = createMapTerrain("old-san-juan");
   const b = createMapTerrain("old-san-juan");
   assert.deepEqual(a.heights, b.heights);
   assert.deepEqual(a.types, b.types);
   assert.equal(a.size, 256);
-  // Open sea along the whole map edge, so the islet never touches the border.
-  for (let i = -a.half; i < a.half; i++) {
-    for (const [x, z] of [[i, -a.half], [i, a.half - 1], [-a.half, i], [a.half - 1, i]]) assert.equal(a.tileType(x, z), "water", `${x},${z}`);
-  }
+  const edge = (fn) => { let land = 0; for (let i = -a.half; i < a.half; i++) if (fn(i) !== "water") land++; return land; };
+  assert.equal(edge((i) => a.tileType(i, -a.half)), 0, "north edge is open ocean");
+  assert.ok(edge((i) => a.tileType(a.half - 1, i)) > 10, "Puerta de Tierra and the shore run off the east edge");
+  assert.ok(edge((i) => a.tileType(i, a.half - 1)) > 100, "the mainland across the bay runs off the south edge");
+  assert.ok(edge((i) => a.tileType(-a.half, i)) > 10, "the west shore runs off the west edge");
   let land = 0;
   let buildable = 0;
   for (let z = -a.half; z < a.half; z++) for (let x = -a.half; x < a.half; x++) {
@@ -50,25 +51,35 @@ test("Old San Juan is a deterministic islet with sea on every side and buildable
     if (type !== "water") land++;
     if (type === "grass" || type === "dirt") buildable++;
   }
-  assert.ok(land > 2500 && land < 12000, `land ${land}`);
-  assert.ok(buildable > 1500, `buildable ${buildable}`);
-  // Cliffs on the Atlantic side: some rock tiles exist.
+  assert.ok(land > 5000 && land < 40000, `land ${land}`);
+  assert.ok(buildable > 3000, `buildable ${buildable}`);
+  // Cliffs along the Atlantic side: some rock tiles exist.
   assert.ok(Array.from(a.types).some((type) => type === 5));
+  // The old city lies on a north-west to south-east diagonal: El Morro is north-west of San Cristobal.
+  const [morro, cristobal] = mapDefinitions["old-san-juan"].landmarks;
+  assert.ok(morro.tx < cristobal.tx && morro.tz < cristobal.tz);
 });
 
-test("Old San Juan's spawn point is dry, flat enough, and the bay lies to its south", () => {
+test("Old San Juan has room for the palace, the dock and both forts near their places", () => {
   const map = mapDefinitions["old-san-juan"];
   const terrain = map.create();
-  const x = (map.origin.tx + 3) * 4;
-  const z = (map.origin.tz + 2.5) * 4;
-  assert.ok(terrain.heightAt(x, z) > DRY_HEIGHT);
+  const fits = (tiles, rotation, coastal, near, ring) => {
+    for (let r = 0; r <= ring; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      const footprint = { minX: near.tx + dx, minZ: near.tz + dz, sizeX: tiles[0], sizeZ: tiles[1] };
+      if (!terrain.evaluate(footprint, rotation, coastal).error) return true;
+    }
+    return false;
+  };
+  assert.ok(fits([6, 5], 0, false, { tx: map.origin.tx, tz: map.origin.tz }, 12), "palace");
+  assert.ok(fits([4, 3], 0, false, { tx: map.origin.tx + 2, tz: map.origin.tz }, 20), "farm");
   const probe = map.shoreProbes[0];
   assert.deepEqual([probe.dx, probe.dz], [0, 1]);
   let steps = 0;
   while ((terrain.heightAt(probe.tx * 4, (probe.tz + steps) * 4) ?? -1) >= 0) steps++;
-  assert.ok(steps > 1 && steps < 25, `shore ${steps} tiles away`);
-  assert.equal(map.landmarks.length, 2);
-  for (const landmark of map.landmarks) assert.ok(terrain.heightAt(landmark.tx * 4 + 8, landmark.tz * 4 + 8) !== null);
+  assert.ok(steps > 1 && steps < 30, `bay ${steps} tiles south of the palace`);
+  assert.ok(fits([6, 4], 0, true, { tx: probe.tx, tz: probe.tz + steps }, 16), "dock on the bay");
+  for (const landmark of map.landmarks) assert.ok(fits([4, 4], 0, false, landmark, 14), landmark.type);
 });
 
 test("objectives are checked against the game, and a deadline marks them missed", () => {
