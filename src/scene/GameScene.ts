@@ -584,7 +584,7 @@ class GameScene {
     const placed: PlacedBuilding[] = [];
     for (const type of starterBuildings) {
       const definition = buildings.find((item) => item.id === type)!;
-      const site = this.findSite(definition, placed, this.map.origin.tx, this.map.origin.tz);
+      const site = this.findSite(definition, placed, this.map.origin.tx, this.map.origin.tz, 48, 0, GameScene.startingGap[type]);
       const building: PlacedBuilding = type === "farm"
         ? { type, x: site.x, z: site.z, crop: "corn", soil: this.surveySite(definition, footprintAt(site.x, site.z, ...definition.tiles), 0).soil }
         : { type, x: site.x, z: site.z };
@@ -602,7 +602,7 @@ class GameScene {
     for (const landmark of this.map.landmarks) {
       const definition = buildings.find((item) => item.id === landmark.type)!;
       try {
-        const site = this.findSite(definition, [...placed, ...landmarks], landmark.tx, landmark.tz, 14);
+        const site = this.findSite(definition, [...placed, ...landmarks], landmark.tx, landmark.tz, 16, 0, GameScene.startingGap[landmark.type]);
         const building: PlacedBuilding = { type: landmark.type, x: site.x, z: site.z };
         landmarks.push(building);
         this.addPlacedModel(placed.length + landmarks.length - 1, building, site);
@@ -696,7 +696,7 @@ class GameScene {
       while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += dx * GRID_TILE_SIZE; z += dz * GRID_TILE_SIZE; }
       if (this.terrainHeight(x, z) === null) continue;
       try {
-        return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation), rotation };
+        return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation, GameScene.startingGap[definition.id]), rotation };
       } catch {
         continue;
       }
@@ -704,7 +704,11 @@ class GameScene {
     return null;
   }
 
-  private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {
+  /** Empty tiles an automatically placed building leaves round every other building. */
+  private static readonly startingGap: Partial<Record<BuildingType, number>> = { palace: 0, farm: 7, dock: 4, "colonial-fort": 5, shack: 2 };
+
+  private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0, gap = 0): THREE.Vector3 {
+    const others = gap ? placed.map(buildingFootprint) : [];
     for (let ring = 0; ring <= maxRing; ring++) {
       for (let x = -ring; x <= ring; x++) {
         for (let z = -ring; z <= ring; z++) {
@@ -714,6 +718,7 @@ class GameScene {
           if (this.terrainHeight(center.x, center.z) === null) continue;
           const height = this.terrain.evaluate(footprint, rotation, !!definition.coastal).height;
           const candidate = new THREE.Vector3(center.x, height, center.z);
+          if (gap && others.some((other) => footprintsOverlap(footprint, { minX: other.minX - gap, minZ: other.minZ - gap, sizeX: other.sizeX + gap * 2, sizeZ: other.sizeZ + gap * 2 }))) continue;
           if (!this.validate(candidate, definition, rotation, placed, true, true)) return candidate;
         }
       }
@@ -728,7 +733,14 @@ class GameScene {
     try {
       const definition = buildings.find((item) => item.id === "shack")!;
       for (let guard = 0; guard < 500 && game.shelterShortfall() > 0; guard++) {
-        const site = this.findSite(definition, game.getSnapshot().placed);
+        const placed = game.getSnapshot().placed;
+        let site: THREE.Vector3;
+        try {
+          site = this.findSite(definition, placed, this.map.origin.tx, this.map.origin.tz, 48, 0, GameScene.startingGap.shack);
+        } catch {
+          // No spaced-out lot is left; cram a shack in rather than leave residents homeless.
+          site = this.findSite(definition, placed, this.map.origin.tx, this.map.origin.tz);
+        }
         if (!game.addShack(site.x, site.z)) break;
       }
     } finally {
