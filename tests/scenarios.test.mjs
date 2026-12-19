@@ -148,3 +148,23 @@ test("historic landmarks can be pre-placed, and nothing else", () => {
   assert.equal(game.getSnapshot().placed.at(-1).type, "colonial-fort");
   assert.throws(() => new GameState().initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { landmarks: [{ type: "house", x: 100, z: 100 }] }), /landmarks/);
 });
+
+test("the real islands' hills are there: St. Thomas has mountains behind the town, Old San Juan a high north rim over a low bay shore", () => {
+  const stt = createMapTerrain("st-thomas");
+  const high = (terrain, tx, tz) => terrain.heightAt(tx * 4 + 2, tz * 4 + 2);
+  assert.ok(high(stt, -42, -24) > 26, "Crown Mountain");
+  assert.ok(high(stt, -8, -31) > 20, "Mountain Top");
+  assert.ok(high(stt, 44, -22) > 18, "Signal Hill");
+  assert.ok(high(stt, -4, -4) < 4, "the waterfront stays low");
+  assert.ok(high(stt, -42, -24) - high(stt, -40, 4) > 15, "mountains rise steeply behind the harbour hills");
+  const sj = createMapTerrain("old-san-juan");
+  const [morro, cristobal] = mapDefinitions["old-san-juan"].landmarks;
+  assert.ok(high(sj, morro.tx, morro.tz) > 15, "El Morro's headland");
+  assert.ok(high(sj, cristobal.tx, cristobal.tz) > 10, "San Cristobal's hill");
+  // Between the north rim and the bay the ground falls away.
+  const palace = mapDefinitions["old-san-juan"].origin;
+  assert.ok(high(sj, cristobal.tx, cristobal.tz) - high(sj, palace.tx, palace.tz) > 3);
+  // Steep, unbuildable rock appears on the cliffs and summits of both.
+  const rock = (terrain) => Array.from(terrain.types).filter((type) => type === 5).length;
+  assert.ok(rock(stt) > 100 && rock(sj) > 50);
+});

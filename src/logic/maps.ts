@@ -85,7 +85,7 @@ export function sanJuanTile(u: number, v: number) {
 const SJ_NORTH: Table = [[-6, -4], [0, -10], [14, -14], [40, -15], [70, -15], [100, -15], [130, -14], [170, -14], [230, -16], [320, -22]];
 const SJ_SOUTH: Table = [[-6, -2], [0, 4], [8, 16], [20, 25], [40, 27], [70, 26], [88, 22], [104, 17], [120, 10], [140, 9], [200, 10], [235, 14], [320, 20]];
 /** Height of the old-town ridge: the Morro headland, Campo del Morro, San Cristóbal's hill, then the low spit. */
-const SJ_CREST: Table = [[-6, 15], [4, 17], [15, 13], [30, 9], [50, 8], [66, 10], [78, 12], [92, 8], [110, 5.5], [124, 4], [150, 3], [320, 2.6]];
+const SJ_CREST: Table = [[-6, 17], [4, 23], [15, 17], [30, 13], [50, 11.5], [66, 13.5], [78, 17], [92, 11], [110, 7], [124, 4.5], [150, 3], [320, 2.6]];
 
 const ISLA_DE_CABRAS = { x: -96, z: 18, rx: 8, rz: 4 };
 
@@ -111,8 +111,11 @@ function createOldSanJuan(seed = 1521): Terrain {
       // La Perla: a low shelf below the north wall between the two forts.
       const shelf = smoothstep(36, 46, u) * smoothstep(84, 74, u) * 0.14;
       const cliff = smoothstep(-1 + shelf, -0.83 + shelf, across);
-      const slope = smoothstep(-0.5, 0.9, across);
-      const ground = 1.3 + (lookup(SJ_CREST, u) - 1.3) * cliff * (1 - slope * 0.85) + hills * islet;
+      // The old town sits on a plateau along the north; it drops steeply to the bay (La Fortaleza stands on that bluff).
+      const slope = smoothstep(-0.2, 0.8, across);
+      const crags = 1 - Math.abs(noise(cx * 0.1 + 1.7, cz * 0.1, 3));
+      const relief = (lookup(SJ_CREST, u) - 1.3) * (1 + 0.18 * (crags * crags - 0.4));
+      const ground = 1.3 + relief * cliff * (1 - slope * 0.88) + hills * islet;
       let height = -4 - 2.5 * smoothstep(1.06, 1.6, edge) + (ground + 4 + 2.5 * smoothstep(1.06, 1.6, edge)) * islet;
       // Mainland across San Juan Bay (Cataño), cut off by the south edge.
       const mainShore = 100 + noise(cx * 0.03, 7.7, 2) * 7 - Math.max(0, cx - 20) * 0.1;
@@ -162,8 +165,42 @@ const gauss = (x: number, centre: number, width: number) => Math.exp(-(((x - cen
 const stThomasNorthShore = (x: number) => -62 + 12 * gauss(x, -78, 9) + 28 * gauss(x, -3, 19) + 8 * gauss(x, 25, 7) + 10 * gauss(x, 62, 10);
 /** South shore: the harbour of Charlotte Amalie, Crown Bay, the airport spit and Great Bay. */
 const stThomasSouthShore = (x: number) => 22 - 28 * gauss(x, -8, 30) - 6 * gauss(x, -58, 8) + 12 * gauss(x, -98, 16) - 8 * gauss(x, 88, 14);
-/** Ridge height: Crown Mountain to the west, the saddle above the town, and the eastern hills. */
-const stThomasRidge = (x: number) => 6 + 16 * gauss(x, -48, 28) + 12 * gauss(x, 40, 26) + 5 * gauss(x, -8, 40);
+/** Steady height of the island's spine; the named hills below rise from it. */
+const stThomasRidge = (x: number) => 8 + 3 * gauss(x, -45, 35) + 2 * gauss(x, 45, 30);
+
+/**
+ * Named hills, as { x, z, height, radius } in tiles. The big ones are the mountains behind the
+ * town; `plateau` hills have flat tops, like the ones Charlotte Amalie's government buildings
+ * and forts stand on.
+ */
+const stThomasHills = [
+  { x: -42, z: -24, height: 30, radius: 22 },   // Crown Mountain, the island's summit
+  { x: -8, z: -31, height: 26, radius: 14 },    // Mountain Top, above Magens Bay
+  { x: 44, z: -22, height: 22, radius: 20 },    // Signal Hill and the eastern ridge
+  { x: -22, z: -22, height: 16, radius: 12 },   // Mafolie
+  { x: 74, z: -26, height: 20, radius: 20 },    // the eastern hills
+  { x: -100, z: -30, height: 22, radius: 24 },  // the western hills above Botany Bay
+  { x: -76, z: -36, height: 15, radius: 13 },   // above Hull Bay
+  { x: 104, z: -6, height: 16, radius: 16 },    // the far east
+  { x: -42, z: 4, height: 9, radius: 8 },       // Frenchman Hill
+  { x: -26, z: -6, height: 10, radius: 8 },     // Denmark Hill
+  { x: -2, z: -17, height: 7, radius: 11, plateau: true },  // Government Hill
+  { x: 15, z: -22, height: 14, radius: 11, plateau: true }, // Blackbeard's Hill
+];
+
+/** Scales the hills so the summit stands about as high as Palmarico's volcano. */
+const ST_THOMAS_RELIEF_SCALE = 0.62;
+
+const stThomasRelief = (cx: number, cz: number) => stThomasHills.reduce((sum, hill) => {
+  const d = Math.hypot(cx - hill.x, cz - hill.z) / hill.radius;
+  return sum + hill.height * ST_THOMAS_RELIEF_SCALE * (hill.plateau ? smoothstep(1.15, 0.55, d) : Math.exp(-(d * d) * 1.6));
+}, 0);
+
+/** The three hills that reach down to the harbour keep their height right to the waterfront. */
+const hillSpurs = (cx: number, cz: number) => stThomasHills.slice(8, 10).reduce((best, hill) => {
+  const d = Math.hypot(cx - hill.x, cz - hill.z) / hill.radius;
+  return Math.max(best, smoothstep(1.4, 0.7, d));
+}, 0);
 
 function createStThomas(seed = 1493): Terrain {
   const size = 256;
@@ -188,9 +225,15 @@ function createStThomas(seed = 1493): Terrain {
       const seaFloor = -4 - 2.5 * smoothstep(1.06, 1.6, edge);
       // Steep slopes up from the north coast (gentler round Magens Bay) to the spine, then down to the harbour towns.
       const bay = gauss(cx, -3, 19);
-      const cliff = smoothstep(-1, -0.55 + 0.4 * bay, across);
-      const slope = smoothstep(-0.5, 0.75, across);
-      const ground = 1.4 + (stThomasRidge(cx) - 1.4) * cliff * (1 - slope * 0.9) + hills * land;
+      // Steep ground on the north coast (gentler round Magens Bay), a crest, then a steep south side down to the harbour towns.
+      const cliff = smoothstep(-1, -0.7 + 0.35 * bay, across);
+      const slope = smoothstep(-0.3, 0.8, across);
+      const spine = (stThomasRidge(cx) - 1.4) * cliff * (1 - slope * 0.8);
+      // Craggy detail on the mountainsides; the town's waterfront stays low and flat.
+      const crags = 1 - Math.abs(noise(cx * 0.09 + 3.1, cz * 0.09, 3));
+      const mountain = (spine + stThomasRelief(cx, cz)) * (1 + 0.22 * (crags * crags - 0.4));
+      const shore = smoothstep(0, 7, south - cz) * smoothstep(0, 2, cz - north);
+      const ground = 1.4 + mountain * Math.max(shore, hillSpurs(cx, cz)) + hills * land;
       let height = seaFloor + (ground - seaFloor) * land;
       for (const island of islands) {
         const distance = Math.hypot((cx - island.x) / island.rx, (cz - island.z) / island.rz) + noise(cx * 0.2, cz * 0.2) * 0.12;
@@ -209,6 +252,7 @@ function createStThomas(seed = 1493): Terrain {
       if (average < 0) type = "water";
       else if (low < DRY_HEIGHT + 0.9) type = "sand";
       else if (high - low > 2.4) type = "rock";
+      else if (average > 27) type = "rock";
       else if (average > 5 && noise(tx * 0.07 - 2.1, tz * 0.07 + 6.4, 2) > -0.1) type = "jungle";
       else if (noise(tx * 0.14 + 5.1, tz * 0.14 + 8.3) > 0.3) type = "dirt";
       terrain.types[terrain.tileIndex(tx, tz)] = terrainTypes.indexOf(type);
@@ -217,7 +261,7 @@ function createStThomas(seed = 1493): Terrain {
   return terrain;
 }
 
-const stPalace = { tx: -2, tz: -15 };
+const stPalace = { tx: -2, tz: -17 };
 
 const sjMorro = sanJuanTile(6, -1);
 const sjCristobal = sanJuanTile(78, -4);
@@ -255,8 +299,8 @@ export const mapDefinitions: Record<MapId, MapDefinition> = {
     shoreProbes: [{ tx: stPalace.tx, tz: stPalace.tz, dx: 0, dz: 1, rotation: 0 }],
     landmarks: [
       // Fort Christian on the waterfront and Fort Skytsborg (Blackbeard's Castle) on its hill.
-      { type: "colonial-fort", tx: stPalace.tx - 8, tz: stPalace.tz + 8 },
-      { type: "colonial-fort", tx: stPalace.tx + 16, tz: stPalace.tz - 8 },
+      { type: "colonial-fort", tx: stPalace.tx - 8, tz: stPalace.tz + 12 },
+      { type: "colonial-fort", tx: 15, tz: -22 },
     ],
     create: () => createStThomas(),
   },
