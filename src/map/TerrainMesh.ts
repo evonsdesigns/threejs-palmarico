@@ -19,9 +19,11 @@ export class TerrainMesh {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly typeTexture: THREE.DataTexture;
   private readonly gridMode = { value: 0 };
+  private readonly terrain: Terrain;
   private readonly skirtTops: { vertex: number; corner: number }[];
 
-  constructor(private readonly terrain: Terrain, groundTexture: THREE.Texture) {
+  constructor(terrain: Terrain, groundTexture: THREE.Texture) {
+    this.terrain = terrain;
     const corners = terrain.size + 1;
     const positions = new Float32Array(corners * corners * 3);
     const indices: number[] = [];
@@ -79,6 +81,8 @@ export class TerrainMesh {
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
+    // Leave room for ground raised later.
+    geometry.boundingSphere!.radius += 60;
 
     this.typeTexture = new THREE.DataTexture(new Uint8Array(terrain.size * terrain.size * 4), terrain.size, terrain.size, THREE.RGBAFormat);
     this.typeTexture.magFilter = this.typeTexture.minFilter = THREE.LinearFilter;
@@ -222,18 +226,52 @@ export class TerrainMesh {
     this.typeTexture.needsUpdate = true;
   }
 
+  /** Redraws only the changed corners, so sculpting and grading stay smooth on big islands. */
   private update(bounds: CornerBounds) {
+    const { terrain } = this;
     const position = this.mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const normal = this.mesh.geometry.getAttribute("normal") as THREE.BufferAttribute;
     for (let cz = bounds.minZ; cz <= bounds.maxZ; cz++) {
       for (let cx = bounds.minX; cx <= bounds.maxX; cx++) {
-        const index = this.terrain.cornerIndex(cx, cz);
-        position.setY(index, this.terrain.heights[index]);
+        const index = terrain.cornerIndex(cx, cz);
+        position.setY(index, terrain.heights[index]);
+      }
+      position.addUpdateRange(terrain.cornerIndex(bounds.minX, cz) * 3, (bounds.maxX - bounds.minX + 1) * 3);
+    }
+    if (bounds.minX <= -terrain.half || bounds.maxX >= terrain.half || bounds.minZ <= -terrain.half || bounds.maxZ >= terrain.half) {
+      for (const { vertex, corner } of this.skirtTops) position.setY(vertex, terrain.heights[corner]);
+      const first = (terrain.size + 1) ** 2;
+      position.addUpdateRange(first * 3, (position.count - first) * 3);
+    }
+    position.needsUpdate = true;
+    // Slopes change one corner beyond the moved ones.
+    const minX = Math.max(-terrain.half, bounds.minX - 1);
+    const maxX = Math.min(terrain.half, bounds.maxX + 1);
+    for (let cz = Math.max(-terrain.half, bounds.minZ - 1); cz <= Math.min(terrain.half, bounds.maxZ + 1); cz++) {
+      for (let cx = minX; cx <= maxX; cx++) this.setNormal(normal, cx, cz);
+      normal.addUpdateRange(terrain.cornerIndex(minX, cz) * 3, (maxX - minX + 1) * 3);
+    }
+    normal.needsUpdate = true;
+    this.writeTypes(bounds);
+  }
+
+  /** The mean slope of the triangles that meet at a corner, as computeVertexNormals finds it. */
+  private setNormal(normal: THREE.BufferAttribute, cx: number, cz: number) {
+    const { terrain } = this;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    const add = (dx: number, dz: number) => { x -= dx; y += GRID_TILE_SIZE; z -= dz; };
+    for (let dz = -1; dz <= 0; dz++) {
+      for (let dx = -1; dx <= 0; dx++) {
+        if (!terrain.containsTile(cx + dx, cz + dz)) continue;
+        const [h00, h10, h01, h11] = terrain.tileCorners(cx + dx, cz + dz);
+        // The two triangles of a tile share its (0,0)–(1,1) diagonal.
+        if (dx === dz || dx < dz) add(h10 - h00, h11 - h10);
+        if (dx === dz || dx > dz) add(h11 - h01, h01 - h00);
       }
     }
-    for (const { vertex, corner } of this.skirtTops) position.setY(vertex, this.terrain.heights[corner]);
-    position.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
-    this.mesh.geometry.computeBoundingSphere();
-    this.writeTypes(bounds);
+    const length = Math.hypot(x, y, z);
+    normal.setXYZ(terrain.cornerIndex(cx, cz), x / length, y / length, z / length);
   }
 }

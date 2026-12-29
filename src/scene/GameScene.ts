@@ -7,7 +7,8 @@ import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { defaultRules } from "../logic/rules";
 import { parseLeader } from "../logic/leader";
 import { createMapTerrain, mapDefinitions } from "../logic/maps";
-import { launch } from "./launch";
+import { customIsland, launch } from "./launch";
+import { landAnchor, terrainOf } from "../logic/custom-island";
 import { climateAt, tradeWind, windForSeed, type Climate } from "../logic/climate";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
@@ -25,7 +26,7 @@ import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
 import { Residents } from "./residents";
 import { InteriorOccupants } from "./interior-occupants";
-import { createTreeGrove, treeKindForTerrain, type TreePosition } from "./palms";
+import { createTreeGrove, scatterTrees, treeKindForTerrain, type TreePosition } from "./palms";
 import { daylightAt } from "./daylight";
 import { BuildingLights } from "./building-lights";
 import { buildingOccupants } from "../logic/building-occupants";
@@ -105,7 +106,8 @@ class GameScene {
   /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
   private readonly map = mapDefinitions[launch.map];
-  private readonly terrain = launch.map !== "palmarico" ? createMapTerrain(launch.map, this.setup.seed, this.setup.minerals) : Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
+  private readonly custom = customIsland();
+  private readonly terrain = this.custom ? terrainOf(this.custom) : launch.map !== "palmarico" ? createMapTerrain(launch.map, this.setup.seed, this.setup.minerals) : Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -213,6 +215,7 @@ class GameScene {
     // Any generated island of the right size will do: the save brings its own land.
     url.searchParams.delete("scenario");
     url.searchParams.delete("map");
+    url.searchParams.delete("custom");
     url.searchParams.set("normal-start", "");
     url.searchParams.set("size", size);
     window.location.assign(url.href);
@@ -787,9 +790,10 @@ class GameScene {
     }
     // The town grows up around its harbour: the Dock goes on the shore nearest the island's
     // heart, and the palace, farms and offices are laid out just inland from it.
-    // On a real map both sit where that city's harbour is.
-    const real = launch.map !== "palmarico";
-    const anchor = real ? { x: this.map.origin.tx, z: this.map.origin.tz } : this.landAnchor();
+    // On a real map, or a drawn one with a marked start, the palace is built right there.
+    const start = this.custom ? this.custom.start : launch.map !== "palmarico" ? this.map.origin : null;
+    const real = start !== null;
+    const anchor = start ? { x: start.tx, z: start.tz } : landAnchor(this.terrain) ?? { x: 0, z: 0 };
     const landmarks: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
     for (const landmark of this.map.landmarks) {
       try {
@@ -835,7 +839,7 @@ class GameScene {
       money: launch.scenario?.startingMoney ?? startingMoney(this.setup, import.meta.env.DEV, devStartingMoney),
       population: this.setup.population, landmarks: historic, wind: this.wind,
     });
-    if (real) this.moveCameraTo(placed[0].x, placed[0].z);
+    this.moveCameraTo(placed[0].x, placed[0].z);
     const stability = stabilityDetails[this.setup.stability];
     if (stability.approval || stability.rebels) game.setSimulationModifiers({ approvalModifier: stability.approval, rebelsModifier: stability.rebels });
     game.setRules(launch.scenario ? { ...defaultRules, sandbox: launch.scenario.openEnded } : setupRules(this.setup));
@@ -922,24 +926,6 @@ class GameScene {
     return null;
   }
 
-  /**
-   * A central point of dry land (tile coordinates): the dry tile nearest the middle of all
-   * land, so a crescent's bay or the sea between twin lobes is never chosen.
-   */
-  private landAnchor(): { x: number; z: number } {
-    const dry: { x: number; z: number }[] = [];
-    for (let tz = -this.terrain.half; tz < this.terrain.half; tz += 2) {
-      for (let tx = -this.terrain.half; tx < this.terrain.half; tx += 2) {
-        const type = this.terrain.tileType(tx, tz);
-        if (type && type !== "water" && type !== "sand" && type !== "rock") dry.push({ x: tx, z: tz });
-      }
-    }
-    if (!dry.length) return { x: 0, z: 0 };
-    const cx = dry.reduce((sum, tile) => sum + tile.x, 0) / dry.length;
-    const cz = dry.reduce((sum, tile) => sum + tile.z, 0) / dry.length;
-    return dry.reduce((best, tile) => Math.hypot(tile.x - cx, tile.z - cz) < Math.hypot(best.x - cx, best.z - cz) ? tile : best);
-  }
-
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {
     for (let ring = 0; ring <= maxRing; ring++) {
       for (let x = -ring; x <= ring; x++) {
@@ -1021,34 +1007,16 @@ class GameScene {
 
   // Trees grow by terrain type: dense in jungle, scattered on grass and along the beach.
   private addTrees() {
-    const trees: TreePosition[] = [];
-    const density = { jungle: 0.34, grass: 0.03, sand: 0.05 } as Partial<Record<string, number>>;
     const footprints = game.getSnapshot().placed.map(buildingFootprint);
-    for (let tz = -this.terrain.half; tz < this.terrain.half; tz++) {
-      for (let tx = -this.terrain.half; tx < this.terrain.half; tx++) {
-        const terrain = this.terrain.tileType(tx, tz);
-        const chance = density[terrain!] ?? 0;
-        const seed = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453) % 1;
-        if (seed >= chance) continue;
-        const jitter = seed / chance;
-        const px = (tx + 0.2 + jitter * 0.6) * GRID_TILE_SIZE;
-        const pz = (tz + 0.8 - jitter * 0.6) * GRID_TILE_SIZE;
-        if (Math.hypot(px, pz) < 30) continue;
-        // Ore veins sit in small clearings so their boulders can be seen.
-        if (this.terrain.veins.some((vein) => Math.hypot(tx + 0.5 - vein.x, tz + 0.5 - vein.z) < vein.radius + 1.5)) continue;
-        if (footprints.some((footprint) => footprintIntersectsCircle(footprint, px, pz, 3))) continue;
-        const height = this.terrainHeight(px, pz);
-        if (height === null || height < 1.2) continue;
-        this.terrain.lockTile(tx, tz);
-        const tree = new THREE.Vector2(px, pz);
-        this.treeSlots.set(tree, { instance: trees.length, tileX: tx, tileZ: tz });
-        const variety = Math.abs(Math.sin(tx * 47.317 + tz * 13.771 + 4.3) * 31718.927) % 1;
-        const description = { x: px, y: height, z: pz, seed: jitter, kind: treeKindForTerrain(terrain!, variety) };
-        this.treeDescriptions.set(tree, description);
-        trees.push(description);
-        this.trees.push(tree);
-      }
-    }
+    const trees = scatterTrees(this.terrain, (x, z) => Math.hypot(x, z) < 30
+      || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 3))).map(({ tileX, tileZ, description }, instance) => {
+      this.terrain.lockTile(tileX, tileZ);
+      const tree = new THREE.Vector2(description.x, description.z);
+      this.treeSlots.set(tree, { instance, tileX, tileZ });
+      this.treeDescriptions.set(tree, description);
+      this.trees.push(tree);
+      return description;
+    });
     this.treeGrove = createTreeGrove(trees);
     this.scene.add(this.treeGrove.group);
   }
@@ -1135,7 +1103,7 @@ class GameScene {
 
   /** The island's own wind, or before it is founded the one its map and seed give. */
   private get wind() {
-    return game.getSnapshot().wind ?? (launch.map !== "palmarico" ? tradeWind : windForSeed(this.setup.seed));
+    return game.getSnapshot().wind ?? this.custom?.wind ?? (launch.map !== "palmarico" ? tradeWind : windForSeed(this.setup.seed));
   }
   private weatherWind = NaN;
   private readonly weather = new Map<number, Climate>();

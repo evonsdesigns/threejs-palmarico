@@ -284,6 +284,13 @@ make rebels readier, put observers at the polls or place the island far from any
 Sandbox games accept typed decrees in Options: `windfall`, `siesta`, `scholars`,
 `farewell` and `exodus`.
 
+**Island editor.** Open it from the start screen or the Options menu. Start from open sea,
+a generated island or one of the real maps, then raise, lower, smooth and level the land,
+paint the ground (jungle grows trees), lay ore, choose the palace site and set the wind.
+Hold the left button to use the brush, drag with the right to move the view, scroll to
+zoom. Islands are kept in the browser, can be exported to a file, and appear under **Map**
+in the New island form.
+
 **How buildings are run.** Newspapers and stations choose a program, clinics and
 hospitals a kind of care, schools and prisons a regime, power plants a fuel, docks and
 airports what they carry, and ranches cattle or goats. Upgrades can change what a

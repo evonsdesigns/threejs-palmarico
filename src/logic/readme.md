@@ -62,6 +62,18 @@ default and is not stored in `PlacedBuilding.policy`. `media.ts` works out who e
 program reaches and what it does to respect, liberty, fees and party papers.
 `pollution.ts` combines fuel and upgrades.
 
+## Island editor
+
+`?editor` opens `IslandEditor.tsx` over `EditorScene.ts` instead of a game (`?custom=<id>`
+opens a saved island). `custom-island.ts` holds the model: `IslandDraft` applies brush
+strokes to a `Terrain` (each stroke is one undo step), and tiles change ground only when
+their landform does (sea, shore, slope, plain), so paint lasts. Brushes move quickly
+through sea level, because docks need a coast that drops off. `foundingProblem` repeats the
+opening settlement's site search before play. `island-storage.ts` keeps islands in their own
+IndexedDB database. `?normal-start&custom=<id>` plays one: `prepareIsland` in
+`scene/launch.ts` must finish before `GameScene` is imported, since the scene builds its
+terrain when it is created.
+
 ## Climate
 
 `climate.ts` turns the island's `wind` (from the seed; easterly trades on real maps) into

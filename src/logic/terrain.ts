@@ -540,6 +540,11 @@ export class Terrain {
     return bounds;
   }
 
+  /** Tells listeners that corners or tiles changed, everywhere unless `bounds` says where. */
+  touch(bounds: CornerBounds = { minX: -this.half, maxX: this.half, minZ: -this.half, maxZ: this.half }) {
+    this.listeners.forEach((listener) => listener(bounds));
+  }
+
   onChange(listener: (bounds: CornerBounds) => void) {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

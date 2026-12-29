@@ -1,5 +1,6 @@
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { Camera, Renderer, Vector3 } from 'three';
+import { typingTarget } from '../hud/shortcuts';
 
 export function createMapControls(camera: Camera, renderer: Renderer) {
     const controls = new MapControls(camera, renderer.domElement);
@@ -10,6 +11,7 @@ export function createMapControls(camera: Camera, renderer: Renderer) {
     controls.enableRotate = false;
 
     window.addEventListener('keydown', (event) => {
+        if (typingTarget(event.target)) return;
         const panAmount = 5;
         const right = new Vector3();
         const up = new Vector3();

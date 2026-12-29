@@ -1,13 +1,20 @@
 import "./style.css";
-import { parseLaunch } from "./logic/scenarios";
+import { customIsland, launch, prepareIsland } from "./scene/launch";
 
-// With no scenario chosen yet, only the scenario picker is shown; the island is built after a choice.
-if (!parseLaunch(window.location.search, import.meta.env.DEV).needsMenu) {
-  import("./scene/GameScene").then(({ default: GameScene }) => GameScene.instance.load().then(() => {
+// With nothing chosen yet, only the start screen is shown; the island is built after a choice.
+// The editor brings its own scene.
+if (!launch.needsMenu && !launch.editor) {
+  prepareIsland().then(() => import("./scene/GameScene")).then(({ default: GameScene }) => GameScene.instance.load().then(() => {
     GameScene.instance.render();
   })).catch((error: unknown) => {
     console.error("Unable to start Palmarico:", error);
     const app = document.querySelector<HTMLDivElement>("#app");
-    if (app) app.textContent = "Unable to load the island. Please reload and check the console for details.";
+    if (!app) return;
+    app.className = "load-error";
+    app.textContent = launch.custom && !customIsland() ? "This island is no longer in this browser. " : "Unable to load the island. Please reload and check the console for details. ";
+    const link = document.createElement("a");
+    link.href = window.location.pathname;
+    link.textContent = "Choose another";
+    app.append(link);
   });
 }

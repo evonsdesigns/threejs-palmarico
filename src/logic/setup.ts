@@ -47,6 +47,8 @@ export function islandSizeOf(tiles: number): IslandSize | null {
 export interface IslandSetup {
   /** "palmarico" is a generated island; the others are real places with fixed land. */
   map: MapId;
+  /** An island drawn in the editor, by id, used instead of `map`. */
+  custom?: string;
   seed: number;
   size: IslandSize;
   shape: ShapeChoice;
@@ -82,8 +84,10 @@ const pick = <T extends string>(values: readonly T[], value: string | null, fall
 export function parseSetup(params: URLSearchParams): IslandSetup {
   const seed = Number(params.get("seed"));
   const population = Number(params.get("population"));
+  const custom = params.get("custom");
   return {
-    map: pick(mapIds, params.get("map"), "palmarico"),
+    map: custom ? "palmarico" : pick(mapIds, params.get("map"), "palmarico"),
+    ...(custom ? { custom } : {}),
     seed: Number.isInteger(seed) && seed > 0 && seed < 2 ** 31 ? seed : defaultSeed,
     size: pick(islandSizes, params.get("size"), "medium"),
     shape: pick(shapeChoices, params.get("shape"), "varied"),
@@ -103,7 +107,8 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
 export function setupParams(setup: Omit<IslandSetup, "explicitDifficulty">): URLSearchParams {
   const params = new URLSearchParams();
   params.set("normal-start", "");
-  if (setup.map !== "palmarico") params.set("map", setup.map);
+  if (setup.custom) params.set("custom", setup.custom);
+  else if (setup.map !== "palmarico") params.set("map", setup.map);
   params.set("seed", String(setup.seed));
   params.set("size", setup.size);
   params.set("shape", setup.shape);

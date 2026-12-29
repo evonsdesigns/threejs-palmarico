@@ -14,6 +14,11 @@ const StartScreen: React.FC = () => (
         url.search = "?normal-start";
         window.location.assign(url.href);
       }}>Generated island: start right away</button>
+      <button type="button" className="start-screen__quick" onClick={() => {
+        const url = new URL(window.location.href);
+        url.search = "?editor";
+        window.location.assign(url.href);
+      }}>Island editor</button>
       <ScenarioPicker onPick={(scenario) => window.location.assign(scenarioUrl(scenario.id, window.location.href))} />
     </div>
   </main>

@@ -8,7 +8,7 @@ export class WaterScene {
   private readonly depth: THREE.DataTexture;
   private static readonly resolution = 257;
 
-  constructor(scene: THREE.Scene, private readonly heightAt: (x: number, z: number) => number | null, private readonly terrainSize: number) {
+  constructor(scene: THREE.Scene, private readonly heightAt: (x: number, z: number) => number | null, private readonly terrainSize: number, extent = 2048) {
     const resolution = WaterScene.resolution;
     this.pixels = new Uint8Array(resolution * resolution * 4);
     this.depth = new THREE.DataTexture(this.pixels, resolution, resolution, THREE.RGBAFormat);
@@ -52,13 +52,15 @@ export class WaterScene {
         .replace("#include <color_fragment>", `#include <color_fragment>
           vec2 depthUv = clamp(vWaterPosition / terrainSize + 0.5, 0.0, 1.0);
           float depth = texture2D(terrainDepth, depthUv).r;
+          // Land cut off by the map edge does not trail its shallows out to sea.
+          depth = mix(depth, 1.0, smoothstep(0.0, 0.03, distance(depthUv, vWaterPosition / terrainSize + 0.5)));
           float variation = waterNoise(vWaterPosition * 0.035);
           float ripples = waterNoise(vWaterPosition * 0.8 + vec2(waterTime * 0.08, waterTime * 0.05));
           diffuseColor.rgb = mix(shallowColor, deepColor, smoothstep(0.05, 0.85, depth));
           diffuseColor.rgb *= mix(0.92, 1.08, variation) * mix(0.96, 1.04, ripples);
           diffuseColor.rgb *= mix(vec3(0.4, 0.52, 0.65), vec3(1.0), daylight);`);
     };
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(2048, 2048), material);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), material);
     water.rotation.x = -Math.PI / 2;
     scene.add(water);
   }

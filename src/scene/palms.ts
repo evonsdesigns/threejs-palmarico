@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { GRID_TILE_SIZE } from "../logic/grid";
+import type { Terrain } from "../logic/terrain";
 
 export type TreeKind = "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
 export type TreePosition = { x: number; y: number; z: number; seed: number; kind: TreeKind };
@@ -189,6 +191,30 @@ export function treeKindForTerrain(terrain: string, value: number): TreeKind {
   if (terrain === "sand") return value < 0.8 ? "palm" : "fan-palm";
   if (terrain === "jungle") return value < 0.35 ? "palm" : value < 0.55 ? "fan-palm" : value < 0.85 ? "broadleaf" : "tall-broadleaf";
   return value < 0.3 ? "palm" : value < 0.45 ? "fan-palm" : value < 0.85 ? "broadleaf" : "tall-broadleaf";
+}
+
+/** Where trees grow: dense in jungle, scattered on grass and along the beach. */
+export function scatterTrees(terrain: Terrain, blocked: (x: number, z: number) => boolean = () => false) {
+  const trees: { tileX: number; tileZ: number; description: TreePosition }[] = [];
+  const density = { jungle: 0.34, grass: 0.03, sand: 0.05 } as Partial<Record<string, number>>;
+  for (let tz = -terrain.half; tz < terrain.half; tz++) {
+    for (let tx = -terrain.half; tx < terrain.half; tx++) {
+      const type = terrain.tileType(tx, tz)!;
+      const chance = density[type] ?? 0;
+      const seed = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453) % 1;
+      if (seed >= chance) continue;
+      const jitter = seed / chance;
+      const x = (tx + 0.2 + jitter * 0.6) * GRID_TILE_SIZE;
+      const z = (tz + 0.8 - jitter * 0.6) * GRID_TILE_SIZE;
+      // Ore veins sit in small clearings so their boulders can be seen.
+      if (terrain.veins.some((vein) => Math.hypot(tx + 0.5 - vein.x, tz + 0.5 - vein.z) < vein.radius + 1.5)) continue;
+      const y = terrain.heightAt(x, z);
+      if (y === null || y < 1.2 || blocked(x, z)) continue;
+      const variety = Math.abs(Math.sin(tx * 47.317 + tz * 13.771 + 4.3) * 31718.927) % 1;
+      trees.push({ tileX: tx, tileZ: tz, description: { x, y, z, seed: jitter, kind: treeKindForTerrain(type, variety) } });
+    }
+  }
+  return trees;
 }
 
 export function createTreeGrove(positions: TreePosition[]) {

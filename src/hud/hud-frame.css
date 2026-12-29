@@ -107,9 +107,10 @@
 
 .hud-map__north {
   position: absolute;
-  bottom: 7%;
-  left: 50%;
-  transform: translateX(-50%);
+  /* The map's top edge (-z) lies along the diamond's upper right side. */
+  top: 25%;
+  left: 77%;
+  transform: translate(-50%, -50%);
   color: #fff3d4;
   font: bold 10px Georgia, serif;
   text-shadow: 1px 1px 3px #000;

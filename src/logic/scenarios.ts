@@ -132,20 +132,26 @@ export interface LaunchConfig {
   map: MapId;
   /** `?showcase` in development builds: one of every building laid out for inspection. */
   showcase: boolean;
+  /** `?editor` opens the island editor instead of a game. */
+  editor: boolean;
+  /** The drawn island to play, if one was chosen. */
+  custom: string | null;
   /** True when nothing has been chosen yet, so the start screen is shown first. */
   needsMenu: boolean;
 }
 
 /**
  * Reads the page URL: `?scenario=<id>` starts that scenario and `?normal-start` an island
- * with the choices beside it (see `setup.ts`). With neither, the start screen opens.
+ * with the choices beside it (see `setup.ts`); `?editor` opens the island editor. With neither, the start screen opens.
  */
 export function parseLaunch(search: string, dev: boolean): LaunchConfig {
   const params = new URLSearchParams(search);
   const showcase = dev && params.has("showcase");
-  const scenario = showcase ? null : findScenario(params.get("scenario")) ?? null;
+  const editor = !showcase && params.has("editor");
+  const scenario = showcase || editor ? null : findScenario(params.get("scenario")) ?? null;
+  const custom = scenario || showcase ? null : parseSetup(params).custom ?? null;
   const map = scenario?.map ?? (showcase ? "palmarico" : parseSetup(params).map);
-  return { scenario, map, showcase, needsMenu: !showcase && !scenario && !params.has("normal-start") };
+  return { scenario, map, showcase, editor, custom, needsMenu: !showcase && !editor && !scenario && !params.has("normal-start") };
 }
 
 /** The page address that starts the given scenario. */

@@ -37,7 +37,7 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function transactionFinished(transaction: IDBTransaction): Promise<void> {
+export function transactionFinished(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error("The save transaction was aborted."));
@@ -45,7 +45,7 @@ function transactionFinished(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Unable to read the save."));
