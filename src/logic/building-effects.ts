@@ -1,7 +1,7 @@
 import type { BuildingType } from "./game";
 
 export type EducationLevel = "high-school" | "college";
-export type Good = "sugar" | "tobacco" | "pineapple" | "coffee" | "papaya" | "bananas" | "corn" | "logs" | "lumber" | "gold" | "iron" | "bauxite" | "fish";
+export type Good = "sugar" | "tobacco" | "pineapple" | "coffee" | "papaya" | "bananas" | "corn" | "logs" | "lumber" | "gold" | "iron" | "bauxite" | "fish" | "beef" | "goat";
 
 export interface BuildingEffect {
   capacity?: number;

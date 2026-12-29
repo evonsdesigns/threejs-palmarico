@@ -1,6 +1,7 @@
 import { buildingEffects } from "./building-effects";
 import type { BuildingType, GameSnapshot, PlacedBuilding } from "./game";
 import { homeQuality } from "./housing";
+import { smokeDrift, windVector } from "./climate";
 import { trainingFactor } from "./building-policies";
 import { basePollution, pollutionFactor } from "./pollution";
 
@@ -34,8 +35,10 @@ export interface Neighborhood {
   liberty: number;
 }
 
-type Area = Pick<GameSnapshot, "placed" | "buildingOperation">;
+type Area = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "wind">>;
 
+/** Beauty lost beside pasture grazed down to dirt. */
+const overgrazed = 5;
 const falloff = (distance: number, radius: number) => Math.max(0, 1 - distance / radius);
 
 export function neighborhoodAt(state: Area, index: number): Neighborhood {
@@ -52,15 +55,18 @@ export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude =
   let pollution = 0;
   let beauty = 0;
   let pressure = 0;
+  const wind = state.wind === null || state.wind === undefined ? { x: 0, z: 0 } : windVector(state.wind);
   state.placed.forEach((building, other) => {
     if (other === index || building.underConstruction || building.type === "road") return;
     const distance = Math.hypot(building.x - home.x, building.z - home.z);
     const near = falloff(distance, neighborhoodRadius);
     const operating = state.buildingOperation[other] ?? 0;
+    // Smoke settles downwind of its source.
+    const smoke = falloff(Math.hypot(building.x + wind.x * smokeDrift - home.x, building.z + wind.z * smokeDrift - home.z), neighborhoodRadius);
+    pollution += (basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating) * smoke;
     if (near > 0) {
       crime += (crimeSources[building.type] ?? 0) * near;
-      pollution += (basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating) * near;
-      beauty += (buildingEffects[building.type].beauty ?? 0) * near;
+      beauty += ((buildingEffects[building.type].beauty ?? 0) - overgrazed * (1 - (building.pasture ?? 1))) * near;
       pressure += (securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating * trainingFactor(building));
     }
     police += (policing[building.type] ?? 0) * trainingFactor(building) * falloff(distance, policingRadius) * operating;

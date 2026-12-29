@@ -88,6 +88,14 @@ const builders: Record<Commodity, Builder> = {
     add(shapes.crate(), 0x8a6a48, 0, 0.09, 0);
     for (let i = 0; i < 8; i++) add(shapes.fish(), i % 2 ? 0x9fb7c2 : 0xb7c8cf, ((i % 4) - 1.5) * 0.15, 0.2, (Math.floor(i / 4) - 0.5) * 0.3, { scale: [0.8, 0.7, 3.2], ry: (i % 3 - 1) * 0.2 });
   },
+  beef: (add) => {
+    add(shapes.crate(), 0x8a6a48, 0, 0.09, 0);
+    for (let i = 0; i < 6; i++) add(shapes.sack(), i % 2 ? 0x9a3a34 : 0xb5544a, ((i % 3) - 1) * 0.2, 0.24, (Math.floor(i / 3) - 0.5) * 0.36, { scale: [0.55, 0.5, 0.9] });
+  },
+  goat: (add) => {
+    add(shapes.crate(), 0x8a6a48, 0, 0.09, 0);
+    for (let i = 0; i < 8; i++) add(shapes.sack(), i % 2 ? 0xc27a6a : 0xb06a5c, ((i % 4) - 1.5) * 0.16, 0.23, (Math.floor(i / 4) - 0.5) * 0.36, { scale: [0.4, 0.4, 0.8] });
+  },
   gold: (add) => {
     heap(add, shapes.rock(), [0x6f6a60, 0x5d5850], 0.26, 2, [1, 0.8, 1]);
     for (let i = 0; i < 7; i++) add(shapes.nugget(), 0xd9b33a, Math.sin(i * 2.3) * 0.25, 0.3, Math.cos(i * 1.7) * 0.32, { metal: 0.8 });

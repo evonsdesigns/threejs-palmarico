@@ -1,6 +1,7 @@
 import { farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
 import type { TerrainType } from "./terrain";
 import { upgradeRegrowth } from "./building-upgrades";
+import { hasPolicy } from "./building-policies";
 
 /**
  * Natural resources behind production: soil suited to each crop, mineral reserves that
@@ -13,6 +14,9 @@ export interface TileSample {
   height: number;
   /** A scattered ore vein under this tile, if any. */
   ore?: { resource: MineResource; strength: number } | null;
+  /** Rainfall and drainage 0–1, where surveyed. */
+  rain?: number;
+  drainage?: number;
 }
 
 /** Survey taken when a resource building is placed; stored on the building. */
@@ -21,6 +25,7 @@ export interface SiteSurvey {
   deposit?: Partial<Record<MineResource, number>>;
   timber?: number;
   fishing?: number;
+  rain?: number;
 }
 
 /** Months a farm produces nothing after its crop changes. */
@@ -78,6 +83,25 @@ const cropTerrain: Record<FarmCrop, Partial<Record<TerrainType, number>>> = {
   bananas: { jungle: 1, grass: 0.7, sand: 0.4, dirt: 0.4 },
 };
 
+/** The rain each crop thrives in, and whether it wants its roots dry (positive) or wet (negative). */
+export const cropClimate: Record<FarmCrop, { rain: readonly [number, number]; drainage: number }> = {
+  corn: { rain: [0.3, 0.85], drainage: 0 },
+  pineapple: { rain: [0.5, 0.85], drainage: 0.2 },
+  coffee: { rain: [0.6, 1], drainage: 0.2 },
+  sugar: { rain: [0.6, 1], drainage: -0.2 },
+  tobacco: { rain: [0.55, 0.9], drainage: 0 },
+  papaya: { rain: [0.35, 0.7], drainage: 0.1 },
+  bananas: { rain: [0.65, 1], drainage: 0 },
+};
+
+/** Score lost to too much or too little rain, and won or lost to drainage. */
+export function climateFit(tile: Pick<TileSample, "rain" | "drainage">, crop: FarmCrop): number {
+  const wants = cropClimate[crop];
+  const [low, high] = wants.rain;
+  const off = tile.rain === undefined ? 0 : Math.max(0, low - tile.rain, tile.rain - high);
+  return -Math.min(0.5, off * 1.5) + (tile.drainage === undefined ? 0 : (tile.drainage - 0.45) * wants.drainage);
+}
+
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -86,7 +110,7 @@ export function cropTileScore(tile: TileSample, crop: FarmCrop): number {
   if (tile.type === "water" || tile.type === "rock" || tile.height <= 0.6) return 0;
   const base = cropTerrain[crop][tile.type] ?? 0;
   const altitude = crop === "coffee" ? 0.3 * clamp01((tile.height - 4) / 8) : -0.2 * clamp01((tile.height - 6) / 8);
-  return clamp01(base + altitude);
+  return clamp01(base + altitude + (base > 0 ? climateFit(tile, crop) : 0));
 }
 
 /** How promising one tile is for mining, 0–1: rock and altitude, or a scattered vein. */
@@ -150,10 +174,27 @@ export function siteYield(building: PlacedBuilding, month: number): number {
     case "fishermans-wharf":
       return building.fishing ?? 1;
     case "ranch":
-      return building.livestock === undefined ? 1 : Math.min(1.5, building.livestock / 12);
+      return (building.livestock === undefined ? 1 : Math.min(1.5, building.livestock / 12)) * grazing(building.pasture);
     default:
       return 1;
   }
+}
+
+/** Herd output on pasture this lush (0–1): even bare ground feeds a third of it. */
+export function grazing(pasture: number | undefined): number {
+  return pasture === undefined ? 1 : 1 / 3 + pasture * 2 / 3;
+}
+
+/**
+ * Next month's pasture: a full herd grazes it down faster than it grows back, and rain
+ * brings it back. Goats crop less and do as well on dry ground.
+ */
+export function nextPasture(building: Pick<PlacedBuilding, "type" | "policy" | "pasture" | "rain" | "livestock">): number {
+  const goats = hasPolicy(building, "goats");
+  const pasture = building.pasture ?? 1;
+  const rain = goats ? Math.max(0.6, building.rain ?? 0.6) : building.rain ?? 0.6;
+  const eaten = (building.livestock ?? 0) / herdCapacity * (goats ? 0.012 : 0.022);
+  return round2(clamp01(pasture - eaten * (0.3 + 0.7 * pasture) + 0.04 * rain * (1 - pasture)));
 }
 
 export interface ResourceMonth<T extends PlacedBuilding> {
@@ -187,9 +228,13 @@ export function advanceResources<T extends PlacedBuilding>(placed: readonly T[],
       changed = true;
       return { ...building, timber };
     }
-    if (building.type === "ranch" && building.livestock !== undefined && (operation[index] ?? 0) > 0 && building.livestock < herdCapacity) {
+    if (building.type === "ranch" && building.livestock !== undefined) {
+      const growing = (operation[index] ?? 0) > 0 && building.livestock < herdCapacity;
+      const livestock = growing ? Math.min(herdCapacity, building.livestock + Math.max(1, Math.round(building.livestock * herdGrowth))) : building.livestock;
+      const pasture = building.pasture === undefined ? undefined : nextPasture(building);
+      if (!growing && pasture === building.pasture) return building;
       changed = true;
-      return { ...building, livestock: Math.min(herdCapacity, building.livestock + Math.max(1, Math.round(building.livestock * herdGrowth))) };
+      return { ...building, livestock, ...(pasture === undefined ? {} : { pasture }) };
     }
     return building;
   });
@@ -204,7 +249,7 @@ export function surveyFields(type: PlacedBuilding["type"], survey: SiteSurvey | 
     case "mine": return survey.deposit ? { deposit: survey.deposit } : {};
     case "logging-camp": return survey.timber !== undefined ? { timber: survey.timber, timberCapacity: survey.timber } : {};
     case "fishermans-wharf": return survey.fishing !== undefined ? { fishing: survey.fishing } : {};
-    case "ranch": return { livestock: startingLivestock };
+    case "ranch": return { livestock: startingLivestock, ...(survey.rain === undefined ? {} : { pasture: 1, rain: survey.rain }) };
     default: return {};
   }
 }

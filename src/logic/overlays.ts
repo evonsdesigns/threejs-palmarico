@@ -4,6 +4,7 @@ import { GRID_TILE_SIZE } from "./grid";
 import { citizenNeedIds, citizenServiceNeeds } from "./citizen-needs";
 import { policeCoverage } from "./crime";
 import { crimeSources, factoryPollution, neighborhoodAtPoint, neighborhoodRadius, policing, policingRadius } from "./neighborhood";
+import { plainRain } from "./climate";
 import { cropTileScore, oreTileScore, type TileSample } from "./resources";
 
 /**
@@ -11,7 +12,7 @@ import { cropTileScore, oreTileScore, type TileSample } from "./resources";
  * (green) and 0 poor (red), so players can see where to build. Scales are Palmarico
  * estimates matched to the underlying effects.
  */
-export const overlayIds = ["crime", "pollution", "beauty", "liberty", "police", "services", "jobs", "profit", "soil", "ore"] as const;
+export const overlayIds = ["crime", "pollution", "beauty", "liberty", "police", "services", "jobs", "profit", "soil", "rain", "ore"] as const;
 export type OverlayId = typeof overlayIds[number];
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
@@ -26,10 +27,11 @@ export const overlayDetails: Record<OverlayId, { label: string; legend: string }
   jobs: { label: "Jobs", legend: "Green has more nearby jobs than residents to fill them; red has many residents and few jobs." },
   profit: { label: "Profit", legend: "Each building's monthly income minus upkeep and wages: green earns, yellow breaks even, red loses money." },
   soil: { label: "Soil", legend: "How well each tile suits the farm crop selected in the build menu." },
+  rain: { label: "Rain", legend: "Green is wet, facing the wind; red is dry, behind the hills." },
   ore: { label: "Ore", legend: "Promise for mining: rocky high ground, and small veins scattered across the lowlands." },
 };
 
-type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll">>;
+type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll" | "wind">>;
 
 /** Distance within which a service counts as fully in reach, and beyond which it does not count. */
 export const serviceReach = { full: 40, none: 160 };
@@ -92,6 +94,7 @@ export function overlayScore(id: OverlayId, state: OverlayState, x: number, z: n
     case "jobs": return jobScore(state, x, z);
     case "profit": return profitScore(state, x, z);
     case "soil": return cropTileScore(tile, crop);
+    case "rain": return tile.rain ?? plainRain;
     case "ore": return oreTileScore(tile);
     case "police": return clamp01(policeCoverage(state, x, z) / 0.6);
     default: {

@@ -7,6 +7,7 @@ import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
 import { createMapTerrain, mapDefinitions } from "../logic/maps";
 import { launch } from "./launch";
+import { climateAt, tradeWind, windForSeed, type Climate } from "../logic/climate";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
@@ -264,7 +265,7 @@ class GameScene {
       });
       this.treeGrove = grove;
       this.scene.add(grove.group);
-      this.terrain.restoreSave(save.terrain);
+      this.terrain.restoreSave(save.terrain); this.weather.clear();
       this.water.refreshDepth();
       models.forEach((model, index) => {
         this.scene.add(model);
@@ -406,6 +407,7 @@ class GameScene {
     if (this.ready) this.shipLoading.update(simulationDelta, game.getSnapshot());
     this.cargoPlanes.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
+    if (this.ready) this.smoke.setWind(this.wind);
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
@@ -830,7 +832,7 @@ class GameScene {
     // Development builds start rich for testing unless the setup chose a difficulty.
     game.initializeIsland(placed, {
       money: launch.scenario?.startingMoney ?? startingMoney(this.setup, import.meta.env.DEV, devStartingMoney),
-      population: this.setup.population, landmarks: historic,
+      population: this.setup.population, landmarks: historic, wind: this.wind,
     });
     if (real) this.moveCameraTo(placed[0].x, placed[0].z);
     const stability = stabilityDetails[this.setup.stability];
@@ -1129,6 +1131,25 @@ class GameScene {
     return best ? new THREE.Vector3(best.x, this.terrainHeight(best.x, best.z) ?? 0, best.z) : null;
   }
 
+  /** The island's own wind, or before it is founded the one its map and seed give. */
+  private get wind() {
+    return game.getSnapshot().wind ?? (launch.map !== "palmarico" ? tradeWind : windForSeed(this.setup.seed));
+  }
+  private weatherWind = NaN;
+  private readonly weather = new Map<number, Climate>();
+  /** Rain and drainage of a tile, worked out once. */
+  private climate(tx: number, tz: number): Climate {
+    const { wind } = this;
+    if (wind !== this.weatherWind) {
+      this.weather.clear();
+      this.weatherWind = wind;
+    }
+    const key = (tx + 4096) * 8192 + tz;
+    let found = this.weather.get(key);
+    if (!found) this.weather.set(key, found = climateAt((x, z) => this.terrain.tileType(x, z) ? this.terrain.tileCorners(x, z)[0] : null, tx, tz, wind));
+    return found;
+  }
+
   /** Terrain under and around a footprint, one sample per tile. */
   private tileSamples(minX: number, minZ: number, sizeX: number, sizeZ: number): TileSample[] {
     const samples: TileSample[] = [];
@@ -1137,7 +1158,7 @@ class GameScene {
         const type = this.terrain.tileType(x, z);
         if (!type) continue;
         const corners = this.terrain.tileCorners(x, z);
-        samples.push({ type, height: corners.reduce((sum, height) => sum + height, 0) / 4, ore: veinAt(this.terrain.veins, x, z) });
+        samples.push({ type, height: corners.reduce((sum, height) => sum + height, 0) / 4, ore: veinAt(this.terrain.veins, x, z), ...this.climate(x, z) });
       }
     }
     return samples;
@@ -1163,6 +1184,10 @@ class GameScene {
         const x0 = dx > 0 ? minX + sizeX : dx < 0 ? minX - reach : minX;
         const z0 = dz > 0 ? minZ + sizeZ : dz < 0 ? minZ - reach : minZ;
         return { fishing: fishingQuality(this.tileSamples(x0, z0, dx ? reach : sizeX, dz ? reach : sizeZ)) };
+      }
+      case "ranch": {
+        const tiles = this.tileSamples(minX - 3, minZ - 3, sizeX + 6, sizeZ + 6);
+        return { rain: Math.round(tiles.reduce((sum, tile) => sum + tile.rain!, 0) / Math.max(1, tiles.length) * 100) / 100 };
       }
       default: return {};
     }
@@ -1261,6 +1286,7 @@ class GameScene {
     }
     if (survey.deposit) return `Ore: ${Object.entries(survey.deposit).map(([resource, loads]) => `${resource} ${loads} loads`).join(" · ")}`;
     if (survey.timber !== undefined) return `Timber: ${survey.timber} trees within reach`;
+    if (survey.rain !== undefined) return `Rain: ${Math.round(survey.rain * 100)}%`;
     if (survey.fishing !== undefined) return `Fishing grounds: ${Math.round(survey.fishing * 100)}%`;
     return null;
   }

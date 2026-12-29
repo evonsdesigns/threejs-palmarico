@@ -49,6 +49,8 @@ export class Smoke {
   private readonly tops = new WeakMap<THREE.Object3D, THREE.Vector3>();
   private readonly texture = puffTexture();
   private readonly wind = new THREE.Vector3(0.9, 0, 0.5);
+  /** Blows smoke toward this bearing (radians). */
+  setWind(bearing: number) { this.wind.set(Math.cos(bearing), 0, Math.sin(bearing)); }
   /** Off in the performance preset: no new puffs, and existing ones fade out. */
   enabled = true;
 

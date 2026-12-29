@@ -32,7 +32,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
-  "foodStocks" | "mealsEaten" | "foodReport" | "leader"
+  "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind"
 >;
 
 export interface GameSave {
@@ -104,6 +104,8 @@ export function parseGameSave(value: unknown): GameSave {
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
     fishing: optional(numberValue(0, 2)),
+    pasture: optional(numberValue(0, 1)),
+    rain: optional(numberValue(0, 1)),
     livestock: optional(numberValue(0, 1000, true)),
   });
   const score = numberValue(0, 100);
@@ -166,6 +168,7 @@ export function parseGameSave(value: unknown): GameSave {
       tourismCredit: numberValue(0, 1000),
       foodStocks: dictionaryValue(numberValue(-1, 1000), numericKey),
       mealsEaten: count,
+      wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
         traits: arrayValue(enumValue(traitIds), maxTraits), flaws: arrayValue(enumValue(flawIds), maxFlaws),
@@ -452,5 +455,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
-  "foodStocks", "mealsEaten", "foodReport", "leader",
+  "foodStocks", "mealsEaten", "foodReport", "leader", "wind",
 ];

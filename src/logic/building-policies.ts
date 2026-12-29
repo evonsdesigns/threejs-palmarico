@@ -57,6 +57,10 @@ export const buildingPolicies: Partial<Record<BuildingType, PolicySet>> = {
     { id: "wrestling", name: "Masked Wrestling", summary: "About $3 a man without schooling" },
     { id: "serials", name: "Love and Hurricanes", summary: "About $2 a woman viewer" },
   ] },
+  ranch: { label: "Herd", options: [
+    { id: "cattle", name: "Cattle", summary: "Beef fetches more; hard on the pasture, and needs rain" },
+    { id: "goats", name: "Goats", summary: "Cheaper meat; easy on the land, wet or dry" },
+  ] },
   clinic: care, hospital: care,
   "high-school": schooling, college: schooling,
   prison: { label: "Regime", options: [

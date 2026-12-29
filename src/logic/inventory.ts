@@ -1,5 +1,5 @@
 import { buildingEffects, type Good } from "./building-effects";
-import { buildingProducedGood, farmCropProduction, mineResourcePrices, teamsterWorkModeDetails, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildingProducedGood, farmCropProduction, mineResourcePrices, ranchPrices, teamsterWorkModeDetails, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { isBuilt } from "./construction";
 import { hasPolicy } from "./building-policies";
 
@@ -50,7 +50,7 @@ export const factoryProducts: Partial<Record<BuildingType, Commodity>> = {
 let rawPriceTable: Partial<Record<Commodity, number>> | null = null;
 const rawPrices = () => rawPriceTable ??= {
   ...Object.fromEntries(Object.entries(farmCropProduction).map(([crop, value]) => [crop, value.revenue])),
-  logs: 160, fish: 110, ...mineResourcePrices,
+  logs: 160, fish: 110, ...ranchPrices, ...mineResourcePrices,
 };
 const typicalInput: Record<string, number> = {
   rum: 260, cigars: 320, jewelry: 260, furniture: 280, "canned-goods": 200, lumber: 160,
@@ -59,7 +59,7 @@ const typicalInput: Record<string, number> = {
 export const commodityLabels: Record<Commodity, string> = {
   sugar: "Sugar", tobacco: "Tobacco", pineapple: "Pineapple", coffee: "Coffee", papaya: "Papaya",
   bananas: "Bananas", corn: "Corn", logs: "Logs", lumber: "Lumber", gold: "Gold", iron: "Iron",
-  bauxite: "Bauxite", fish: "Fish", rum: "Rum", cigars: "Cigars", jewelry: "Jewelry",
+  bauxite: "Bauxite", fish: "Fish", beef: "Beef", goat: "Goat meat", rum: "Rum", cigars: "Cigars", jewelry: "Jewelry",
   furniture: "Furniture", "canned-goods": "Canned goods",
 };
 
@@ -132,7 +132,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
     const good = harvestedGood(building);
     if (!good || !built[index] || !(state.buildingProductivity[index] > 0)) return;
     const food = building.type === "farm" ? farmCropProduction[good as keyof typeof farmCropProduction]?.food ?? 0
-      : building.type === "fishermans-wharf" ? 1 : 0;
+      : building.type === "fishermans-wharf" || building.type === "ranch" ? 1 : 0;
     const amount = state.buildingProductivity[index] * (food > 0 ? surplus : 1);
     const stock = stockOf(building.id);
     const room = Math.max(0, producerStorage - total(stock));

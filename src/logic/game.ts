@@ -22,7 +22,7 @@ import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, 
 import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
-import { advanceResources, cropChangeMonths, siteYield, sowFields, surveyFields, type SiteSurvey } from "./resources";
+import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
@@ -291,6 +291,9 @@ export interface PlacedBuilding {
   timberCapacity?: number;
   /** Fisherman's wharves: fishing ground quality 0.5–1.5. */
   fishing?: number;
+  /** Ranches: how lush the grazing is (0–1), and the rain that brings it back. */
+  pasture?: number;
+  rain?: number;
   /** Ranches: animals in the herd. */
   livestock?: number;
   /** Homes only: monthly rent per household (market housing). */
@@ -565,6 +568,8 @@ export interface GameSnapshot {
   foodReport: FoodReport;
   /** El Presidente's dossier, chosen at setup. */
   leader: Leader | null;
+  /** Bearing the wind blows toward, in radians; null on islands without weather. */
+  wind: number | null;
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Citizens recently evicted when their home was demolished. */
@@ -629,7 +634,9 @@ export interface GameSnapshot {
   notice: string;
 }
 
-const goodNames: Good[] = ["sugar", "tobacco", "pineapple", "coffee", "papaya", "bananas", "corn", "logs", "lumber", "gold", "iron", "bauxite", "fish"];
+const goodNames: Good[] = ["sugar", "tobacco", "pineapple", "coffee", "papaya", "bananas", "corn", "logs", "lumber", "gold", "iron", "bauxite", "fish", "beef", "goat"];
+/** Export price of a load of meat. */
+export const ranchPrices = { beef: 140, goat: 105 } as const;
 const rawPrices: Partial<Record<Good, number>> = { logs: 160, ...mineResourcePrices, fish: 110 };
 const factoryTypes: BuildingType[] = ["rum-distillery", "cigar-factory", "cannery", "lumber-mill", "furniture-factory", "jewelry-factory"];
 const entertainmentTypes: BuildingType[] = ["gourmet-restaurant", "cabaret", "movie-theater", "nightclub", "casino", "conservatory", "sports-complex"];
@@ -640,7 +647,13 @@ function clamp(value: number, min = 0, max = 100) {
   return Math.max(min, Math.min(max, value));
 }
 
+/** The meat a ranch's herd gives. */
+export function ranchGood(building: Pick<PlacedBuilding, "type" | "policy">): keyof typeof ranchPrices {
+  return hasPolicy(building, "goats") ? "goat" : "beef";
+}
+
 export function buildingProducedGood(building: PlacedBuilding): Good | undefined {
+  if (building.type === "ranch") return ranchGood(building);
   return building.type === "mine" ? building.mineResource ?? "gold" : buildingEffects[building.type].produces;
 }
 
@@ -869,14 +882,14 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   // Income from goods sold abroad; inventory economies earn it only when freighters buy stock.
   const buildingExportIncome = placed.map(() => 0);
   const buildingIncome = placed.map((building, index) => {
-    let gross = production[index].revenue * buildingProductivity[index] * (building.type === "farm" ? modifiers.exportPriceMultiplier : 1);
+    let gross = (building.type === "ranch" ? ranchPrices[ranchGood(building)] : production[index].revenue) * buildingProductivity[index] * (building.type === "farm" ? modifiers.exportPriceMultiplier : 1);
     if (building.type === "farm" || building.type === "logging-camp" || building.type === "mine") gross *= 1 + dockBonus;
     if (building.type === "farm" || building.type === "ranch") gross *= 1 + haulingBonus;
     if (building.type === "pub") gross += pubVisitors[index] * pubCharge;
     if (building.type === "restaurant") gross += restaurantVisitors[index] * restaurantCharge;
     gross += factoryIncome[index];
     if (defs[index].jobs > 0) gross *= modifiers.productivityMultiplier;
-    if (building.type === "farm" || factoryTypes.includes(building.type)) buildingExportIncome[index] = gross;
+    if (building.type === "farm" || building.type === "ranch" || factoryTypes.includes(building.type)) buildingExportIncome[index] = gross;
     if (building.type === "logging-camp" || building.type === "mine" || building.type === "fishermans-wharf") {
       const produced = buildingProducedGood(building);
       if (!produced) throw new Error(`Missing produced good for ${building.type}.`);
@@ -1031,7 +1044,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1338,7 +1351,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"]; landmarks?: PlacedBuilding[] } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"]; landmarks?: PlacedBuilding[]; wind?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     // The palace and one or more farms, then optionally the dock, then optionally both starting offices.
     const types = placed.map((item) => item.type);
@@ -1381,6 +1394,7 @@ export class GameState {
       } : {}),
       lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
       employmentMode: "individual",
+      wind: options.wind ?? null,
       workExperienceMode: "attendance",
       cropMode,
       schoolingMode: "attendance",
@@ -1786,7 +1800,9 @@ export class GameState {
     if (!options) return "This building has no policy to set.";
     if (!options.some((option) => option.id === policy)) return "Unknown policy.";
     const { policy: _, ...rest } = building;
-    const changed = policy === options[0].id ? rest : { ...building, policy };
+    // A different herd starts small.
+    const herd = building.type === "ranch" && building.livestock !== undefined && policyOf(building)!.id !== policy ? { livestock: startingLivestock } : {};
+    const changed = policy === options[0].id ? { ...rest, ...herd } : { ...building, ...herd, policy };
     const placed = this.state.placed.map((item) => item.id === buildingId ? changed : item);
     this.update({ placed, ...this.simulate(placed) });
     return null;
