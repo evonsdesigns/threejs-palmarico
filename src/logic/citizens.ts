@@ -3,7 +3,7 @@ import { currentMonthIndex } from "./edicts";
 import { citizenJobSatisfaction } from "./employment";
 import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
 import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
-import { categorySatisfaction, citizenGrievances, citizenPriorities, grievanceCap, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
+import { expectations, categorySatisfaction, citizenGrievances, citizenPriorities, grievanceCap, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
 import { robberyOf, robberyRespect } from "./crime";
 import { outrageLeft, outrageMonths } from "./arrests";
 
@@ -56,6 +56,9 @@ export function citizenOrderBlock(state: GameSnapshot, order: CitizenOrder): "wa
   return occupied + ahead < capacity ? null : "waiting-for-cell";
 }
 
+/** Every island is founded in January 1950. */
+const foundingMonth = 1950 * 12;
+
 export function citizenStatus(state: GameSnapshot, citizenId: number) {
   if (!state.citizenIds.includes(citizenId)) return null;
   const month = currentMonthIndex(state);
@@ -72,11 +75,13 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   // Happiness: each part counts by how much this citizen cares about it.
   const priorities = citizenPriorities(state, citizenId);
   const wellbeing = weightedWellbeing(needs, priorities);
-  const wellbeingAdjustment = (wellbeing - 80) / 4;
+  const expected = expectations(month - foundingMonth);
+  const tolerant = (change: number) => change < 0 ? change * expected : change;
+  const wellbeingAdjustment = tolerant((wellbeing - 80) / 4);
   const jobSatisfaction = citizenJobSatisfaction(state, citizenId);
   const jobAdjustment = jobSatisfaction === null ? 0 : (jobSatisfaction - 50) / 5 * priorities.job;
   const housing = citizenHousingSatisfaction(state, citizenId);
-  const housingAdjustment = housing === null ? 0 : (housing - 40) / 6 * priorities.housing;
+  const housingAdjustment = housing === null ? 0 : tolerant((housing - 40) / 6 * priorities.housing);
   const home = state.housingMode === "market" ? citizenHome(state, citizenId) : null;
   const neighborhood = home !== null && isHome(state.placed[home].type) ? neighborhoodOf(state, home) : null;
   const neighborhoodChange = neighborhood ? neighborhoodAdjustment(neighborhood, priorities) : 0;
@@ -85,7 +90,8 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
   // Unmet needs (no church, no clinic, nothing to do, a shack, an ugly or dangerous
   // neighbourhood) sour the citizen on El Presidente, more so the more they care.
-  const grievances = citizenGrievances(satisfaction, priorities);
+  const grievances = citizenGrievances(satisfaction, priorities)
+    .map((grievance) => ({ ...grievance, respect: Math.round(tolerant(grievance.respect)) })).filter((grievance) => grievance.respect < 0);
   const grievanceAdjustment = Math.max(-grievanceCap, grievances.reduce((sum, grievance) => sum + grievance.respect, 0));
   const eviction = state.evictions.find((entry) => entry.citizenId === citizenId);
   const evictionLeft = eviction ? Math.max(0, eviction.month + evictionMonths - month) : 0;

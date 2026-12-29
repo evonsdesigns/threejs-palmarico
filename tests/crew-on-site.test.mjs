@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { GameState } from "../src/logic/game.ts";
-import { constructionCrews } from "../src/logic/construction.ts";
+import { constructionCrews, laborerPointsPerMonth, onSitePace } from "../src/logic/construction.ts";
 import { buildingStatus } from "../src/logic/building-status.ts";
 import { Residents } from "../src/scene/residents.ts";
 
@@ -42,7 +42,7 @@ test("a site only advances while its laborers are physically on it", () => {
   game.setLaborersOnSite([drafted[0]]);
   crews = constructionCrews(game.getSnapshot());
   assert.equal(crews.onSite.get(id), 1);
-  assert.ok(crews.rates.get(id) > 0);
+  assert.equal(crews.baseRates.get(id), laborerPointsPerMonth * onSitePace, "time on site makes up for time on the road");
   assert.match(buildingStatus(game.getSnapshot(), index).issues[0].detail, /1 of 2 laborers are on site/);
   game.advanceTime(5);
   assert.ok(progress(game, id) > before, "work resumes once someone is there");

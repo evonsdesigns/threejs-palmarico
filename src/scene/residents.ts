@@ -92,6 +92,8 @@ interface Resident {
   beat: number[];
   /** Open ground to step onto first, when standing too close to something to plan a walk. */
   stepOut: { x: number; z: number } | null;
+  /** Times in a row they were blocked by others; after a few they squeeze past. */
+  jams: number;
 }
 
 export class Residents {
@@ -859,14 +861,15 @@ export class Residents {
       let travel = 0;
       if (distance > 0.001) {
         const others = this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3))
-          .filter((other) => other !== person).map((other) => other.model.position);
+          .filter((other) => other !== person && person.jams < 3).map((other) => other.model.position);
         travel = this.movePerson(person, target, delta, others);
         this.indexPerson(person);
         if (travel < desiredTravel * 0.1) {
           person.blockedTime += delta;
           if (person.blockedTime >= 0.7) {
             person.path = null;
-            person.avoiding = true;
+            person.jams++;
+            person.avoiding = person.jams < 3;
             person.retreating = false;
             person.blockedTime = 0;
           }
@@ -882,6 +885,7 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
+            person.jams = 0;
             if (stop !== null) {
               // Stands watch outside for a moment, then walks on to the next stop.
               person.beat.shift();
@@ -923,8 +927,10 @@ export class Residents {
             } else if (siteShift) {
               // Laborers work outdoors on the site, hammering away; the site only advances while
               // they are here, and a completed dwell counts as a shift for their office.
-              person.wait = 12 + this.random() * 6;
+              person.wait = 32 + this.random() * 8;
               person.working = site;
+              // Sites are often far from home: see to food and other needs on the way back.
+              person.step = 3;
               person.hammer.visible = true;
               // Step up against the edge of the lot rather than working from the far side of the next tile.
               const bounds = this.bounds[site];
@@ -1701,6 +1707,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
   }
 }

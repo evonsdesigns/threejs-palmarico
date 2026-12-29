@@ -59,6 +59,11 @@ export type ConstructionMode = typeof constructionModes[number];
 export const constructionCrewLimit = 8;
 /** Construction points one novice laborer completes per month. */
 export const laborerPointsPerMonth = 40;
+/**
+ * How much more a laborer gets done while standing on the site, making up for the part of
+ * the month spent walking, eating and sleeping (in the scene, crews are there about a quarter of it).
+ */
+export const onSitePace = 4;
 /** Laborer-equivalents the palace staff provide when no construction office is working. */
 export const palaceCrewLaborers = 2;
 export const treeClearingPoints = 40;
@@ -212,8 +217,9 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
       // A laborer still walking over, resting at home or at a service builds nothing.
       if (present && laborer.citizenId !== null && !present.has(laborer.citizenId)) continue;
       crews.onSite.set(site.buildingId, (crews.onSite.get(site.buildingId) ?? 0) + 1);
-      crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * laborer.pace * laborerPointsPerMonth);
-      crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + laborer.pace * laborerPointsPerMonth);
+      const points = laborer.pace * laborerPointsPerMonth * (present && laborer.citizenId !== null ? onSitePace : 1);
+      crews.rates.set(site.buildingId, (crews.rates.get(site.buildingId) ?? 0) + laborer.multiplier * points);
+      crews.baseRates.set(site.buildingId, (crews.baseRates.get(site.buildingId) ?? 0) + points);
     }
     if (count) crews.laborers.set(site.buildingId, count);
     if (next >= workforce.length || palaceCrew) break;

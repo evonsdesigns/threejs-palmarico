@@ -102,7 +102,8 @@ cost, no clearing or leveling, and `structure = demolitionPoints(type)` (40% of 
 build structure points, at least 40). The building keeps operating meanwhile. Crews
 and priority work as for any site; when it finishes, `removeDemolished` evicts any
 residents (`residentsOf`) and removes the building. `cancelDemolition(id)` drops the
-job. The scene wraps the building in scaffolding and clips it down as the job
+job until work starts; crews wait `demolitionWait` real seconds (`site.wait`) first. A building
+placed over shacks lists them in `site.shacks`, cleared one by one as part of `clearing`. The scene wraps the building in scaffolding and clips it down as the job
 advances. Roads and `constructionMode: "instant"` islands remove at once. A shack
 being demolished never collapses into rubble on its own.
 

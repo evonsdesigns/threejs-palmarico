@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameState, averageRespect } from "../src/logic/game.ts";
 import { citizenStatus } from "../src/logic/citizens.ts";
-import { citizenGrievances, contentAt, grievanceCap, happinessCategories, maxGrievance } from "../src/logic/happiness.ts";
+import { citizenGrievances, expectationMonths, expectations, foundingExpectations, contentAt, grievanceCap, happinessCategories, maxGrievance } from "../src/logic/happiness.ts";
 
 const even = Object.fromEntries(happinessCategories.map((category) => [category, 1]));
 
@@ -41,6 +41,13 @@ test("left without church, clinic or entertainment, citizens grow disgruntled an
   assert.ok(state.averageRespect < state.approval, "the headline figure sits below government approval when needs go unmet");
 });
 
+test("people expect little of a new island, and everything after six years", () => {
+  assert.equal(expectations(0), foundingExpectations);
+  assert.ok(expectations(48) < 1 && expectations(48) > expectations(12));
+  assert.equal(expectations(expectationMonths), 1);
+  assert.equal(expectations(500), 1);
+});
+
 test("island approval falls where clinics, churches and entertainment do not cover the people", async () => {
   const { serviceNeglect, neglectPenalty } = await import("../src/logic/citizen-needs.ts");
   const none = serviceNeglect([], [], 60);
@@ -67,10 +74,17 @@ test("left alone, a growing colony's people turn to protest", () => {
     { construction: "instant", population: 30, money: 100000 });
   let spot = 0;
   let protest = 0;
-  for (let month = 0; month < 40; month++) {
+  game.setOpenEnded(true);
+  let early = 0;
+  for (let month = 0; month < 96; month++) {
+    const { election } = game.getSnapshot();
+    if (election?.phase === "petition") game.respondElection("hold");
+    else if (election?.phase === "ballot" && election.conduct === null) game.respondElection("fair");
+    if (month === 24) early = protest;
     for (let guard = 0; guard < 60 && game.shelterShortfall() > 0; guard++, spot++) game.addShack(-300 + (spot % 25) * 12, 120 + Math.floor(spot / 25) * 12);
     game.advanceMonth();
     protest = Math.max(protest, game.getSnapshot().unrest.protest);
   }
+  assert.ok(early < 60, `founders are patient at first (protest ${early})`);
   assert.ok(protest >= 60, `workers talk of a general strike (protest ${protest})`);
 });

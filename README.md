@@ -88,7 +88,8 @@ substations are exempt and may stand right beside anything.
 On a normal island each new building (except roads and automatic shacks) starts
 as a **construction site** and provides no jobs, housing, services or production
 until it is finished. Construction Office laborers walk to the site and work on it with hammers; **a site
-only advances while its laborers are standing on it**, never from afar. They fell any
+only advances while its laborers are standing on it**, never from afar. After a shift they see
+to food and other needs on the way home. They fell any
 trees on the footprint, level the ground and then raise the structure under
 scaffolding: the building goes up from the ground in six courses, never stretched or
 popped into place. Once work starts, after dark each site's two work lights cast warm pools over part of
@@ -392,12 +393,14 @@ dress code, a restaurant's table setting or a Teamster's Office's work hours.
 Building and citizen details replace the middle of the bottom HUD, between the
 minimap and island stats; they no longer open side popups. Building inspection
 shows finances, service visits/quality, staffing and available operating options.
-Use **Demolish building** in that same bottom panel, then confirm or keep the
-building. There is no construction refund. On a normal island the building is not
+**Demolish building** in that same bottom panel marks it at once. There is no construction
+refund. On a normal island the building is not
 removed at once: it joins the construction queue and laborers from a Construction
 Office (or the palace crew) come and take it down course by course inside scaffolding,
 which takes about 40% of the work of building it. It keeps working until then, the
-High priority box moves the job up the queue, and **Call off demolition** stops it.
+High priority box moves the job up the queue. Builders set out ten seconds later; until they
+start, **Cancel demolition** stops it. New buildings can be plotted over shacks and rubble:
+the shacks are marked with a red cross and the new building's crew takes them down first.
 Roads are lifted at once. When it comes down, residents are evicted: they move to
 another home (or build shacks if needed) and resent it, losing up to 15 respect that
 fades over a year. Unfinished visits stop, affected

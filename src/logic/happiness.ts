@@ -94,6 +94,14 @@ const contentAtFor: Partial<Record<HappinessCategory, number>> = { housing: 20 }
 /** The parts of life that turn into grievances when left unmet (jobs are judged separately). */
 export const grievanceCategories = ["food", "housing", "health", "religion", "entertainment", "environment", "safety", "liberty"] as const satisfies readonly HappinessCategory[];
 
+/** Share of their full expectations people start a new island with, and the months until they expect it all. */
+export const foundingExpectations = 0.3;
+export const expectationMonths = 72;
+/** Nobody expects a church and a clinic of a bare new colony; patience runs out over the first six years. */
+export function expectations(monthsSinceFounding: number): number {
+  return foundingExpectations + (1 - foundingExpectations) * clamp(monthsSinceFounding / expectationMonths, 0, 1);
+}
+
 export interface Grievance { category: HappinessCategory; satisfaction: number; respect: number }
 
 /**

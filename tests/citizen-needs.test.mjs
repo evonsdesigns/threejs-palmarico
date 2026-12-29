@@ -231,7 +231,8 @@ test("stable identities retain needs through detention and release, departed dat
 
 test("wellbeing contributes to personal respect and election support independently of bribes", () => {
   const game = island();
-  const state = game.getSnapshot();
+  // Long after the founding, when people expect to be looked after in full.
+  const state = { ...game.getSnapshot(), year: 1960 };
   const unhappy = {
     ...state,
     citizenNeeds: Object.fromEntries(state.citizenIds.map((id) => [id, { levels: { food: 0, health: 0, religion: 0, entertainment: 0 }, lastVisits: {} }])),
@@ -240,8 +241,8 @@ test("wellbeing contributes to personal respect and election support independent
   assert.equal(citizenStatus(unhappy, id).respectAdjustment, 0);
   assert.equal(citizenStatus(unhappy, id).wellbeingAdjustment, -20);
   assert.equal(electionSupport(state) - electionSupport(unhappy), 20);
-  assert.equal(game.issueEdict("bribe", id), null);
-  const bribed = { ...unhappy, activeEdicts: game.getSnapshot().activeEdicts };
+  const activeEdicts = [{ id: "bribe", expiresAt: 1960 * 12 + state.month - 1 + 36, citizenId: id }];
+  const bribed = { ...unhappy, activeEdicts };
   assert.equal(citizenStatus(bribed, id).respectAdjustment, 25);
   assert.equal(citizenStatus(bribed, id).wellbeingAdjustment, -20);
   assert.ok(electionSupport(bribed) > electionSupport(unhappy));
