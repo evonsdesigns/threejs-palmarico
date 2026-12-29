@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { roadMovementMultiplier, type GameSnapshot } from "../logic/game";
 import type { Commodity } from "../logic/inventory";
-import { citizenAppearance } from "../logic/citizen-appearance";
+import { citizenAppearance, teamsterCap } from "../logic/citizen-appearance";
 import { createCartLoad } from "./cart-loads";
 
 type Point = { x: number; z: number };
@@ -55,18 +55,19 @@ export class Carts {
     handle: new THREE.BoxGeometry(0.05, 0.05, 0.9),
     torso: new THREE.BoxGeometry(0.42, 0.55, 0.26),
     head: new THREE.BoxGeometry(0.26, 0.28, 0.26),
-    hat: new THREE.CylinderGeometry(0.26, 0.28, 0.06, 10),
-    crown: new THREE.CylinderGeometry(0.13, 0.15, 0.14, 10),
+    cap: new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    peak: new THREE.BoxGeometry(0.24, 0.03, 0.2),
     leg: new THREE.BoxGeometry(0.13, 0.5, 0.14),
     arm: new THREE.BoxGeometry(0.1, 0.1, 0.48),
   };
   private readonly materials = {
     wood: new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.9 }),
     wheel: new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 }),
-    shirt: new THREE.MeshStandardMaterial({ color: 0x9c7a4c, roughness: 0.85 }),
-    trousers: new THREE.MeshStandardMaterial({ color: 0x4d463a, roughness: 0.9 }),
+    // The same work clothes teamsters wear in the street.
+    shirt: new THREE.MeshStandardMaterial({ color: citizenAppearance(1, "teamsters-office").shirt, roughness: 0.85 }),
+    trousers: new THREE.MeshStandardMaterial({ color: citizenAppearance(1, "teamsters-office").trousers, roughness: 0.9 }),
     skin: new THREE.MeshStandardMaterial({ color: 0xa8774f, roughness: 0.8 }),
-    straw: new THREE.MeshStandardMaterial({ color: 0xcbb475, roughness: 0.9 }),
+    cap: new THREE.MeshStandardMaterial({ color: teamsterCap, roughness: 0.85 }),
   };
 
   private readonly scene: THREE.Scene;
@@ -241,7 +242,7 @@ export class Carts {
     return this.routes.get(key)!;
   }
 
-  /** A teamster in work clothes and a straw hat pushing a two-wheeled handcart (cart ahead, along +z). */
+  /** A teamster in khaki, jeans and a billed cap pushing a two-wheeled handcart (cart ahead, along +z). */
   private spawn(legs: Point[][], loadedLeg: number, office: number | null, good: Commodity, delay: number, citizenId: number | null = null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
@@ -283,8 +284,8 @@ export class Carts {
     const torso = mesh(g.torso, m.shirt, 0, 0.98, -0.3);
     torso.rotation.x = 0.18;
     mesh(g.head, skin, 0, 1.42, -0.24);
-    mesh(g.hat, m.straw, 0, 1.58, -0.24);
-    mesh(g.crown, m.straw, 0, 1.66, -0.24);
+    mesh(g.cap, m.cap, 0, 1.52, -0.24);
+    mesh(g.peak, m.cap, 0, 1.55, -0.02);
     model.scale.setScalar(1.3);
     model.visible = delay <= 0;
     const start = legs[0][0];

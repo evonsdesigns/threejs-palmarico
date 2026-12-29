@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildings, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
-import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts } from "../logic/citizen-appearance";
+import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
@@ -60,6 +60,12 @@ interface Resident {
   /** Services found full on this outing; skipped until the citizen gets home. */
   full: Set<number>;
   hat: THREE.Group;
+  /** Teamster's billed cap. */
+  cap: THREE.Group;
+  /** Legs and feet, and the skirt if this citizen has one, for changes of work clothes. */
+  legs: THREE.Mesh[];
+  feet: THREE.Mesh[];
+  skirt: THREE.Mesh | null;
   clothing: THREE.Mesh[];
   speed: number;
   blockedTime: number;
@@ -165,13 +171,17 @@ export class Residents {
   onCrewOnSite: ((citizenIds: number[]) => void) | null = null;
   private readonly shoe = new THREE.SphereGeometry(0.1, 8, 6);
   private readonly faceDetail = new THREE.SphereGeometry(0.022, 8, 6);
-  private readonly hatBrim = new THREE.CylinderGeometry(0.4, 0.4, 0.045, 16);
+  private readonly hatBrim = new THREE.CylinderGeometry(0.41, 0.44, 0.045, 16);
   private readonly hatCrown = new THREE.CylinderGeometry(0.15, 0.2, 0.2, 12);
   private readonly hatBand = new THREE.CylinderGeometry(0.19, 0.19, 0.045, 12);
   private readonly skin = citizenSkins.map((color) => new THREE.MeshStandardMaterial({ color }));
-  private readonly clothes = new Map([...new Set([...citizenShirts, ...Object.values(citizenWorkShirts)])]
+  private readonly clothes = new Map([...new Set([...citizenShirts, ...Object.values(citizenWorkShirts), ...outfitColors, plainTrousers])]
     .map((color) => [color, new THREE.MeshStandardMaterial({ color })]));
-  private readonly trousers = new THREE.MeshStandardMaterial({ color: 0x4d463a });
+  private readonly trousers = this.clothes.get(plainTrousers)!;
+  private readonly capDome = new THREE.SphereGeometry(0.235, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  private readonly capPeak = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 12, 1, false, -Math.PI / 2, Math.PI);
+  private readonly capCloth = new THREE.MeshStandardMaterial({ color: teamsterCap, roughness: 0.85 });
+  private readonly capBadge = new THREE.MeshStandardMaterial({ color: 0xeee3c5, roughness: 0.85 });
   private readonly hairMaterial = new THREE.MeshStandardMaterial({ color: 0x30251e });
   private readonly grayHairMaterial = new THREE.MeshStandardMaterial({ color: 0xbdb8ae });
   private readonly eyes = new THREE.MeshStandardMaterial({ color: 0x33231b });
@@ -427,6 +437,11 @@ export class Residents {
         for (const mesh of person.clothing) mesh.material = clothing;
       }
       person.hat.visible = appearance.hat;
+      person.cap.visible = appearance.cap;
+      if (person.skirt) person.skirt.visible = appearance.wearsSkirt;
+      const trousers = this.clothes.get(appearance.trousers)!;
+      for (const leg of person.legs) leg.material = appearance.wearsSkirt && appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : trousers;
+      for (const foot of person.feet) foot.material = appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : this.trousers;
       // Life stage: children are smaller and retirees gray-haired, without rebuilding the body.
       const stage = state.lifeMode === "families" ? lifeStage(state.citizenProfiles[citizenId], currentMonthIndex(state)) : "adult";
       person.model.scale.setScalar(stage === "child" ? 0.85 : 1.3);
@@ -1517,14 +1532,30 @@ export class Residents {
     band.position.y = 0.055;
     hat.add(brim, crown, band);
     model.add(hat);
+    const cap = new THREE.Group();
+    cap.position.y = 1.7;
+    const dome = new THREE.Mesh(this.capDome, this.capCloth);
+    const peak = new THREE.Mesh(this.capPeak, this.capCloth);
+    peak.position.set(0, 0.03, 0.17);
+    peak.scale.set(1, 1, 1.15);
+    const badge = new THREE.Mesh(this.capDome, this.capBadge);
+    badge.scale.set(0.5, 0.62, 0.3);
+    badge.position.set(0, 0.03, 0.172);
+    cap.add(dome, peak, badge);
+    cap.visible = false;
+    model.add(cap);
+    let skirtMesh: THREE.Mesh | null = null;
     if (citizenAppearance(index + 1).skirt) {
       const skirt = new THREE.Mesh(this.skirt, clothing);
       skirt.position.y = 0.62;
       skirt.scale.z = 0.8;
       model.add(skirt);
       clothingMeshes.push(skirt);
+      skirtMesh = skirt;
     }
     const limbs: THREE.Group[] = [];
+    const legs: THREE.Mesh[] = [];
+    const feet: THREE.Mesh[] = [];
     for (let i = 0; i < 4; i++) {
       const arm = i >= 2;
       const pivot = new THREE.Group();
@@ -1534,13 +1565,14 @@ export class Residents {
       pivot.add(mesh);
       if (arm) {
         const sleeve = new THREE.Mesh(this.sleeve, clothing);
-        sleeve.position.y = -0.09;
+        // Just proud of the arm, or their flat tops flicker through each other.
+        sleeve.position.y = -0.075;
         pivot.add(sleeve);
         clothingMeshes.push(sleeve);
       }
       const end = new THREE.Mesh(arm ? this.hand : this.shoe, arm ? this.skin[index % this.skin.length] : this.trousers);
       end.position.set(0, arm ? -0.54 : -0.61, arm ? 0 : 0.05);
-      if (!arm) end.scale.set(1, 0.65, 1.5);
+      if (!arm) { end.scale.set(1, 0.65, 1.5); legs.push(mesh); feet.push(end); }
       pivot.add(end);
       model.add(pivot);
       limbs.push(pivot);
@@ -1577,7 +1609,7 @@ export class Residents {
     placard.visible = false;
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
-    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
+    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
       speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [] };
   }
 }

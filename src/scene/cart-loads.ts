@@ -79,7 +79,7 @@ const builders: Record<Commodity, Builder> = {
     // Bales of cured brown leaf.
     for (let layer = 0; layer < 3; layer++) for (const z of [-0.22, 0.22]) add(shapes.leaf(), layer % 2 ? 0x7a5a32 : 0x8a6a3a, 0, 0.04 + layer * 0.1, z, { scale: [2.2, 2.2, 1], ry: layer * 0.2 });
   },
-  coffee: (add) => heap(add, shapes.sack(), [0xa5875a, 0x9a7b4f], 0.36, 2, [1, 0.6, 1.2]),
+  coffee: (add) => heap(add, shapes.sack(), [0xa5875a, 0x9a7b4f], 0.34, 2, [0.92, 0.62, 0.98]),
   corn: (add) => heap(add, shapes.cob(), [0xe2c052, 0xd8b13c, 0x9bb15a], 0.14, 3, [1, 1, 1], undefined, true),
   bananas: (add) => heap(add, shapes.cob(), [0xe8d34a, 0xb9c64a, 0xe1cc3c], 0.13, 3, [1.2, 1, 1.1], undefined, true),
   pineapple: (add) => heap(add, shapes.ball(), [0xd8a33c, 0xc8922e], 0.22, 2, [1, 1.4, 1], 0x3f7a3a),

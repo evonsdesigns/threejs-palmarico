@@ -11,6 +11,8 @@ interface Ship {
   /** Seconds from setting off until the ship has sailed off the map. */
   length: number;
   berth: THREE.Vector3;
+  /** The dock it is calling at. */
+  dockId: number;
   /** Seconds into the visit; negative while the ship is held back out at sea so it never meets another ship. */
   clock: number;
   /** Seconds since the ship appeared, driving its gentle rocking. */
@@ -20,7 +22,7 @@ interface Ship {
 }
 
 /** One timed step of a visit and where the ship is `t` seconds into it. */
-interface Segment { time: number; at: (t: number) => Pose }
+interface Segment { time: number; at: (t: number) => Pose; moored?: true }
 
 /** Simulated seconds a freighter stays at the berth. */
 export const MOOR_TIME = 4;
@@ -115,7 +117,7 @@ export class Freighters {
     this.extent = extent;
   }
 
-  /** Sends a ship to every operating Dock when a freighter called this month. */
+  /** Sends a ship to every operating Dock when a freighter called this month, unless one is already due there. */
   sync(state: GameSnapshot) {
     if (state.lastTrade === this.lastTrade) return;
     this.lastTrade = state.lastTrade;
@@ -130,6 +132,8 @@ export class Freighters {
     };
     state.placed.forEach((building, index) => {
       if (building.type !== "dock" || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
+      // A ship already on its way collects this month's sale too, so ships never queue up.
+      if (this.callersAt(building.id).some((caller) => caller.loaded === 0)) return;
       const rotation = building.rotation ?? 0;
       const front = new THREE.Vector3(Math.sin(rotation * Math.PI / 2), 0, Math.cos(rotation * Math.PI / 2));
       const side = new THREE.Vector3(front.z, 0, -front.x);
@@ -153,7 +157,7 @@ export class Freighters {
       const delay = this.clearDelay(plan);
       if (delay === null) return;
       const model = this.createShip();
-      const ship: Ship = { model, ...plan, berth, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
+      const ship: Ship = { model, ...plan, berth, dockId: building.id, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
       this.show(ship);
       setShipLights(model, this.night);
       this.scene.add(model);
@@ -359,6 +363,17 @@ export class Freighters {
     this.lastTrade = state.lastTrade;
   }
 
+  /** Ships at or on their way to a dock that have not finished loading, latest last, and how far each has got (0 until it ties up). */
+  callersAt(dockId: number): { ship: number; loaded: number }[] {
+    return this.ships.flatMap((ship) => {
+      if (ship.dockId !== dockId) return [];
+      const berthed = ship.segments.findIndex((segment) => segment.moored);
+      const start = ship.segments.slice(0, berthed).reduce((sum, segment) => sum + segment.time, 0);
+      const loaded = Math.max(0, (ship.clock - start) / ship.segments[berthed].time);
+      return loaded < 1 ? [{ ship: ship.model.id, loaded }] : [];
+    });
+  }
+
   get count() {
     return this.ships.length;
   }
@@ -404,7 +419,7 @@ function sailOut(path: THREE.Curve<THREE.Vector3>): Segment {
 
 /** Tied up at the berth while cargo is loaded. */
 function moor(pose: Pose): Segment {
-  return { time: MOOR_TIME, at: () => ({ position: pose.position.clone(), heading: pose.heading.clone(), speed: 0 }) };
+  return { time: MOOR_TIME, moored: true, at: () => ({ position: pose.position.clone(), heading: pose.heading.clone(), speed: 0 }) };
 }
 
 /** Backing slowly along a path while still facing the way it came. */

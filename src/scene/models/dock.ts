@@ -79,6 +79,10 @@ export function buildDock(kit: Kit) {
       row++;
     }
   };
+  // Loading yards either side of the pier, where export crates are stacked (see dock-stock.ts).
+  deck(5.2, 11.6, -7.0, -0.4);
+  deck(-3.1, 0.8, -7.0, -0.4);
+  for (const x of [5.5, 8.4, 11.3, -2.8, 0.5]) for (const z of [-6.6, -3.7, -0.8]) box(0x5d4532, x, -1.08, z, 0.24, 2.6, 0.24);
   deck(1.0, 5.0, -7.2, 5.3);
   deck(-1.45, 7.45, 5.3, 7.75);
   for (const z of [-6.7, -4.4, -2.1, 0.2, 2.5, 4.8, 7.35]) {

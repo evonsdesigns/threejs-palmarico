@@ -12,12 +12,34 @@ export const citizenWorkShirts: Partial<Record<BuildingType, number>> = {
   "high-school": 0x596677, college: 0x596677,
 };
 
+/** Everyday trousers and shoes; trades below have their own. */
+export const plainTrousers = 0x4d463a;
+export const teamsterCap = 0x8f2f2a;
+
+/** What a trade wears beyond its shirt color. Farmers and teamsters dress nothing alike. */
+interface Outfit { shirt: number; dress?: number; trousers: number; barefoot?: boolean; hat?: boolean; cap?: boolean }
+const outfits: Partial<Record<BuildingType, Outfit>> = {
+  // Wide straw hats and bare feet: a faded blue work shirt with rolled brown trousers, or a blue cotton dress.
+  farm: { shirt: 0x7d9fd0, dress: 0x6f93b8, trousers: 0x7d5f34, barefoot: true, hat: true },
+  // Billed cap, khaki shirt and blue jeans, for men and women alike.
+  "teamsters-office": { shirt: 0xcdb783, trousers: 0x566a9c, cap: true },
+};
+/** Every color clothing can be, so street models can share materials. */
+export const outfitColors = Object.values(outfits).flatMap((outfit) => [outfit.shirt, outfit.dress ?? outfit.shirt, outfit.trousers]);
+
 export function citizenAppearance(citizenId: number, profession?: BuildingType) {
   const index = citizenId - 1;
+  const skirt = index % 3 === 1;
+  const outfit = profession === undefined ? undefined : outfits[profession];
   return {
     skin: citizenSkins[index % citizenSkins.length],
-    shirt: (profession === undefined ? undefined : citizenWorkShirts[profession]) ?? citizenShirts[index % citizenShirts.length],
-    skirt: index % 3 === 1,
-    hat: profession === "farm",
+    shirt: (skirt ? outfit?.dress : undefined) ?? outfit?.shirt ?? (profession === undefined ? undefined : citizenWorkShirts[profession]) ?? citizenShirts[index % citizenShirts.length],
+    /** A woman's figure; `wearsSkirt` is whether today's clothes show it. */
+    skirt,
+    wearsSkirt: skirt && !outfit?.cap,
+    trousers: outfit?.trousers ?? plainTrousers,
+    barefoot: outfit?.barefoot ?? false,
+    hat: outfit?.hat ?? false,
+    cap: outfit?.cap ?? false,
   };
 }

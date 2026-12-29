@@ -33,6 +33,7 @@ import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { WorkLights } from "./work-lights";
 import { GroundTiles } from "./ground-tiles";
+import { DockStock } from "./dock-stock";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
@@ -137,6 +138,7 @@ class GameScene {
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
     (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds), (x, z) => this.residents.isRoad(x, z));
+  private readonly dockStock = new DockStock(this.scene);
   // Ships keep to water deep enough for their hull; beyond the map edge it is all open sea.
   private readonly freighters = new Freighters(this.scene, (x, z) => this.terrain.heightAt(x, z) ?? -10, this.terrain.worldSize / 2);
   private readonly smoke = new Smoke(this.scene);
@@ -262,6 +264,7 @@ class GameScene {
       this.carts.clear(game.getSnapshot());
       this.rebelCamp.reset();
       this.freighters.clear(game.getSnapshot());
+      this.dockStock.clear();
       this.cargoPlanes.clear(game.getSnapshot());
       this.touristWalkers.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
@@ -383,6 +386,8 @@ class GameScene {
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
+    if (this.ready && this.dockStock.update(game.getSnapshot(), (index) => this.placedModels[index], (id) => this.freighters.callersAt(id),
+      { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z })) this.renderer.shadowMap.needsUpdate = true;
     this.cargoPlanes.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);

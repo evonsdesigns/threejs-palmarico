@@ -378,6 +378,8 @@ Teamsters walk out from their Teamster's Office pushing handcarts, load up at th
 producer, deliver along walkable, road-aware routes and walk back; an office sends out no
 more carts than it has teamsters, and without one a producer's own worker hauls. Each
 cart is pushed by one of the office's own employees: click the cart to open their details. And
+goods waiting there stand on its loading yards in labelled crates, one per load, the front crate of each good
+open to show what it is, and go aboard when a ship ties up;
 freighters visibly sail in to each staffed Dock, moor while loading and sail away.
 Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**
@@ -570,7 +572,8 @@ Dock these arrivals retain the inland fallback; only paid recruits wait for a
 Dock. Airport passenger travel and actual ship schedules remain unimplemented.
 Street characters and bottom-inspector silhouettes share occupational clothing
 colors for medical, clergy, police/prison, military, office/media and teaching
-staff. Farmers retain straw hats. Changing jobs or becoming unemployed updates
+staff. Farmers go barefoot in wide straw hats, with a blue shirt and rolled brown trousers or a blue
+dress; teamsters wear a red billed cap, khaki shirt and jeans, in the street and behind a handcart. Changing jobs or becoming unemployed updates
 clothes while preserving identity; saved jobs reconstruct the same appearance.
 These are Palmarico-specific color cues, not completed profession/life-stage models.
 Retained professional experience improves completed citizen services, with a bounded

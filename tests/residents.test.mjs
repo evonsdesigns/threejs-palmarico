@@ -695,3 +695,17 @@ test("a soldier visits a detained target's facility instead of waiting years for
   assert.equal(game.getSnapshot().citizenIds.includes(id), false);
   assert.equal(game.getSnapshot().jailUsed, 0);
 });
+
+test("teamsters and farmers are told apart by everything they wear, and change with the job", () => {
+  for (const id of [1, 2]) {
+    const [farmer, teamster, idle] = [citizenAppearance(id, "farm"), citizenAppearance(id, "teamsters-office"), citizenAppearance(id)];
+    assert.ok(farmer.hat && farmer.barefoot && !farmer.cap);
+    assert.ok(teamster.cap && !teamster.hat && !teamster.barefoot);
+    assert.notEqual(farmer.shirt, teamster.shirt);
+    assert.notEqual(farmer.trousers, teamster.trousers);
+    assert.ok(!idle.hat && !idle.cap);
+    assert.equal(farmer.skin, teamster.skin, "the same person underneath");
+  }
+  assert.notEqual(citizenAppearance(1, "farm").shirt, citizenAppearance(2, "farm").shirt, "men wear shirts and women dresses");
+  assert.deepEqual([citizenAppearance(2, "farm").wearsSkirt, citizenAppearance(2, "teamsters-office").wearsSkirt], [true, false]);
+});

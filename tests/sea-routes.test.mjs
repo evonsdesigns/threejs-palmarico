@@ -152,10 +152,13 @@ test("cargo ships never meet: one waits at sea until the lanes and berth are cle
   const docks = [{ id: 1, type: "dock", x: 34, z: 0, rotation: 1 }, { id: 2, type: "dock", x: 34, z: 40, rotation: 1 }];
   const call = (month) => freighters.sync({ placed: docks, buildingOperation: [1, 1], lastTrade: { month, exports: 1, imports: 0, airCargo: false, freighter: true } });
   call(1);
-  // A second freighter calls while the first ships are still about: more ships for the same berths.
-  for (let i = 0; i < 40; i++) freighters.update(0.1);
   call(2);
-  assert.equal(freighters.count, 4);
+  assert.equal(freighters.count, 2, "ships already on their way collect the next sale too");
+  // The next freighters are sent while the first are still at their berths, loading.
+  const loading = () => [1, 2].every((id) => !freighters.callersAt(id).some((caller) => caller.loaded === 0));
+  for (let i = 0; i < 4000 && !loading(); i++) freighters.update(0.1);
+  call(3);
+  assert.ok(freighters.count >= 3, `${freighters.count} ships about at once`);
   const ships = scene.children.filter((child) => child.isGroup || child.type === "Group");
   let meetings = 0;
   for (let step = 0; step < 12000 && freighters.count; step++) {
