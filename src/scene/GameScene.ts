@@ -45,6 +45,7 @@ import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
 import { graphicsPresets, loadGraphicsQuality, type GraphicsQuality } from "./graphics";
 import { CargoPlanes } from "./planes";
+import { Battles } from "./battles";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
 import { createOreOutcrops } from "./ore-outcrops";
@@ -164,6 +165,14 @@ class GameScene {
   private readonly cargoPlanes = new CargoPlanes(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
+  private readonly battles = new Battles(this.scene, {
+    ground: (x, z) => this.terrainHeight(x, z),
+    routes: (...args) => this.residents.battleRoutes(...args),
+    figure: (citizenId, profession, uniform) => this.residents.createHauler(citizenId, profession, uniform),
+    dispatch: (citizenId, building, seconds) => this.residents.holdInside(citizenId, building, seconds),
+    hideout: () => this.findHideout(),
+    beach: (x, z) => this.findBeach(x, z),
+  });
   private pointerDown: { x: number; y: number } | null = null;
   private roadStroke = false;
   private removingRoads = false;
@@ -283,6 +292,7 @@ class GameScene {
       this.clearedSites.clear();
       this.carts.clear(game.getSnapshot());
       this.rebelCamp.reset();
+      this.battles.clear();
       this.freighters.clear(game.getSnapshot());
       this.dockStock.clear();
       this.shipLoading.clear();
@@ -408,6 +418,7 @@ class GameScene {
       this.touristWalkers.sync(snapshot);
     }
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
+    if (this.ready) this.battles.update(game.getSnapshot(), game.monthFraction);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.gunboats.update(simulationDelta);
@@ -1140,6 +1151,34 @@ class GameScene {
       }
     }
   };
+
+  /**
+   * Where marines come ashore to reach a spot: the nearest beach that is clear of buildings
+   * and piers, or failing sand any open shore. Gives the edge of the land and where a boat lies.
+   */
+  private findBeach(x: number, z: number): { land: { x: number; z: number }; sea: { x: number; z: number } } | null {
+    const footprints = game.getSnapshot().placed.map(buildingFootprint);
+    let best: { land: { x: number; z: number }; sea: { x: number; z: number }; cost: number } | null = null;
+    for (let ray = 0; ray < 96; ray++) {
+      const angle = ray / 96 * Math.PI * 2;
+      const at = (distance: number) => ({ x: x + Math.sin(angle) * distance, z: z + Math.cos(angle) * distance });
+      const heightAt = (distance: number) => { const point = at(distance); return this.terrain.heightAt(point.x, point.z) ?? -10; };
+      let dry = 0;
+      for (let distance = 0; distance < this.terrain.worldSize; distance += 2) {
+        const height = heightAt(distance);
+        if (height >= 1.2) dry = distance;
+        // Open sea, not a pond or a stream.
+        if (height >= -0.5 || [8, 16, 24, 40].some((further) => heightAt(distance + further) >= -0.5)) continue;
+        const land = at(dry);
+        const sea = at(distance + 4);
+        const sandy = this.terrain.tileType(Math.floor(land.x / GRID_TILE_SIZE), Math.floor(land.z / GRID_TILE_SIZE)) === "sand";
+        const cost = distance + (sandy ? 0 : 120) + (dry < 40 ? 80 : 0);
+        if ((!best || cost < best.cost) && !footprints.some((footprint) => footprintIntersectsCircle(footprint, sea.x, sea.z, 24) || footprintIntersectsCircle(footprint, land.x, land.z, 10))) best = { land, sea, cost };
+        break;
+      }
+    }
+    return best;
+  }
 
   /** The jungle tile farthest from the palace, clear of buildings: where rebels hide. */
   private findHideout(): THREE.Vector3 | null {

@@ -393,6 +393,18 @@ shoals (`patrolRing`), giving way to freighters and to each other. `newDemand` h
 a base ask for praise, distance from its rival, a garrison or a factory or housing block;
 `settleDemand` rewards it or adds to `rentCuts`, each of which keeps three quarters of the rent.
 
+## Battles
+
+`battles.ts` settles a battle the month it begins (`rebelAttack`, `coupAttempt`, `landing`)
+and `settleBattle` in `game.ts` applies it `battleMonths` later: loot, the fallen, mutineers
+fleeing to the rebels, or the end of the reign. Rebels rest for `lullMonths` after one, and
+none are captured while it lasts. An attack by rebels fails if half have since come home.
+Only islands with personal politics have battles; others keep the instant outcomes.
+
+`scene/battles.ts` draws it from `battleProgress` alone (closing in, firing, then retreat or
+cheering), so nothing about the scene is saved. `Residents.battleRoutes` finds the walks,
+and fighters who are citizens are held out of the street crowd meanwhile.
+
 ## Banks
 
 Each bank's `bankMode` is `interest` (default; staffed interest banks share

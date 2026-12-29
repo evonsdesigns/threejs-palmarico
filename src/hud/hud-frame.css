@@ -226,3 +226,15 @@
 .hud-shortcuts dt { font-weight: bold; color: #f6dfa9; white-space: nowrap; }
 .hud-shortcuts dd { margin: 0; }
 .hud-shortcuts small { color: #c8b897; }
+
+.hud-map__battle {
+  fill: none;
+  stroke: #d8392b;
+  stroke-width: 0.02;
+  animation: hud-map-battle 1s ease-in-out infinite alternate;
+}
+
+@keyframes hud-map-battle {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}

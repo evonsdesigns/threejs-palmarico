@@ -25,6 +25,7 @@ import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, starting
 import { isPlant, plantTypes } from "./landscaping";
 import { cleanName, maxPlaces, type Place } from "./names";
 import { advanceGunboats, aidExperts, aidPayments, alliances, delegationGrants, demandChance, demandMet, demandPenalty, demandReward, demandText, newAidProgram, newDemand, rentLost, rivalDrift, superpowerNames, type AidProgram, type Demand, type Gunboats, type Superpower } from "./diplomacy";
+import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
@@ -630,6 +631,9 @@ export interface GameSnapshot {
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
   unrest: Unrest;
+  /** Fighting under way on the island, and the month rebels may strike again. */
+  battle: Battle | null;
+  nextRaidAt: number;
   /** Monthly support and faction respect (24 months), every election held, and recent policy decisions. */
   politicalHistory: PoliticalMonth[];
   /** Monthly island statistics for history charts (60 months). */
@@ -1078,7 +1082,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, battle: null, nextRaidAt: 0, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, rules: defaultRules, tradeDeals: [],
     gunboats: { us: null, ussr: null }, demand: null, rentCuts: { us: 0, ussr: 0 }, places: [], visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1785,10 +1789,9 @@ export class GameState {
     const returned = new Set(returning.map((rebel) => rebel.citizenId));
     let band = [...this.state.rebelBand.filter((rebel) => !returned.has(rebel.citizenId)),
       ...recruits.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId], approvalAtJoin: Math.round(this.state.approval) }))];
-    const captured = rebelsCaptured(band.length, military, police);
+    // Nobody hunts the hideout while there is fighting in town.
+    const captured = this.state.battle ? 0 : rebelsCaptured(band.length, military, police);
     band = band.slice(captured);
-    const loot = raidLoot(band.length, military, this.state.money);
-    if (loot) this.note("raids", -loot);
     const leaving = new Set(recruits);
     const citizenIds = recruits.length || returning.length
       ? [...this.state.citizenIds.filter((id) => !leaving.has(id)), ...returning.map((rebel) => rebel.citizenId)] : this.state.citizenIds;
@@ -1803,30 +1806,81 @@ export class GameState {
       unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
       military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5,
     });
-    const nerve = this.state.modifiers.cowardly ? 0.5 : 1;
-    const overthrown = band.length >= 10 * nerve && band.length > 2 * nerve * (military + police);
-    const gameOver = overthrown ? "El Presidente has been overthrown by the rebels." : developing.coupStruck ? "The military has staged a coup." : null;
     const events = [
       ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
       ...returning.map((rebel) => `${rebel.profile.name} gave up the rebellion and came home`),
       ...(captured ? [`Soldiers and police captured ${captured} rebel(s)`] : []),
-      ...(loot ? [`Rebels raided the treasury for $${loot.toLocaleString()}`] : []),
       ...(developing.strikeStarted ? ["A general strike has begun: output falls for two months"] : []),
       ...developing.warnings.map((warning) => warning.replace(/\.$/, "")),
     ];
-    if (!events.length && !gameOver && developing.unrest.protest === this.state.unrest.protest && developing.unrest.coup === this.state.unrest.coup
+    if (!events.length && !developing.coupStruck && developing.unrest.protest === this.state.unrest.protest && developing.unrest.coup === this.state.unrest.coup
       && developing.unrest.strikeUntil === this.state.unrest.strikeUntil) return;
-    const money = this.state.money - loot;
+    const { money } = this.state;
     const modifiers = this.effectiveModifiers(this.state.activeEdicts, developing.unrest, month);
     this.update({
-      citizenIds, citizenProfiles, citizenWorkplaces, citizenSchools, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest, money,
-      gameOver: gameOver ?? this.state.gameOver, paused: Boolean(gameOver) || this.state.paused,
+      citizenIds, citizenProfiles, citizenWorkplaces, citizenSchools, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest,
       ...calculate(this.state.placed, citizenIds.length, this.state.educated, modifiers, money, this.state.superpowers, month, citizenIds.length - this.state.prisoners.length,
         this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, citizenWorkplaces, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces }),
         foodOnHand({ ...this.state, citizenIds })),
-      ...(gameOver || events.length ? { notice: gameOver ?? `${events.join(". ")}.` } : {}),
-      ...(gameOver ? { policyLog: recordPolicy(this.state.policyLog, month, gameOver) } : {}),
+      ...(events.length ? { notice: `${events.join(". ")}.` } : {}),
     });
+  }
+
+  /** Ends a battle that has run its course, or begins one if someone has cause to attack. */
+  private advanceBattles(invader: Superpower | null) {
+    if (!personalPolitics(this.state) || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    if (this.state.battle && month >= this.state.battle.startedAt + battleMonths) this.settleBattle(this.state.battle);
+    if (this.state.battle || this.state.gameOver) return;
+    const battle = invader ? landing(this.state, month, invader)
+      : this.state.unrest.coup >= 100 ? coupAttempt(this.state, month)
+      : month >= this.state.nextRaidAt ? rebelAttack(this.state, month) : null;
+    if (!battle) return;
+    const notice = battleNotice(battle, this.state);
+    this.update({ battle, notice, ...(battle.kind === "raid" ? {} : { policyLog: recordPolicy(this.state.policyLog, month, notice) }) });
+  }
+
+  private settleBattle(battle: Battle) {
+    const month = currentMonthIndex(this.state);
+    const rebellion = battle.kind === "raid" || battle.kind === "overthrow";
+    const band = new Set(this.state.rebelBand.map((rebel) => rebel.citizenId));
+    // An attack fails if an amnesty has since talked half the rebels out of it.
+    const won = battle.attackersWin && (!rebellion || battle.attackers.filter((id) => band.has(id)).length * 2 >= battle.attackers.length);
+    const fallen = new Set(battle.fallen);
+    const residents = new Set(this.state.citizenIds);
+    const rebelsLost = this.state.rebelBand.filter((rebel) => fallen.has(rebel.citizenId)).length;
+    const lost = battle.fallen.filter((id) => residents.has(id));
+    // Mutineers who survive a failed coup take to the jungle.
+    const fled = battle.kind === "coup" && !won ? battle.attackers.filter((id) => residents.has(id) && !fallen.has(id)) : [];
+    const gone = new Set([...lost, ...fled]);
+    const rebelBand = [...this.state.rebelBand.filter((rebel) => !fallen.has(rebel.citizenId)),
+      ...fled.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId], approvalAtJoin: Math.round(this.state.approval) }))];
+    const loot = battle.kind === "raid" && won ? raidLoot(battle.attackers.length, this.state.military, this.state.money) : 0;
+    if (loot) this.note("raids", -loot);
+    const citizenIds = this.state.citizenIds.filter((id) => !gone.has(id));
+    const gameOver = won ? defeatText(battle) : null;
+    const notice = gameOver ?? [
+      won ? `The rebels got away with $${loot.toLocaleString()}` : victoryText(battle),
+      rebelsLost ? `${rebelsLost} ${rebelsLost === 1 ? "rebel" : "rebels"} fell` : "",
+      lost.length ? `${lost.length} ${lost.length === 1 ? "soldier" : "soldiers"} fell` : "",
+      fled.length ? `${fled.length} fled to the rebels` : "",
+    ].filter(Boolean).join(". ") + ".";
+    this.update({
+      battle: null, citizenIds, population: citizenIds.length, rebelBand, rebels: rebelBand.length, money: this.state.money - loot,
+      nextRaidAt: month + (battle.kind === "overthrow" ? 12 : lullMonths),
+      ...(battle.kind === "coup" ? { unrest: { ...this.state.unrest, coup: 0 } } : {}),
+      // Beaten marines need another half-year before they try again.
+      ...(battle.power && this.state.gunboats[battle.power] !== null ? { gunboats: { ...this.state.gunboats, [battle.power]: month } } : {}),
+    });
+    this.update({
+      ...this.simulate(), notice, gameOver: gameOver ?? this.state.gameOver, paused: Boolean(gameOver) || this.state.paused,
+      ...(battle.kind === "raid" ? {} : { policyLog: recordPolicy(this.state.policyLog, month, notice) }),
+    });
+  }
+
+  /** How far the current month has run, 0–1. */
+  get monthFraction() {
+    return Math.min(1, this.elapsed / 5);
   }
 
   /** The most disgruntled march on the palace while workers talk of, or hold, a general strike. */
@@ -3407,7 +3461,7 @@ export class GameState {
     if (naval.arrived.length) notice = `${naval.arrived.map((power) => superpowerNames[power]).join(" and ")} gunboats are patrolling offshore. Mend relations before they land.`;
     else if (naval.left.length) notice = `The ${naval.left.map((power) => superpowerNames[power]).join(" and ")} gunboats have sailed home.`;
     if (tourism?.flow.rioters) notice = `${tourism.flow.rioters} spring breakers rioted: $${(tourism.flow.rioters * riotDamage).toLocaleString()} of damage.`;
-    if (naval.invader) gameOver = `${naval.invader === "us" ? "American" : "Soviet"} marines have landed and removed El Presidente.`;
+    if (naval.invader && !personal) gameOver = `${naval.invader === "us" ? "American" : "Soviet"} marines have landed and removed El Presidente.`;
 
     const nextMonth = month === 12 ? 1 : month + 1;
     const nextYear = month === 12 ? year + 1 : year;
@@ -3515,6 +3569,7 @@ export class GameState {
     // The most disaffected may take up arms before others give up and emigrate.
     this.advanceDraft();
     this.advanceRebellion();
+    this.advanceBattles(naval.invader);
     this.advanceMarches();
     this.advanceDemands();
     this.advanceEmigration();

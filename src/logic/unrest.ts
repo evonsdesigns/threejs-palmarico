@@ -79,9 +79,10 @@ export function rebelsCaptured(rebels: number, military: number, police: number)
   return Math.min(rebels, Math.floor((military + police) / 6));
 }
 
-/** Money a raid takes when rebels outnumber soldiers. */
+export const lootPerRebel = 100;
+/** Money a successful raid takes; rebels must outnumber the soldiers. */
 export function raidLoot(rebels: number, military: number, money: number): number {
-  return rebels > military ? Math.min(Math.max(0, money), Math.ceil((rebels - military) * 15)) : 0;
+  return rebels > military ? Math.min(Math.max(0, money), Math.ceil((rebels - military) * lootPerRebel)) : 0;
 }
 
 /** Share of adults with respect below 30. */

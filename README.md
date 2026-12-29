@@ -222,8 +222,13 @@ artifact dig, once and for good.
 
 **Gunboats and allies.** A superpower whose relations fall below 20 sends gunboats to circle the
 island (the Soviets only if they have a base there). They leave at 25; below 10 for six months
-they land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
+their marines land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
 months for better relations, or refuse or miss it and lose standing and a quarter of the rent.
+
+**Battles.** Raids, uprisings, coups and landings are fought on the map over six months.
+A red ring on the minimap marks the spot, and **See the fighting** in the notice goes there.
+Your own soldiers and police fight, and those who fall are gone for good. An army and police
+force stronger than 24 throws marines back into the sea.
 
 **Spring breakers and eco-tourists.** The Spring Break Package brings students who fly in, spend
 little and riot in crowds; the World Geographic Package brings guests who seek out nature and ruins.
@@ -368,12 +373,13 @@ elimination) and anyone who saw it (−4, −10) hold it against you, fading ove
 **Rebels, strikes and coups build up.** The most disaffected adults (respect below
 20, belonging to a faction that dislikes you, and without young children) may leave
 town to join the rebels at a jungle hideout you can see grow, tent by tent. Each month
-soldiers and police capture some; when rebels outnumber your soldiers they raid the
-treasury; ten or more rebels outnumbering your forces two to one overthrow you. When
+soldiers and police capture some; when rebels outnumber your soldiers they raid a
+business for treasury money, and a bold band may try it against a stronger army and lose;
+ten or more rebels outnumbering your forces two to one storm the palace. When
 over 30% of adults are unhappy, strike pressure builds (with a warning at 60%) until a
 two-month general strike cuts output. Unhappy militarists with an army behind them
 plot a coup over several months, with rumors at 50% and open plotting at 80% before
-they strike. The Almanac's Security section shows rebels, forces and both meters.
+they strike; soldiers whose respect for you is 50 or more, and the police, defend the palace. The Almanac's Security section shows rebels, forces and both meters.
 Amnesty brings rebels home as the same people, but only those who can see that things
 have improved: each rebel remembers the island's approval when they fled and accepts once
 it is at least 5% higher (all of them at 10% or more, about half at 5–10%). After that,

@@ -1,6 +1,9 @@
 import React, { useState, useSyncExternalStore } from "react";
 import { Paper, Typography } from "@mui/material";
 import { game } from "../../logic/game";
+import GameScene from "../../scene/GameScene";
+
+const link: React.CSSProperties = { marginTop: 6, padding: 0, border: 0, background: "none", color: "#6b4d2c", font: "bold 10px Georgia, serif", cursor: "pointer", textDecoration: "underline" };
 
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dateOf = (month: number) => `${monthNames[month % 12]} ${Math.floor(month / 12)}`;
@@ -18,12 +21,13 @@ const NotificationsPanel: React.FC = () => {
           <b style={{ color: "#6b4d2c" }}>{dateOf(entry.month)}</b> {entry.text}
         </li>)}
       </ol>}
-      <Typography variant="caption" color="text.primary">{state.notice}</Typography>
+      <Typography variant="caption" color="text.primary" component="div">{state.notice}</Typography>
       <button type="button" aria-expanded={open} aria-label={open ? "Hide notice history" : `Show notice history (${history.length})`}
         onClick={() => setOpen(!open)}
-        style={{ display: "block", marginTop: 6, padding: 0, border: 0, background: "none", color: "#6b4d2c", font: "bold 10px Georgia, serif", cursor: "pointer", textDecoration: "underline" }}>
+        style={link}>
         {open ? "Hide history" : `History (${history.length})`}
       </button>
+      {state.battle && <button type="button" style={{ ...link, marginLeft: 12 }} onClick={() => GameScene.instance.moveCameraTo(state.battle!.x, state.battle!.z)}>See the fighting</button>}
     </Paper>
   );
 };

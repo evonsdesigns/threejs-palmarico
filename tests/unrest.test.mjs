@@ -47,7 +47,7 @@ test("coups build only while militarists are unhappy and an army exists, with wa
 
 test("raids need rebels to outnumber soldiers; captures scale with security forces", () => {
   assert.equal(raidLoot(3, 5, 1000), 0);
-  assert.equal(raidLoot(8, 5, 1000), 45);
+  assert.equal(raidLoot(8, 5, 1000), 300);
   assert.equal(raidLoot(8, 0, 20), 20, "raids cannot take more than the treasury holds");
   assert.equal(rebelsCaptured(5, 6, 6), 2);
   assert.equal(rebelsCaptured(1, 30, 0), 1);

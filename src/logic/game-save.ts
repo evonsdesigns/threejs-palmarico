@@ -17,6 +17,7 @@ import { buildingEffects } from "./building-effects";
 import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
+import { battleKinds } from "./battles";
 import { clearable, demolitionWait, constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
 import { housingModes, isHome, maintenanceModes } from "./housing";
@@ -39,7 +40,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
   "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals" |
-  "gunboats" | "demand" | "rentCuts" | "places"
+  "gunboats" | "demand" | "rentCuts" | "places" | "battle" | "nextRaidAt"
 >;
 
 export interface GameSave {
@@ -85,6 +86,8 @@ export function parseGameSave(value: unknown): GameSave {
   const number = numberValue();
   const count = indexValue;
   const monthIndex = numberValue(0, Number.MAX_SAFE_INTEGER, true);
+  /** Citizens by ID, or marines by negative number. */
+  const fighter = numberValue(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, true);
   const buildingType = enumValue(buildings.map((building) => building.id));
   const edictId = enumValue(edictDefinitions.map((edict) => edict.id));
   const building = objectValue({
@@ -193,6 +196,11 @@ export function parseGameSave(value: unknown): GameSave {
       demand: withDefault(nullable(objectValue({ power: enumValue(["us", "ussr"] as const), kind: enumValue(demandKinds), until: monthIndex, target: numberValue(0, 100000) })), () => null),
       rentCuts: withDefault(objectValue({ us: count, ussr: count }), () => ({ us: 0, ussr: 0 })),
       places: withDefault(arrayValue(objectValue({ id: idValue, name: nameValue, x: number, z: number }), maxPlaces), () => []),
+      battle: withDefault(nullable(objectValue({
+        kind: enumValue(battleKinds), power: nullable(enumValue(["us", "ussr"] as const)), startedAt: monthIndex, buildingId: idValue, x: number, z: number,
+        attackers: arrayValue(fighter, 10000), defenders: arrayValue(fighter, 10000), fallen: arrayValue(fighter, 10000), attackersWin: booleanValue,
+      })), () => null),
+      nextRaidAt: withDefault(count, () => 0),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
@@ -484,5 +492,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader", "wind", "rules", "tradeDeals",
-  "gunboats", "demand", "rentCuts", "places",
+  "gunboats", "demand", "rentCuts", "places", "battle", "nextRaidAt",
 ];

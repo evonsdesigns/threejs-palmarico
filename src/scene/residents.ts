@@ -1564,13 +1564,87 @@ export class Residents {
     for (const foot of person.feet) foot.material = appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : this.trousers;
   }
 
-  /** The very figure a citizen is in the street, for when they are drawn doing something else (pushing a cart). */
-  createHauler(citizenId: number, profession: BuildingType): { model: THREE.Group; limbs: THREE.Group[] } {
+  /** Open ground near a spot, nearest first and a stride apart: where a squad can stand. */
+  private standing(origin: GridTile, count: number, taken: Set<string>): GridTile[] {
+    const seen = new Set([`${origin.x},${origin.z}`]);
+    const queue = [origin];
+    const places: GridTile[] = [];
+    for (let at = 0; at < queue.length && at < 600 && places.length < count; at++) {
+      const tile = queue[at];
+      const key = `${tile.x},${tile.z}`;
+      if (this.walkable(tile) && !taken.has(key) && (tile.x + tile.z) % 2 === 0) { taken.add(key); places.push(tile); }
+      for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const next = { x: tile.x + x, z: tile.z + z };
+        const nextKey = `${next.x},${next.z}`;
+        if (seen.has(nextKey) || !this.walkable(next) || !this.clear(this.center(tile), this.center(next))) continue;
+        seen.add(nextKey);
+        queue.push(next);
+      }
+    }
+    return places;
+  }
+
+  private walkBetween(starts: GridTile[], goals: GridTile[]) {
+    return goals.length ? findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile), (a, b) => this.clear(this.center(a), this.center(b))) : null;
+  }
+
+  /**
+   * Walks for the two sides of a battle: the attackers come at the building from `from` (or
+   * the nearest open ground to it) and stop a stone's throw short; the defenders, each starting
+   * at a building or already there, line up before it. No one walks further than `reach`.
+   */
+  battleRoutes(target: { x: number; z: number; index: number }, from: { x: number; z: number }, attackers: number, defenders: (number | null)[], reach: number):
+    { attackers: { x: number; z: number }[][]; defenders: { x: number; z: number }[][] } | null {
+    const near = (point: { x: number; z: number }) => {
+      const origin = this.tileAt(point.x, point.z);
+      for (let ring = 0; ring < 24; ring++) for (let x = -ring; x <= ring; x++) for (let z = -ring; z <= ring; z++) {
+        const tile = { x: origin.x + x, z: origin.z + z };
+        if (Math.max(Math.abs(x), Math.abs(z)) === ring && this.walkable(tile)) return tile;
+      }
+      return null;
+    };
+    const start = near(from);
+    const here = near(target);
+    const goals = this.edge(target.index);
+    const route = start && this.walkBetween([start], goals.length ? goals : here ? [here] : []);
+    if (!route?.length) return null;
+    const taken = new Set<string>();
+    const back = (distance: number, path: GridTile[]) => path[Math.max(0, path.length - 1 - Math.round(distance / WALK_TILE_SIZE))];
+    const squad = (muster: GridTile, line: GridTile[]) => {
+      const starts = this.standing(muster, line.length, new Set());
+      return line.map((place, index) => {
+        const begin = starts[index] ?? muster;
+        const path = this.walkBetween([begin], [place]);
+        const points = path ? [this.center(begin), ...this.shortenPath(this.center(begin), path, (a, b) => this.clear(a, b)).map((tile) => this.center(tile))] : [this.center(place)];
+        return points.filter((point, i) => !i || point.x !== points[i - 1].x || point.z !== points[i - 1].z);
+      });
+    };
+    // The defenders' ground is claimed first, right at the building, with the attackers' line facing it.
+    const guard = this.standing(route[route.length - 1], defenders.length, taken);
+    const line = this.standing(back(18, route), attackers, taken);
+    const muster = new Map<number | null, GridTile>();
+    const defence = guard.map((place, index) => {
+      const post = defenders[index];
+      if (post === null) return [this.center(place)];
+      if (!muster.has(post)) {
+        const path = this.walkBetween(this.edge(post), [place]);
+        muster.set(post, path?.length ? back(reach, path) : place);
+      }
+      return squad(muster.get(post)!, [place])[0];
+    });
+    return { attackers: squad(back(reach, route), line), defenders: defence };
+  }
+
+  /**
+   * The very figure a citizen is in the street, for when they are drawn doing something else
+   * (pushing a cart, fighting). A uniform replaces their own clothes.
+   */
+  createHauler(citizenId: number, profession?: BuildingType, uniform?: THREE.Material): { model: THREE.Group; limbs: THREE.Group[] } {
     // Building a body draws on the walkers' random sequence, which this must not disturb.
     const seed = this.randomSeed;
-    const figure = this.createPerson(citizenId - 1, { home: null, work: null, service: null });
+    const figure = this.createPerson(citizenId - 1, { home: null, work: null, service: null }, uniform);
     this.randomSeed = seed;
-    this.dress(figure, citizenId, profession);
+    if (!uniform) this.dress(figure, citizenId, profession);
     const self = this.people.find((person) => person.model.userData.citizenId === citizenId);
     if (self) {
       figure.model.scale.copy(self.model.scale);

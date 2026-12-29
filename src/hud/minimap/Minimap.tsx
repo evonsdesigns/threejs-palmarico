@@ -80,6 +80,7 @@ const Minimap: React.FC = () => {
           <canvas ref={canvas} width={96} height={96} aria-hidden="true" />
           <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
             <polygon className="hud-map__outline-shadow" points={outline.map((point) => `${point.x},${point.z}`).join(" ")} />
+            {state.battle && <circle className="hud-map__battle" cx={state.battle.x / GameScene.instance.island.worldSize + 0.5} cy={state.battle.z / GameScene.instance.island.worldSize + 0.5} r={0.045} />}
             <polygon className="hud-map__outline" points={outline.map((point) => `${point.x},${point.z}`).join(" ")} />
           </svg>
         </button>
