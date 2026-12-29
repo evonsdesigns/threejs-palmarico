@@ -204,7 +204,7 @@ export function parseGameSave(value: unknown): GameSave {
       })), () => null),
       nextRaidAt: withDefault(count, () => 0),
       weather: withDefault(nullable(objectValue({ kind: enumValue(weatherKinds), startsAt: monthIndex, until: monthIndex, struck: booleanValue })), () => null),
-      weatherSeed: withDefault(nullable(count), () => null),
+      weatherSeed: withDefault(nullable(monthIndex), () => null),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),

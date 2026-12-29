@@ -100,6 +100,9 @@ test("weather and damage survive saving", () => {
   loaded.restoreSave(save);
   assert.deepEqual(loaded.getSnapshot().weather, game.getSnapshot().weather);
   assert.equal(loaded.getSnapshot().weatherSeed, 1);
+  // New islands draw seeds up to a billion.
+  game.update({ weatherSeed: 999999999 });
+  assert.equal(parseGameSave(JSON.parse(JSON.stringify(game.createSave()))).state.weatherSeed, 999999999);
   const damage = (from) => from.getSnapshot().placed.map(({ id, type, repairedAt }) => [id, type, repairedAt]);
   assert.ok(damage(game).some(([, , repairedAt]) => repairedAt !== undefined));
   assert.deepEqual(damage(loaded), damage(game));
