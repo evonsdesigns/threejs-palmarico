@@ -5,6 +5,8 @@ import { frontDirection, Terrain } from "../logic/terrain";
 import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, stabilityDetails, startingMoney } from "../logic/setup";
 import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
 import { parseLeader } from "../logic/leader";
+import { createMapTerrain, mapDefinitions } from "../logic/maps";
+import { launch } from "./launch";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
 import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
@@ -98,7 +100,8 @@ class GameScene {
   private readonly nightGround = new THREE.Color(0x536273);
   /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
-  private readonly terrain = Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
+  private readonly map = mapDefinitions[launch.map];
+  private readonly terrain = launch.map !== "palmarico" ? createMapTerrain(launch.map, this.setup.seed, this.setup.minerals) : Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -191,6 +194,10 @@ class GameScene {
     if (!size) throw new Error("This save uses an unsupported island size.");
     await writePendingLoad(save);
     const url = new URL(window.location.href);
+    // Any generated island of the right size will do: the save brings its own land.
+    url.searchParams.delete("scenario");
+    url.searchParams.delete("map");
+    url.searchParams.set("normal-start", "");
     url.searchParams.set("size", size);
     window.location.assign(url.href);
     return false;
@@ -244,6 +251,7 @@ class GameScene {
       this.treeGrove = grove;
       this.scene.add(grove.group);
       this.terrain.restoreSave(save.terrain);
+      this.water.refreshDepth();
       models.forEach((model, index) => {
         this.scene.add(model);
         const building = save.game.state.placed[index];
@@ -331,6 +339,7 @@ class GameScene {
     this.scene.add(this.terrainMesh.mesh);
     this.terrain.onChange(() => this.residents.invalidateTerrain());
     this.water = new WaterScene(this.scene, (x, z) => this.terrain.heightAt(x, z), this.terrain.worldSize);
+    game.setOpenEnded(launch.scenario?.openEnded ?? false);
     this.createStartingSettlement();
     this.settlementReady = true;
     this.syncShacks();
@@ -735,20 +744,32 @@ class GameScene {
 
   private createStartingSettlement() {
     // The developer showcase is an explicit option: add ?showcase in development builds.
-    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("showcase")) {
+    if (launch.showcase) {
       this.createShowcase();
       return;
     }
     // The town grows up around its harbour: the Dock goes on the shore nearest the island's
     // heart, and the palace, farms and offices are laid out just inland from it.
-    const anchor = this.landAnchor();
-    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, [], anchor.x, anchor.z);
+    // On a real map both sit where that city's harbour is.
+    const real = launch.map !== "palmarico";
+    const anchor = real ? { x: this.map.origin.tx, z: this.map.origin.tz } : this.landAnchor();
+    const landmarks: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
+    for (const landmark of this.map.landmarks) {
+      try {
+        const site = this.findSite(buildings.find((item) => item.id === landmark.type)!, landmarks.map((entry) => entry.building), landmark.tx, landmark.tz, 16);
+        landmarks.push({ building: { type: landmark.type, x: site.x, z: site.z }, site });
+      } catch {
+        // A landmark with no room is simply left out.
+      }
+    }
+    const historic = landmarks.map((entry) => entry.building);
+    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, historic, anchor.x, anchor.z, this.map.shoreProbes[0]);
     const dockBuilding: PlacedBuilding | null = dock ? { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation } : null;
-    const town = dock
+    const town = dock && !real
       ? { x: Math.round(dock.site.x / GRID_TILE_SIZE) - dock.direction.dx * 12, z: Math.round(dock.site.z / GRID_TILE_SIZE) - dock.direction.dz * 12 }
       : anchor;
     const sites: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
-    const taken = () => [...(dockBuilding ? [dockBuilding] : []), ...sites.map((entry) => entry.building)];
+    const taken = () => [...historic, ...(dockBuilding ? [dockBuilding] : []), ...sites.map((entry) => entry.building)];
     // The founders' town is laid out loosely: each building keeps a little extra room from its
     // neighbours, picks one of several nearby spots and may face any way, so it never looks gridded.
     const random = seededRandom(this.setup.seed * 31 + 7);
@@ -770,9 +791,13 @@ class GameScene {
     // The settlement is listed palace, farms, Dock, then offices.
     const ordered = [...sites.slice(0, officesFrom), ...(dock && dockBuilding ? [{ building: dockBuilding, site: dock.site }] : []), ...sites.slice(officesFrom)];
     const placed = ordered.map((entry) => entry.building);
-    ordered.forEach((entry, index) => this.addPlacedModel(index, entry.building, entry.site));
+    [...ordered, ...landmarks].forEach((entry, index) => this.addPlacedModel(index, entry.building, entry.site));
     // Development builds start rich for testing unless the setup chose a difficulty.
-    game.initializeIsland(placed, { money: startingMoney(this.setup, import.meta.env.DEV, devStartingMoney), population: this.setup.population });
+    game.initializeIsland(placed, {
+      money: launch.scenario?.startingMoney ?? startingMoney(this.setup, import.meta.env.DEV, devStartingMoney),
+      population: this.setup.population, landmarks: historic,
+    });
+    if (real) this.moveCameraTo(placed[0].x, placed[0].z);
     const stability = stabilityDetails[this.setup.stability];
     if (stability.approval || stability.rebels) game.setSimulationModifiers({ approvalModifier: stability.approval, rebelsModifier: stability.rebels });
     const leader = parseLeader(new URLSearchParams(window.location.search));
@@ -835,8 +860,8 @@ class GameScene {
    * Nearest shore site for a coastal building: walks from the island centre to the
    * waterline east, south, west and north, facing the sea in each direction.
    */
-  /** The nearest shore to a point (tile coordinates), trying the closest coast first. */
-  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0):
+  /** The nearest shore to a point (tile coordinates), trying the closest coast (or the `first` direction) first. */
+  private findShoreSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, first?: { dx: number; dz: number }):
     { site: THREE.Vector3; rotation: Rotation; direction: { dx: number; dz: number } } | null {
     const directions: { dx: number; dz: number; rotation: Rotation }[] = [
       { dx: 1, dz: 0, rotation: 1 }, { dx: 0, dz: 1, rotation: 0 }, { dx: -1, dz: 0, rotation: 3 }, { dx: 0, dz: -1, rotation: 2 },
@@ -847,7 +872,7 @@ class GameScene {
       let steps = 0;
       while ((this.terrainHeight(x, z) ?? -1) >= 0) { x += direction.dx * GRID_TILE_SIZE; z += direction.dz * GRID_TILE_SIZE; steps++; }
       return this.terrainHeight(x, z) === null ? [] : [{ ...direction, x, z, steps }];
-    }).sort((a, b) => a.steps - b.steps);
+    }).sort((a, b) => Number(b.dx === first?.dx && b.dz === first?.dz) - Number(a.dx === first?.dx && a.dz === first?.dz) || a.steps - b.steps);
     for (const { dx, dz, rotation, x, z } of shores) {
       try {
         return { site: this.findSite(definition, placed, Math.round(x / GRID_TILE_SIZE), Math.round(z / GRID_TILE_SIZE), 16, rotation), rotation, direction: { dx, dz } };

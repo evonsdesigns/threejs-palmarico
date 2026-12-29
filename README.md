@@ -21,7 +21,25 @@ Building footprints and grid rules follow the Tropico 1 reference in
 
 ## Play
 
-The game starts a normal island. Open the **Game menu → New island** to choose a map
+The game opens on a **start screen**: start on a generated island right away, or pick a
+scenario or an open-ended game on one of three maps.
+
+- **Scenarios** have goals, and a ruler who can fall: *Classic Palmarico* (no fixed goal), *Heritage Port: Old San
+  Juan* (by 1965) and *Cruise Capital: St. Thomas* (by 1970).
+- **Open-ended games** have a $25,000 treasury, no goals and no game over: rebels, coups, lost elections and
+  invasions are announced but never end the reign. (This comes from the page's address, not the save.)
+
+**Old San Juan, Puerto Rico** is the walled city on its narrow islet: Atlantic cliffs to the north, San Juan Bay to
+the south, El Morro and San Cristóbal as free historic forts, Puerta de Tierra running east. **St. Thomas, U.S.
+Virgin Islands** is a long mountainous island running off the east and west edges: Charlotte Amalie's harbour on the
+south coast with two free forts, Magens Bay to the north and Hassel and Water Islands offshore. Both are stylised, not
+surveyed. Their land never changes; the seed scatters the ore.
+
+In a game, **Game menu → Scenarios** reopens that list, and **Game menu → New island** sets up any of the three maps
+by hand. A start can be linked: `?scenario=<id>` (see `src/logic/scenarios.ts`) or `?normal-start&map=old-san-juan`.
+Scenarios and maps are defined in `src/logic/scenarios.ts` and `src/logic/maps.ts`.
+
+**New island** lets you choose the map, a map
 seed (or a random one), island size (small, medium or large), island shape (round,
 long, a crescent around a bay, twin lobes joined by a neck, or a jagged coast; "Varied"
 lets the seed choose; every shape also gets a warped coast with coves, one to three

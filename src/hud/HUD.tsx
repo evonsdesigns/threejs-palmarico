@@ -9,6 +9,8 @@ import { buildings, game, gameSpeeds, restaurantTableSettingDetails, teamsterWor
 import { shortcutList, typingTarget } from "./shortcuts";
 import { edictDefinitions } from "../logic/edicts";
 import ElectionPanel from "./ElectionPanel";
+import ScenarioPanel from "./ScenarioPanel";
+import { launch } from "../scene/launch";
 import GameScene from "../scene/GameScene";
 import { currentMonthIndex } from "../logic/edicts";
 import { writeSave } from "../logic/save-storage";
@@ -124,6 +126,7 @@ const HUD: React.FC = () => {
           : "Select a building to build"}
       </Box>
       <Minimap />
+      {launch.scenario && <ScenarioPanel scenario={launch.scenario} />}
       <NotificationsPanel />
       <ElectionPanel />
       {helpOpen && <section className="hud-shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(false)}>

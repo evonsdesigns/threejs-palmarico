@@ -72,3 +72,5 @@
 .game-menu__dossier small { color: #c8b897; }
 .game-menu__hint { color: #c8b897; margin: 0 0 4px; }
 .game-menu__field { display: grid; gap: 3px; margin: 0 0 6px; }
+.game-menu__setup select, .game-menu__setup input[type="number"] { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.game-menu__setup label { min-width: 0; }

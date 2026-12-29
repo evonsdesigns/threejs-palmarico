@@ -1,4 +1,5 @@
 import { islandShapes, mineralRichnesses, shapeForSeed, terrainStyles, type IslandShape, type MineralRichness, type TerrainStyle } from "./terrain";
+import { mapIds, type MapId } from "./maps";
 
 /**
  * New-game setup: map seed, island size, terrain style, mineral richness, economic difficulty, starting population, political
@@ -43,6 +44,8 @@ export function islandSizeOf(tiles: number): IslandSize | null {
 }
 
 export interface IslandSetup {
+  /** "palmarico" is a generated island; the others are real places with fixed land. */
+  map: MapId;
   seed: number;
   size: IslandSize;
   shape: ShapeChoice;
@@ -77,6 +80,7 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
   const seed = Number(params.get("seed"));
   const population = Number(params.get("population"));
   return {
+    map: pick(mapIds, params.get("map"), "palmarico"),
     seed: Number.isInteger(seed) && seed > 0 && seed < 2 ** 31 ? seed : defaultSeed,
     size: pick(islandSizes, params.get("size"), "medium"),
     shape: pick(shapeChoices, params.get("shape"), "varied"),
@@ -94,6 +98,7 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
 export function setupParams(setup: Omit<IslandSetup, "explicitDifficulty">): URLSearchParams {
   const params = new URLSearchParams();
   params.set("normal-start", "");
+  if (setup.map !== "palmarico") params.set("map", setup.map);
   params.set("seed", String(setup.seed));
   params.set("size", setup.size);
   params.set("shape", setup.shape);

@@ -984,6 +984,8 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
 export class GameState {
   private listeners = new Set<() => void>();
   private initialized = false;
+  /** Open games (sandbox scenarios) never end in overthrow, a coup, a lost election or an invasion. Not saved: the launching scenario sets it. */
+  private openEnded = false;
   private elapsed = 0;
   private warnedRelations = false;
   private nextCitizenId = 9;
@@ -1137,7 +1139,15 @@ export class GameState {
     if (amount) this.pendingLedger = addEntries(this.pendingLedger, { [category]: amount });
   }
 
+  setOpenEnded(openEnded: boolean) {
+    this.openEnded = openEnded;
+  }
+
   private update(patch: Partial<GameSnapshot>) {
+    if (this.openEnded && patch.gameOver) {
+      const reason = patch.gameOver;
+      patch = { ...patch, gameOver: null, paused: this.state.paused, ...(patch.notice === reason ? { notice: `${reason} In an open game your reign continues.` } : {}) };
+    }
     if (patch.population !== undefined && patch.population !== this.state.population && patch.citizenIds === undefined) {
       const citizenIds = [...this.state.citizenIds];
       const detained = new Set((patch.prisoners ?? this.state.prisoners).map((prisoner) => prisoner.citizenId));
@@ -1316,7 +1326,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"] } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"]; landmarks?: PlacedBuilding[] } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     // The palace and one or more farms, then optionally the dock, then optionally both starting offices.
     const types = placed.map((item) => item.type);
@@ -1327,12 +1337,15 @@ export class GameState {
     const valid = types[0] === "palace" && farmCount >= 1 && farmCount <= maxStarterFarms
       && tails.some((tail) => tail.length === rest.length && tail.every((type, index) => rest[index] === type));
     if (!valid) throw new Error("Invalid starting settlement.");
+    // Historic buildings that come with a real-world map, listed after the settlement.
+    const landmarks = options.landmarks ?? [];
+    if (landmarks.some((item) => !buildings.find((definition) => definition.id === item.type)?.landmark)) throw new Error("Only historic landmarks can be pre-placed.");
     placed = placed.map((item) => starterOffices.includes(item.type) && item.workerLimit === undefined ? { ...item, workerLimit: starterOfficeSlots } : item);
     this.initialized = true;
     // The starting farm has just been sown.
     const cropMode = options.crops ?? "growing";
     const sown = cropMode === "growing" ? sowFields(currentMonthIndex(this.state)) : {};
-    const worldPlaced = placed.map((item) => ({ ...item, id: this.nextBuildingId++, ...(item.type === "farm" && item.sownAt === undefined ? sown : {}) }));
+    const worldPlaced = [...placed, ...landmarks].map((item) => ({ ...item, id: this.nextBuildingId++, ...(item.type === "farm" && item.sownAt === undefined ? sown : {}) }));
     const lifeMode = options.life ?? "families";
     // A chosen starting population replaces the default eight founders.
     const population = options.population ?? this.state.population;
@@ -1394,7 +1407,7 @@ export class GameState {
       placed: worldPlaced,
       money: options.money ?? this.state.money,
       ...this.simulate(worldPlaced, this.state.population, options.money ?? this.state.money),
-      notice: "Developer showcase: one of every building. Add ?normal-start to the URL for a regular island.",
+      notice: "Developer showcase: one of every building. Add ?normal-start or ?scenario=<id> to the URL for a regular start.",
     });
     this.openingBooks = false;
   }
