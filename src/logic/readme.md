@@ -415,6 +415,14 @@ shacks into rubble, resets lost crops and closes workplaces until `repairedAt`; 
 under `storms`. Islands with `weatherSeed: null` have no weather. `scene/weather-effects.ts` draws
 it all from the state. Odds and damage are estimates.
 
+## Sound
+
+`src/sound/cues.ts` holds the rules: `cuesBetween` turns a change of state into sounds, `ambience`
+sets the steady ones from the surroundings and `calls` the wildlife. `synth.ts` makes every effect
+with Web Audio; only the Almanac uses recordings (`public/sounds/fx/`), and it is synthesized
+without them. `game-sound.ts` plays them. The scene reports hammer blows, shots and horns. Nothing
+here touches the simulation.
+
 ## Banks
 
 Each bank's `bankMode` is `interest` (default; staffed interest banks share

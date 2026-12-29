@@ -229,6 +229,10 @@ months for better relations, or refuse or miss it and lose standing and a quarte
 rarely, hurricanes keep ships and tourists away, flatten shacks and damage buildings. A hurricane
 is announced a month ahead. A staffed Construction Office halves repair time.
 
+**Sound.** Surf, rain, wind, birds, tree frogs and crowds follow what is in view; hammers, ships,
+gunfire and thunder are heard from where they happen. The volume is under Options, Settings.
+Music plays from the start; pause it with ♫.
+
 **Battles.** Raids, uprisings, coups and landings are fought on the map over six months.
 A red ring on the minimap marks the spot, and **See the fighting** in the notice goes there.
 Your own soldiers and police fight, and those who fall are gone for good. An army and police

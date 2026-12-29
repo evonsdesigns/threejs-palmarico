@@ -5,21 +5,50 @@ const tracks = __MUSIC_FILES__.map((filename) => ({
   url: `${import.meta.env.BASE_URL}sounds/music/${encodeURIComponent(filename)}`,
 }));
 
+const offKey = "palmarico-music";
+const volumeKey = "palmarico-music-volume";
+const recall = (key: string) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+const remember = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); } catch (error) { console.warn("Unable to keep the music choice:", error); }
+};
+function storedVolume() {
+  const stored = recall(volumeKey);
+  const value = Number(stored);
+  return stored !== null && value >= 0 && value <= 100 ? value : 50;
+}
+
 const MusicPlayer: React.FC = () => {
   const audioRef = useRef<HTMLAudioElement>(null);
   const request = useRef(0);
   const [open, setOpen] = useState(false);
   const [track, setTrack] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [volume, setVolume] = useState(50);
+  const [volume, setVolume] = useState(storedVolume);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.volume = 0.5;
+    audio.volume = storedVolume() / 100;
     if (tracks.length) audio.src = tracks[0].url;
+    // Music plays unless it was paused last time. Browsers may hold it back until the first click or key.
+    const stopWaiting = () => {
+      document.removeEventListener("pointerup", start);
+      document.removeEventListener("keydown", start);
+    };
+    const start = () => {
+      if (!audio.paused || recall(offKey) === "off") { stopWaiting(); return; }
+      audio.play().then(stopWaiting, () => { /* Still held back: the next click or key tries again. */ });
+    };
+    if (tracks.length && recall(offKey) !== "off") {
+      document.addEventListener("pointerup", start);
+      document.addEventListener("keydown", start);
+      start();
+    }
     return () => {
+      stopWaiting();
       request.current++;
       audio.pause();
     };
@@ -56,6 +85,7 @@ const MusicPlayer: React.FC = () => {
   const togglePlayback = () => {
     const audio = audioRef.current;
     if (!audio || !tracks.length) return;
+    remember(offKey, audio.paused ? "on" : "off");
     if (audio.paused) {
       play(audio);
     } else {
@@ -110,6 +140,7 @@ const MusicPlayer: React.FC = () => {
             <input id="music-volume" type="range" min="0" max="100" value={volume} onChange={(event) => {
               const value = Number(event.target.value);
               setVolume(value);
+              remember(volumeKey, String(value));
               if (audioRef.current) audioRef.current.volume = value / 100;
             }} />
             {error && <p className="music-player__error" role="alert">{error}</p>}

@@ -147,6 +147,11 @@ export class CargoPlanes {
     }
   }
 
+  /** The planes with engines turning, and how hard (0–1). */
+  engines(): { x: number; z: number; power: number }[] {
+    return this.planes.map(({ model, phase }) => ({ x: model.position.x, z: model.position.z, power: phase === "parked" ? 0.15 : phase === "turning" ? 0.35 : phase === "takeoff" ? 1 : 0.7 }));
+  }
+
   /** Places the plane along its flight in the airport's own frame, then into the world. */
   private pose(plane: Plane) {
     const t = Math.min(1, plane.time / PLANE_TIMES[plane.phase]);

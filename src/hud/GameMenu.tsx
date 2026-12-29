@@ -4,6 +4,7 @@ import { game, starterFarmCount } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
+import { sound } from "../sound/game-sound";
 import { difficulties, difficultyDetails, islandSizeDetails, islandSizeOf, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupDifficulty, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
 import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
@@ -35,6 +36,7 @@ const GameMenu: React.FC<{
   const [, setNewIsland] = useState<"new" | "restart" | null>(null);
   const [page, setPage] = useState<MenuPage>("main");
   const [graphics, setGraphics] = useState<GraphicsQuality>(() => GameScene.instance.graphicsQuality);
+  const [volume, setVolume] = useState(sound.volume);
   const [decree, setDecree] = useState("");
   const score = page === "main" ? reignScore(state) : null;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -158,6 +160,12 @@ const GameMenu: React.FC<{
         </>}
         {page === "settings" && <>
           <label className="game-menu__check"><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</label>
+          <label className="game-menu__field">Sound effects
+            <input type="range" min="0" max="100" value={volume} onChange={(event) => {
+              setVolume(Number(event.target.value));
+              try { sound.setVolume(Number(event.target.value)); } catch (error) { setError(`Unable to keep the volume: ${String(error)}`); }
+            }} onPointerUp={() => sound.play("notice")} />
+          </label>
           <label className="game-menu__field">Graphics quality
             <select value={graphics} onChange={(event) => {
               const quality = event.target.value as GraphicsQuality;

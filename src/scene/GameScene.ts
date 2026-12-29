@@ -46,6 +46,8 @@ import { Smoke } from "./smoke";
 import { graphicsPresets, loadGraphicsQuality, type GraphicsQuality } from "./graphics";
 import { CargoPlanes } from "./planes";
 import { Battles } from "./battles";
+import { sound } from "../sound/game-sound";
+import { closeness, type Surroundings } from "../sound/cues";
 import { setStormDamage, WeatherEffects } from "./weather-effects";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
@@ -299,6 +301,7 @@ class GameScene {
       this.carts.clear(game.getSnapshot());
       this.rebelCamp.reset();
       this.battles.clear();
+      sound.forget();
       this.freighters.clear(game.getSnapshot());
       this.dockStock.clear();
       this.shipLoading.clear();
@@ -343,6 +346,13 @@ class GameScene {
     this.carts.aboard = (dockId, from) => this.shipLoading.aboard(dockId, from);
     // Deferred so the game never updates in the middle of the residents' own sync.
     this.residents.onUnreachable = (buildingId) => queueMicrotask(() => buildingId === null ? game.clearUnreachable() : game.reportUnreachable(buildingId));
+    const heard = (cue: "hammer" | "shot" | "horn") => (x: number, z: number) => {
+      const { loudness, pan } = this.hear(x, z);
+      sound.play(cue, loudness, pan);
+    };
+    this.residents.onHammer = heard("hammer");
+    this.battles.onShot = heard("shot");
+    this.freighters.onHorn = heard("horn");
     this.residents.onPatrol = (buildingId) => queueMicrotask(() => game.recordPatrol(buildingId));
     this.residents.onCrewOnSite = (citizenIds) => queueMicrotask(() => game.setLaborersOnSite(citizenIds));
     this.scene.add(this.ambientLight);
@@ -441,6 +451,7 @@ class GameScene {
     this.controls.update();
     if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
       Math.max(this.camera.right, this.camera.top * 1.6) / this.camera.zoom, this.wind);
+    if (this.ready && !this.restoring) this.updateSound(delta, simulationDelta > 0);
     this.updateDaylight(simulationDelta);
     this.shadowElapsed += delta;
     if (this.shadowElapsed >= 0.1) {
@@ -449,6 +460,43 @@ class GameScene {
     }
     this.renderer.render(this.scene, this.camera);
   };
+
+  private readonly earshot = new THREE.Vector3();
+  /** The land around the view, sampled now and then for its sounds. */
+  private landscape = { sea: 0, trees: 0, people: 0, protesters: 0 };
+  private listened = Infinity;
+
+  /** How loud something at a place on the island sounds from here, and from which side. */
+  private hear(x: number, z: number) {
+    const spot = this.earshot.set(x, 0, z).project(this.camera);
+    // Full volume in view, dying away within half a screen of its edge.
+    const outside = Math.max(0, Math.abs(spot.x) - 1, Math.abs(spot.y) - 1);
+    return { loudness: Math.max(0, 1 - outside * 2) * closeness(this.camera.zoom), pan: spot.x * 0.7 };
+  }
+
+  private updateSound(delta: number, running: boolean) {
+    const { zoom } = this.camera;
+    const reach = Math.min(this.camera.right, this.camera.top * 1.6) / zoom;
+    this.listened += delta;
+    if (this.listened > 0.4) {
+      this.listened = 0;
+      const { x, z } = this.controls.target;
+      let sea = 0;
+      for (let across = -3; across <= 3; across++) for (let down = -3; down <= 3; down++) {
+        // Beyond the map is open sea.
+        if ((this.terrainHeight(x + across * reach / 3, z + down * reach / 3) ?? -1) < 0) sea++;
+      }
+      let trees = 0;
+      for (const tree of this.trees) if (Math.hypot(tree.x - x, tree.y - z) < reach) trees++;
+      this.landscape = { sea: sea / 49, trees, ...this.residents.crowdAround(x, z, reach) };
+    }
+    const { rain, wind } = this.weatherEffects.now;
+    const around: Surroundings = {
+      ...this.landscape, rain, wind, zoom, daylight: daylightAt(this.dayElapsed).daylight,
+      plane: this.cargoPlanes.engines().reduce((loudest, { x, z, power }) => Math.max(loudest, power * this.hear(x, z).loudness), 0),
+    };
+    sound.update(game.getSnapshot(), delta, running, this.weatherEffects.flash, around, (x, z) => this.hear(x, z));
+  }
 
   private updateDaylight(delta: number) {
     this.dayElapsed += delta;

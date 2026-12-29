@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import Paper from "@mui/material/Paper";
 import MenuBuild from "./MenuBuild";
 import { Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
@@ -8,6 +8,7 @@ import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
 import TouristDetails from "../TouristDetails";
 import { game } from "../../logic/game";
+import { sound } from "../../sound/game-sound";
 import "../almanac.css";
 
 export type ActionMenu = "build" | "edicts" | "viewMenu";
@@ -18,6 +19,12 @@ const ActionHud: React.FC<{
 }> = ({ selectedMenu, onSelectMenu }) => {
   const { inspectedBuilding, inspectedCitizen, inspectedTourist } = useSyncExternalStore(game.subscribe, game.getSnapshot);
   const inspecting = inspectedBuilding !== null || inspectedCitizen !== null || inspectedTourist !== null;
+  const reading = selectedMenu === "viewMenu" && !inspecting;
+  useEffect(() => {
+    if (!reading) return;
+    sound.play("openAlmanac");
+    return () => sound.play("closeAlmanac");
+  }, [reading]);
   function renderMenu() {
     switch (selectedMenu) {
       case 'build':

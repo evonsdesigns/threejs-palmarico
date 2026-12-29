@@ -173,6 +173,8 @@ export class Residents {
   /** Laborers last reported to the game as working on a site. */
   private reportedCrew: string | null = null;
   /** Told the citizen IDs of laborers working on construction sites whenever that set changes. */
+  /** Called for each hammer blow. */
+  onHammer: ((x: number, z: number) => void) | null = null;
   onCrewOnSite: ((citizenIds: number[]) => void) | null = null;
   private readonly shoe = new THREE.SphereGeometry(0.1, 8, 6);
   private readonly faceDetail = new THREE.SphereGeometry(0.022, 8, 6);
@@ -980,6 +982,7 @@ export class Residents {
 
   /** Raises the hammer slowly overhead and brings it down sharply, the other arm steadying the work. */
   private swingHammer(person: Resident, delta: number) {
+    if (person.stride % 1 + delta * 1.4 >= 1) this.onHammer?.(person.model.position.x, person.model.position.z);
     person.stride += delta * 1.4;
     const phase = person.stride % 1;
     const raised = -2.7;
@@ -1493,6 +1496,18 @@ export class Residents {
   private rebuildPeopleIndex() {
     this.peopleIndex.clear();
     for (const person of this.people) this.indexPerson(person);
+  }
+
+  /** How many people are out of doors around a place, and how many of them are protesting. */
+  crowdAround(x: number, z: number, radius: number) {
+    let people = 0;
+    let protesters = 0;
+    for (const { model, protesting } of this.people) {
+      if (!model.visible || Math.hypot(model.position.x - x, model.position.z - z) > radius) continue;
+      people++;
+      if (protesting) protesters++;
+    }
+    return { people, protesters };
   }
 
   private nearbyPeople(point: GridTile, radius: number): Resident[] {

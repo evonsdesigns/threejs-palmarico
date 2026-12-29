@@ -46,6 +46,8 @@ const RIFLE_HEIGHT = 1.65;
  * it pauses, speeds up and reloads with the game and decides nothing itself.
  */
 export class Battles {
+  /** Called for each shot. */
+  onShot: ((x: number, z: number) => void) | null = null;
   private readonly field: BattleGround;
   private shown: string | null = null;
   private readonly group = new THREE.Group();
@@ -241,6 +243,7 @@ export class Battles {
     const period = 1.1 + fighter.delay * 12;
     const firing = progress >= advanceShare && progress < Math.min(FIGHT_END, fighter.falls) && fighter.foe !== null
       && (seconds + fighter.delay * 50) % period < 0.1;
+    if (firing && !fighter.flash.visible) this.onShot?.(fighter.model.position.x, fighter.model.position.z);
     fighter.flash.visible = fighter.tracer.visible = firing;
     if (!firing) return;
     const aim = fighter.foe!.model.position;

@@ -102,6 +102,8 @@ const departureTime = (length: number) => {
  * cargo is loaded and sail away. Visual only: the sale is settled in the monthly step.
  */
 export class Freighters {
+  /** Called when a ship sounds its horn, tying up and casting off. */
+  onHorn: ((x: number, z: number) => void) | null = null;
   private readonly ships: Ship[] = [];
   private night = 0;
   private shipCount = 0;
@@ -182,7 +184,11 @@ export class Freighters {
     for (const ship of this.ships) setShipLights(ship.model, this.night);
     for (let index = this.ships.length - 1; index >= 0; index--) {
       const ship = this.ships[index];
+      const before = ship.clock;
       ship.clock += delta;
+      const berthed = ship.segments.findIndex((segment) => segment.moored);
+      const due = ship.segments.slice(0, berthed).reduce((sum, segment) => sum + segment.time, 0);
+      for (const time of [due, due + ship.segments[berthed].time]) if (before < time && ship.clock >= time) this.onHorn?.(ship.berth.x, ship.berth.z);
       if (ship.clock >= 0) ship.age += delta;
       if (ship.clock > ship.length) {
         this.scene.remove(ship.model);
