@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { roadMovementMultiplier, type GameSnapshot } from "../logic/game";
-import type { Commodity } from "../logic/inventory";
+import { teamsterJobs, type Commodity } from "../logic/inventory";
 import { citizenAppearance, teamsterCap } from "../logic/citizen-appearance";
 import { createCartLoad } from "./cart-loads";
 
@@ -20,7 +20,10 @@ interface Cart {
   stride: number;
   /** Teamster's Office the hauler belongs to, or null when a producer's worker hauls. */
   office: number | null;
-  /** The office's own teamster pushing this cart, when employment is individual. */
+  /** Building ID the hauler works at, and its index in the current list of buildings. */
+  baseId: number;
+  base: number;
+  /** The employee pushing this cart, when employment is individual. */
   citizenId: number | null;
 }
 
@@ -39,8 +42,9 @@ const MAX_CARTS = 40;
 /**
  * Teamsters hauling last month's goods: as in the original, workers from a Teamster's
  * Office walk out pushing handcarts, load up at the producer, deliver to the factory or
- * Dock and walk back to their office. Each office sends out no more carts at once than it
- * has teamsters. Without an office, a producer's own worker hauls the load and returns.
+ * Dock and walk back to their office. Every cart is pushed by someone who really works
+ * there, one cart each; when they are all out, further loads simply go unseen. Only where
+ * no office is working does one of the producer's own employees haul the load.
  * Visual only: goods already moved in the monthly inventory step.
  */
 export class Carts {
@@ -57,16 +61,16 @@ export class Carts {
     head: new THREE.BoxGeometry(0.26, 0.28, 0.26),
     cap: new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
     peak: new THREE.BoxGeometry(0.24, 0.03, 0.2),
+    brim: new THREE.CylinderGeometry(0.32, 0.34, 0.04, 12),
+    crown: new THREE.CylinderGeometry(0.13, 0.16, 0.14, 10),
     leg: new THREE.BoxGeometry(0.13, 0.5, 0.14),
     arm: new THREE.BoxGeometry(0.1, 0.1, 0.48),
   };
   private readonly materials = {
     wood: new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.9 }),
     wheel: new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 }),
-    // The same work clothes teamsters wear in the street.
-    shirt: new THREE.MeshStandardMaterial({ color: citizenAppearance(1, "teamsters-office").shirt, roughness: 0.85 }),
-    trousers: new THREE.MeshStandardMaterial({ color: citizenAppearance(1, "teamsters-office").trousers, roughness: 0.9 }),
     skin: new THREE.MeshStandardMaterial({ color: 0xa8774f, roughness: 0.8 }),
+    straw: new THREE.MeshStandardMaterial({ color: 0xcbb475, roughness: 0.9 }),
     cap: new THREE.MeshStandardMaterial({ color: teamsterCap, roughness: 0.85 }),
   };
 
@@ -98,6 +102,7 @@ export class Carts {
 
   /** Sends teamsters out for a new month's deliveries. */
   sync(state: GameSnapshot) {
+    this.keepHaulers(state);
     if (state.goodsFlow === this.lastFlow) return;
     this.lastFlow = state.goodsFlow;
     if (this.routesFor !== state.placed) {
@@ -107,17 +112,24 @@ export class Carts {
     const indices = new Map(state.placed.map((building, index) => [building.id, index]));
     const offices = state.placed.flatMap((building, index) => building.type === "teamsters-office" && !building.underConstruction
       && (state.buildingOperation[index] ?? 0) > 0 ? [index] : []);
-    // Teamsters on hand at each office: its own employees (individual employment) who are
-    // not already out with a cart, or else the staffing share of its eight jobs.
-    const busy = new Set(this.carts.flatMap((cart) => cart.citizenId === null ? [] : [cart.citizenId]));
-    const crews = new Map(offices.map((index) => [index, state.employmentMode === "individual"
-      ? state.citizenIds.filter((id) => state.citizenWorkplaces[id] === state.placed[index].id && !busy.has(id)
-        && !state.prisoners?.some((entry) => entry.citizenId === id)
-        // Anyone security is after stays on foot, where the officer can find them.
-        && !state.citizenOrders?.some((order) => order.citizenId === id))
-      : null]));
-    const free = new Map(offices.map((index) => [index, crews.get(index)?.length ?? Math.max(0, Math.round((state.buildingOperation[index] ?? 0) * 8))
-      - this.carts.filter((cart) => cart.office === index).length]));
+    // Hands free at a workplace: its own employees (individual employment) who are not out
+    // with a cart already, or else its share of filled jobs.
+    const busy = new Set(this.haulers);
+    const crews = new Map<number, number[] | number>();
+    const crewAt = (index: number, jobs: number) => {
+      if (!crews.has(index)) crews.set(index, state.employmentMode === "individual"
+        ? state.citizenIds.filter((id) => !busy.has(id) && this.canHaul(state, id, state.placed[index].id))
+        : Math.max(0, Math.round((state.buildingOperation[index] ?? 0) * jobs) - this.carts.filter((cart) => cart.base === index).length));
+      return crews.get(index)!;
+    };
+    const free = (index: number, jobs: number) => { const crew = crewAt(index, jobs); return typeof crew === "number" ? crew : crew.length; };
+    /** Takes one hand off the crew: their citizen ID, or null when staffing is pooled. */
+    const take = (index: number, jobs: number) => {
+      const crew = crewAt(index, jobs);
+      if (typeof crew !== "number") return crew.shift() ?? null;
+      crews.set(index, crew - 1);
+      return null;
+    };
     let stagger = 0;
     for (const haul of state.goodsFlow.routes) {
       const from = indices.get(haul.from);
@@ -126,23 +138,55 @@ export class Carts {
       const near = (index: number) => Math.hypot(state.placed[index].x - state.placed[from].x, state.placed[index].z - state.placed[from].z);
       const trips = Math.min(MAX_TRIPS_PER_ROUTE, Math.max(1, Math.round(haul.loads)));
       for (let trip = 0; trip < trips && this.carts.length < MAX_CARTS; trip++) {
-        const office = offices.filter((index) => (free.get(index) ?? 0) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
-        if (office !== null) free.set(office, free.get(office)! - 1);
-        const citizenId = office === null ? null : crews.get(office)?.shift() ?? null;
+        const office = offices.filter((index) => free(index, teamsterJobs) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
+        // A producer hauls for itself only where there are no teamsters, one worker at a time.
+        if (office === null && (offices.length || free(from, 1) <= 0 || this.carts.some((cart) => cart.base === from))) break;
+        const base = office ?? from;
+        const citizenId = take(base, office === null ? 1 : teamsterJobs);
         const legs = office === null
           ? [this.pathFor(from, to, state), this.pathFor(to, from, state)]
           : [this.pathFor(office, from, state), this.pathFor(from, to, state), this.pathFor(to, office, state)];
-        this.spawn(legs, office === null ? 0 : 1, office, haul.good, stagger, citizenId);
-        // The teamster leaves the street crowd for the whole trip and reappears at the office.
-        if (citizenId !== null && office !== null && this.dispatch) {
-          this.dispatch(citizenId, office, stagger + this.tripSeconds(legs));
-        }
+        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId);
+        // The hauler leaves the street crowd for the whole trip and reappears at work.
+        if (citizenId !== null && this.dispatch) this.dispatch(citizenId, base, stagger + this.tripSeconds(legs));
         stagger += 1.1 + Math.random() * 0.6;
       }
     }
   }
 
+  /** Whether a citizen can be out with a cart for this workplace. */
+  private canHaul(state: GameSnapshot, id: number, workplace: number) {
+    return state.citizenWorkplaces[id] === workplace
+      && !state.prisoners?.some((entry) => entry.citizenId === id)
+      // Anyone security is after stays on foot, where the officer can find them.
+      && !state.citizenOrders?.some((order) => order.citizenId === id);
+  }
+
+  private staffFor: unknown[] = [];
+
+  /** Takes carts off the road whose hauler has quit, been sacked or jailed, or left the island. */
+  private keepHaulers(state: GameSnapshot) {
+    const key = [state.placed, state.citizenWorkplaces, state.prisoners];
+    if (key.every((value, i) => value === this.staffFor[i])) return;
+    this.staffFor = key;
+    const indices = new Map(state.placed.map((building, index) => [building.id, index]));
+    for (let i = this.carts.length - 1; i >= 0; i--) {
+      const cart = this.carts[i];
+      const base = indices.get(cart.baseId);
+      const jailed = state.prisoners?.some((entry) => entry.citizenId === cart.citizenId);
+      if (base === undefined || jailed || (cart.citizenId !== null && state.citizenWorkplaces[cart.citizenId] !== cart.baseId)) {
+        this.scene.remove(cart.model);
+        this.carts.splice(i, 1);
+        continue;
+      }
+      cart.base = base;
+      if (cart.office !== null) cart.office = base;
+    }
+  }
+
   update(delta: number) {
+    // Whatever the trip runs into, its hauler stays off the street until the cart is back.
+    if (delta > 0 && this.dispatch) for (const cart of this.carts) if (cart.citizenId !== null) this.dispatch(cart.citizenId, cart.base, 0.5);
     for (let index = this.carts.length - 1; index >= 0; index--) {
       const cart = this.carts[index];
       if (cart.delay > 0) {
@@ -199,6 +243,7 @@ export class Carts {
     this.routes.clear();
     this.routesFor = null;
     this.lastFlow = state.goodsFlow;
+    this.staffFor = [];
   }
 
   get count() {
@@ -242,13 +287,16 @@ export class Carts {
     return this.routes.get(key)!;
   }
 
-  /** A teamster in khaki, jeans and a billed cap pushing a two-wheeled handcart (cart ahead, along +z). */
-  private spawn(legs: Point[][], loadedLeg: number, office: number | null, good: Commodity, delay: number, citizenId: number | null = null) {
+  /** Someone in their work clothes pushing a two-wheeled handcart (cart ahead, along +z). */
+  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
     if (citizenId !== null) model.userData.citizenId = citizenId;
-    // A named teamster keeps their own face; everyone wears the teamsters' work shirt.
-    const skin = citizenId === null ? m.skin : this.skinMaterial(citizenAppearance(citizenId).skin);
+    // They keep their own face and wear the clothes of their trade.
+    const look = citizenAppearance(citizenId ?? 1, workplace.type);
+    const skin = citizenId === null ? m.skin : this.cloth(look.skin);
+    const shirt = this.cloth(look.shirt);
+    const trousers = this.cloth(look.trousers);
     const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = model) => {
       const part = new THREE.Mesh(geometry, material);
       part.position.set(x, y, z);
@@ -276,28 +324,33 @@ export class Carts {
       const hip = new THREE.Group();
       hip.position.set(side * 0.1, 0.62, -0.3);
       model.add(hip);
-      mesh(g.leg, m.trousers, 0, -0.25, 0, hip);
+      mesh(g.leg, trousers, 0, -0.25, 0, hip);
       legsPivot.push(hip);
-      const arm = mesh(g.arm, m.shirt, side * 0.24, 0.98, -0.08);
+      const arm = mesh(g.arm, shirt, side * 0.24, 0.98, -0.08);
       arm.rotation.x = 0.35;
     }
-    const torso = mesh(g.torso, m.shirt, 0, 0.98, -0.3);
+    const torso = mesh(g.torso, shirt, 0, 0.98, -0.3);
     torso.rotation.x = 0.18;
     mesh(g.head, skin, 0, 1.42, -0.24);
-    mesh(g.cap, m.cap, 0, 1.52, -0.24);
-    mesh(g.peak, m.cap, 0, 1.55, -0.02);
+    if (look.cap) {
+      mesh(g.cap, m.cap, 0, 1.52, -0.24);
+      mesh(g.peak, m.cap, 0, 1.55, -0.02);
+    } else if (look.hat) {
+      mesh(g.brim, m.straw, 0, 1.57, -0.24);
+      mesh(g.crown, m.straw, 0, 1.65, -0.24);
+    }
     model.scale.setScalar(1.3);
     model.visible = delay <= 0;
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, legsPivot, stride: Math.random() * 6, office, citizenId });
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, legsPivot, stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
   }
 
-  private readonly skins = new Map<number, THREE.MeshStandardMaterial>();
-  private skinMaterial(color: number) {
-    let material = this.skins.get(color);
-    if (!material) this.skins.set(color, material = new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
+  private readonly cloths = new Map<number, THREE.MeshStandardMaterial>();
+  private cloth(color: number) {
+    let material = this.cloths.get(color);
+    if (!material) this.cloths.set(color, material = new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
     return material;
   }
 }

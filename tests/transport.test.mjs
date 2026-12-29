@@ -5,6 +5,7 @@ import { GameState } from "../src/logic/game.ts";
 import { defaultIslandModifiers } from "../src/logic/island.ts";
 import { advanceInventory, total } from "../src/logic/inventory.ts";
 import { Carts } from "../src/scene/carts.ts";
+import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
 import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
 
 test("islands may start with a Dock after the palace and farm, and nothing else", () => {
@@ -90,11 +91,20 @@ test("each trip is pushed by one of the office's own teamsters, who leaves the s
     goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: [{ from: 1, to: 2, good: "coffee", loads: 3 }] },
   };
   carts.sync(snapshot);
-  assert.equal(carts.teamsterCount, 2, "only the office's two teamsters go out with its carts");
-  assert.equal(carts.count, 3, "the third load is hauled by the farm's own worker");
+  assert.equal(carts.count, 2, "two teamsters, two carts: nobody is made up for the third load");
+  assert.equal(carts.teamsterCount, 2);
   assert.deepEqual(carts.haulers.sort(), [11, 13]);
   assert.deepEqual(dispatched.map((entry) => entry.citizenId).sort(), [11, 13]);
   assert.ok(dispatched.every((entry) => entry.office === 2 && entry.seconds > 0), "they wait at the office for the trip's length");
+  // Month after month there are never more carts than teamsters.
+  for (let month = 0; month < 6; month++) {
+    carts.sync({ ...snapshot, goodsFlow: { ...snapshot.goodsFlow } });
+    carts.update(1);
+    assert.ok(carts.count <= 2);
+  }
+  dispatched.length = 0;
+  carts.update(0.1);
+  assert.deepEqual(dispatched.map((entry) => entry.citizenId).sort(), [11, 13], "and they stay off the street while out");
   const ray = new THREE.Raycaster(new THREE.Vector3(30, 50, 30), new THREE.Vector3(0, -1, 0));
   const picked = carts.pick(ray);
   assert.ok(picked === null || [11, 13].includes(picked.citizenId), "clicking a cart finds its teamster");
@@ -143,4 +153,25 @@ test("teamsters push their carts faster along roads", () => {
   const snapshot = { placed: state.placed, buildingOperation: state.buildingOperation, goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes.slice(0, 1) } };
   const finish = (carts) => { carts.sync(snapshot); let time = 0; while (carts.count && time < 500) { carts.update(0.25); time += 0.25; } return time; };
   assert.ok(finish(onRoad) < finish(offRoad), "the trip by road ends sooner");
+});
+
+test("without teamsters one of the producer's own employees hauls, dressed for their own trade; sacked haulers stop", () => {
+  const state = world();
+  const scene = new THREE.Scene();
+  const carts = new Carts(scene, () => 2, () => null);
+  const snapshot = {
+    placed: state.placed, buildingOperation: [1, 1, 0], employmentMode: "individual", prisoners: [],
+    citizenIds: [11, 12], citizenWorkplaces: { 11: 1, 12: 1 },
+    goodsFlow: { harvested: 0, processed: 0, hauled: 3, fullStorage: [], routes: [{ from: 1, to: 2, good: "coffee", loads: 3 }] },
+  };
+  carts.sync(snapshot);
+  assert.deepEqual(carts.haulers, [11], "one real farmer, not three strangers");
+  const colors = new Set();
+  scene.children[0].traverse((part) => { if (part.isMesh) colors.add(part.material.color.getHex()); });
+  assert.ok(colors.has(citizenAppearance(11, "farm").shirt) && !colors.has(citizenAppearance(11, "teamsters-office").shirt));
+  carts.sync({ ...snapshot, citizenWorkplaces: { 11: null, 12: 1 } });
+  assert.equal(carts.count, 0);
+  const empty = new Carts(new THREE.Scene(), () => 2, () => null);
+  empty.sync({ ...snapshot, citizenWorkplaces: { 11: null, 12: null } });
+  assert.equal(empty.count, 0, "nobody works there, so nobody hauls");
 });
