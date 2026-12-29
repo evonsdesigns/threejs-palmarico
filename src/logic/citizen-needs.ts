@@ -85,10 +85,20 @@ export function buildingServiceQuality(state: GameSnapshot, buildingIndex: numbe
   return Math.max(0, Math.min(100, quality + policyQuality(building) + state.buildingSkill[buildingIndex]));
 }
 
+/** Quality a varied larder adds to markets and restaurants: 4 for each food beyond the first, at most 12. */
+export function dietBonus(state: Pick<GameSnapshot, "placed" | "buildingOperation">): number {
+  const foods = new Set(state.placed.flatMap((building, index) => building.underConstruction || !(state.buildingOperation[index] > 0) ? []
+    : building.type === "farm" && farmCropProduction[building.crop ?? "corn"].food > 0 ? [building.crop ?? "corn"]
+    : building.type === "ranch" ? ["meat"] : building.type === "fishermans-wharf" ? ["fish"] : []));
+  return Math.min(12, Math.max(0, foods.size - 1) * 4);
+}
+
 export function citizenServiceQuality(state: GameSnapshot, buildingIndex: number, need: CitizenNeed): number {
   const building = state.placed[buildingIndex];
   if (!building || !citizenServiceNeeds(building).includes(need)) return 0;
-  return buildingServiceQuality(state, buildingIndex, need === "food" ? state.modifiers.foodQuality : 0);
+  const quality = buildingServiceQuality(state, buildingIndex, need === "food" ? state.modifiers.foodQuality : 0);
+  return need === "food" && building.type !== "farm" && building.type !== "ranch" && building.type !== "fishermans-wharf"
+    ? Math.min(100, quality + dietBonus(state)) : quality;
 }
 
 /**

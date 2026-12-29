@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildings, GameState, planCitizen, planCitizens } from "../src/logic/game.ts";
 import { citizenStatus } from "../src/logic/citizens.ts";
-import { citizenServiceBlock, citizenServiceCapacity, chooseCitizenService } from "../src/logic/citizen-needs.ts";
+import { citizenServiceBlock, citizenServiceCapacity, chooseCitizenService, dietBonus } from "../src/logic/citizen-needs.ts";
 import { electionSupport } from "../src/logic/elections.ts";
 
 function island() {
@@ -95,8 +95,9 @@ test("completed visits improve only the served person's need without charging or
   game.togglePause();
   assert.equal(game.completeCitizenService(id, market, "food"), null);
   const after = game.getSnapshot();
-  assert.equal(after.citizenNeeds[id].levels.food, 55);
-  assert.deepEqual(after.citizenNeeds[id].levels, { ...before.citizenNeeds[id].levels, food: 55 });
+  const food = 55 + dietBonus(before);
+  assert.equal(after.citizenNeeds[id].levels.food, food);
+  assert.deepEqual(after.citizenNeeds[id].levels, { ...before.citizenNeeds[id].levels, food });
   assert.equal(after.citizenNeeds[other], before.citizenNeeds[other]);
   assert.equal(after.money, before.money);
   assert.equal(after.balance, before.balance);

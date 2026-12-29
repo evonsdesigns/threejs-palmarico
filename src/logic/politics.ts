@@ -104,6 +104,8 @@ export function factionMembers(state: GameSnapshot): Record<FactionId, FactionMe
  * Faction shares from actual membership, respect blending the island's policy record
  * with members' own respect for El Presidente, and the strongest believer as leader.
  */
+/** How much of a faction's own opinion is its leader's. */
+export const leaderSway = 0.15;
 export function deriveFactions(state: GameSnapshot, base: FactionStateMap): FactionStateMap {
   const members = factionMembers(state);
   const memberships = factionIds.reduce((sum, id) => sum + members[id].length, 0);
@@ -113,8 +115,11 @@ export function deriveFactions(state: GameSnapshot, base: FactionStateMap): Fact
     const weight = list.reduce((sum, member) => sum + member.strength, 0);
     const personal = weight ? list.reduce((sum, member) => sum + Math.min(100, (citizenStatus(state, member.citizenId)?.respect ?? 50) + paperRespect * paperPull(programsFor(state, member.citizenId), id)) * member.strength, 0) / weight : base[id].respect;
     const leader = list[0];
+    // Followers listen to the person who speaks for them.
+    const voice = leader ? citizenStatus(state, leader.citizenId)?.respect ?? personal : personal;
+    const swayed = personal * (1 - leaderSway) + voice * leaderSway;
     return [id, {
-      respect: Math.round((base[id].respect * 0.5 + personal * 0.5) * 10) / 10,
+      respect: Math.round((base[id].respect * 0.5 + swayed * 0.5) * 10) / 10,
       share: list.length / memberships,
       leader: leader ? state.citizenProfiles[leader.citizenId].name : base[id].leader,
       ...(leader ? { leaderId: leader.citizenId, members: list.length } : { members: 0 }),

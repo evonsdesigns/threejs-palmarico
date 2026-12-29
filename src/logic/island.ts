@@ -1,8 +1,9 @@
 import { buildingEffects } from "./building-effects";
-import type { BuildingType, PlacedBuilding } from "./game";
+import { buildings, type BuildingType, type PlacedBuilding } from "./game";
 import { policyStrength, trainingFactor } from "./building-policies";
 import { freeMedia } from "./media";
 import { basePollution } from "./pollution";
+import { buildingWage } from "./employment";
 
 export const factionIds = ["communists", "capitalists", "religious", "intellectuals", "militarists", "environmentalists", "nationalists", "loyalists"] as const;
 export type FactionId = typeof factionIds[number];
@@ -211,10 +212,17 @@ export function calculateIsland(input: IslandInput): IslandResult {
   shares.loyalists += Math.min(0.1, counts(placed, ["palace", "statue", "el-prez-home"]) * 0.015);
   for (const id of factionIds) shares[id] *= modifiers.factionShareMultipliers[id] ?? 1;
   const shareTotal = Object.values(shares).reduce((sum, value) => sum + value, 0);
+  // Communists want everyone paid and housed alike, and foreigners' playgrounds kept few.
+  const wages = placed.flatMap((item, i) => staff(i) > 0 && !item.ally && buildings.find((definition) => definition.id === item.type)!.jobs > 0 ? [buildingWage(item)] : []);
+  const wageEquity = wages.length > 1 ? Math.max(-10, Math.min(10, (Math.min(...wages) / Math.max(...wages) - 0.5) * 20)) : 0;
+  const luxury = Math.min(8, counts(placed, ["luxury-house", "condominium"]) * 2);
+  const resorts = Math.min(8, counts(placed, ["hotel", "luxury-hotel", "cheap-motel", "beach-villa", "bungalow", "casino", "spa"]));
+  const vice = Math.min(12, counts(placed, ["pub", "cabaret", "nightclub", "casino"]) * 2);
+  const industry = Math.min(12, countStaff(["cigar-factory", "rum-distillery", "lumber-mill", "cannery", "jewelry-factory", "furniture-factory"]) * 3);
   const respect: Record<FactionId, number> = {
-    communists: clamp(35 + (population ? Math.min(20, placed.reduce((sum, item) => sum + (item.type === "house" || item.type === "apartment" || item.type === "tenement" || item.type === "bunkhouse" || item.type === "country-house" ? 8 : 0), 0) / population * 20) : 0) + (population ? Math.min(20, input.jobs / population * 20) : 0) + (population ? Math.min(20, input.food / population * 20) : 0) + (input.superpowers.ussr - 50) * 0.1),
-    capitalists: clamp(40 + Math.min(15, input.money / 10000 * 15) + counts(placed, ["luxury-house", "bank"]) * 7 + (input.superpowers.us - 50) * 0.1),
-    religious: clamp(25 + ratings.religion * 0.65 + Math.min(10, parochial * 5)),
+    communists: clamp(35 + wageEquity - luxury - resorts + (population ? Math.min(20, placed.reduce((sum, item) => sum + (item.type === "house" || item.type === "apartment" || item.type === "tenement" || item.type === "bunkhouse" || item.type === "country-house" ? 8 : 0), 0) / population * 20) : 0) + (population ? Math.min(20, input.jobs / population * 20) : 0) + (population ? Math.min(20, input.food / population * 20) : 0) + (input.superpowers.ussr - 50) * 0.1),
+    capitalists: clamp(40 + industry + Math.min(15, input.money / 10000 * 15) + counts(placed, ["luxury-house", "bank"]) * 7 + (input.superpowers.us - 50) * 0.1),
+    religious: clamp(25 + ratings.religion * 0.65 + Math.min(10, parochial * 5) - vice),
     intellectuals: clamp(30 + ratings.education * 0.45 + ratings.liberty * 0.2 - Math.min(8, parochial * 4)),
     militarists: clamp(25 + ratings.military * 0.65),
     environmentalists: clamp(30 + ratings.environment * 0.55),

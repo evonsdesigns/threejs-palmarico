@@ -1,6 +1,7 @@
 import { buildingEffects } from "./building-effects";
 import type { BuildingType, GameSnapshot } from "./game";
 import { lifeRoll } from "./households";
+import { neighborhoodOf, neighborhoodRadius } from "./neighborhood";
 import { firstClassFee, hasPolicy, policyQuality } from "./building-policies";
 
 /**
@@ -83,6 +84,18 @@ export function campaignEffects(activeEdicts: readonly { id: string }[] = []) {
     shortStays: spring,
     visits: active("mardi-gras") ? 3 : 2,
   };
+}
+
+const poorHomes: ReadonlySet<BuildingType> = new Set<BuildingType>(["shack", "rubble", "tenement", "bunkhouse"]);
+/** What guests make of the view: beauty and clean air against slums and other hotels crowding in (−25 to +10). */
+export function lodgingSurroundings(state: Pick<GameSnapshot, "placed" | "buildingOperation">, index: number): number {
+  const lodging = state.placed[index];
+  const area = neighborhoodOf(state, index);
+  const near = (reach: number, matches: (type: BuildingType) => boolean) => state.placed.filter((building, other) => other !== index
+    && matches(building.type) && Math.hypot(building.x - lodging.x, building.z - lodging.z) < reach).length;
+  const slums = Math.min(15, near(neighborhoodRadius, (type) => poorHomes.has(type)) * 3);
+  const crowd = Math.min(8, Math.max(0, near(neighborhoodRadius, (type) => (buildingEffects[type].beds ?? 0) > 0) - 2) * 2);
+  return Math.round(Math.max(-25, Math.min(10, area.environment - slums - crowd)));
 }
 
 export interface TourismMonth {
@@ -168,7 +181,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
     let budget = tourist.budget;
     let spent = tourist.spent;
     const rate = Math.round((buildingEffects[lodging.type].bedRate ?? 0) * multiplier);
-    const scores = [operating(lodgingIndex) ? buildingEffects[lodging.type].quality ?? 50 : 10];
+    const scores = [operating(lodgingIndex) ? Math.max(0, Math.min(100, (buildingEffects[lodging.type].quality ?? 50) + lodgingSurroundings(state, lodgingIndex))) : 10];
     if (rate <= budget && operating(lodgingIndex)) {
       budget -= rate;
       spent += rate;

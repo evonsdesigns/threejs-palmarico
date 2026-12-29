@@ -35,6 +35,12 @@ export interface RecruitmentOrder {
 const educationRank: Record<CitizenEducation, number> = { none: 0, "high-school": 1, college: 2 };
 const educationWages: Record<CitizenEducation, number> = { none: 6, "high-school": 9, college: 12 };
 
+/** Pay around the Caribbean creeps up every year, and islanders compare theirs with it. */
+export const wageGrowth = 0.015;
+export function caribbeanWage(education: CitizenEducation, state: Pick<GameSnapshot, "year" | "month">): number {
+  return educationWages[education] * (1 + wageGrowth * Math.max(0, state.year + (state.month - 1) / 12 - 1950));
+}
+
 export function qualifiedForBuilding(profile: CitizenProfile, building: PlacedBuilding): boolean {
   return educationRank[profile.education] >= educationRank[buildingEffects[building.type].education ?? "none"];
 }
@@ -94,7 +100,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   if (workplace === null) return 20;
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
-  const pay = 50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education];
+  const pay = 50 * buildingWage(building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
   return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 

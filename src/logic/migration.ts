@@ -1,6 +1,6 @@
 import { buildings, planCitizenAssignments, type GameSnapshot, type ImmigrationOption } from "./game";
 import { citizenStatus } from "./citizens";
-import { buildingWage } from "./employment";
+import { buildingWage, caribbeanWage } from "./employment";
 import { canWork, households, lifeRoll } from "./households";
 import { isHome } from "./housing";
 import { isBuilt } from "./construction";
@@ -48,7 +48,7 @@ export function islandAttractiveness(state: GameSnapshot): Attractiveness {
   const wellbeing = state.citizenIds.reduce((sum, id) => sum + (citizenStatus(state, id)?.wellbeing ?? 0), 0) / Math.max(1, state.population);
   const parts = {
     jobs: clamp(vacancies * 20),
-    wages: clamp(averageWage / 9 * 50),
+    wages: clamp(averageWage / caribbeanWage("high-school", state) * 50),
     housing: clamp(freeRooms * 12.5),
     wellbeing: clamp(wellbeing),
     approval: clamp(state.approval),
@@ -89,6 +89,12 @@ export function expectedArrivals(score: number, capacity: number, growthMultipli
 /** Monthly chance an unhappy, jobless or homeless household leaves. */
 export const emigrationChance = 0.25;
 
+const graduate = (state: GameSnapshot, group: readonly number[]) => group.some((id) => state.citizenProfiles[id].education === "college");
+/** Respect below which someone thinks of leaving; graduates, wanted everywhere, go sooner. */
+function leavingRespect(state: GameSnapshot, id: number): number {
+  return graduate(state, [id]) ? 35 : 25;
+}
+
 /**
  * Households that decide to leave this month: every adult member has low personal
  * respect and at least one lacks a job or a home of their own. Detained members keep
@@ -103,7 +109,7 @@ export function emigratingHouseholds(state: GameSnapshot, month: number): number
   return groups.filter((group) => {
     if (group.some((id) => detained.has(id) || state.citizenOrders.some((order) => order.citizenId === id))) return false;
     const adults = group.filter((id) => canWork(state, id) || state.lifeMode !== "families");
-    if (!adults.length || adults.some((id) => (citizenStatus(state, id)?.respect ?? 100) >= 25)) return false;
+    if (!adults.length || adults.some((id) => (citizenStatus(state, id)?.respect ?? 100) >= leavingRespect(state, id))) return false;
     // No job, no proper home, or deeply disgruntled over needs the island leaves unmet.
     const struggling = adults.some((id) => {
       const home = plans[index.get(id)!].home;
@@ -111,5 +117,5 @@ export function emigratingHouseholds(state: GameSnapshot, month: number): number
         || (citizenStatus(state, id)?.grievanceAdjustment ?? 0) <= -25;
     });
     return struggling && lifeRoll(month, group[0], 7) < emigrationChance;
-  });
+  }).sort((a, b) => Number(graduate(state, b)) - Number(graduate(state, a)));
 }
