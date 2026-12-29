@@ -49,6 +49,32 @@ multipliers apply in `calculate` productivity (powered upgrades only while
 `citizenJobSatisfaction` adds `upgradeSatisfaction`, and logging regrowth is multiplied by
 `upgradeRegrowth`. Saves reject upgrades that do not fit their building or repeat.
 
+Upgrades may also set `outputs` per mine resource, `input` (raw material per load),
+`value` (price of the product it makes), `experience` and `pollution`. `productFor` in
+`inventory.ts` names what a factory makes from an input: canneries keep fish, pineapple,
+coffee and fruit apart, and powered upgrades switch to the dearer product. `exportPrice`
+applies export terms and `modifiers.goodPrices`; freighters load the dearest goods first.
+
+## Building policies and media
+
+`building-policies.ts` lists how a building type may be run; the first option is the
+default and is not stored in `PlacedBuilding.policy`. `media.ts` works out who each
+program reaches and what it does to respect, liberty, fees and party papers.
+`pollution.ts` combines fuel and upgrades.
+
+## Climate
+
+`climate.ts` turns the island's `wind` (from the seed; easterly trades on real maps) into
+rain and drainage per tile. `cropClimate` feeds crop suitability; `grazing` and
+`nextPasture` wear down and regrow ranch pasture.
+
+## Goals, circumstances and score
+
+`rules.ts` defines goals, special circumstances and sandbox decrees (`GameRules`, stored
+as `state.rules`); `score.ts` computes `reignScore`. `GameState.reckon` records
+`finalScore` once, in `reckoningYear`. `setupDifficulty` is the score multiplier.
+`rules.ts` must not import `game.ts` at runtime, since `setup.ts` loads it first.
+
 ## Citizen ratings (info mode)
 
 `citizen-ratings.ts` backs the manual's info mode, where a colored arrow over each
@@ -255,7 +281,9 @@ faction respect, approval, liberty, crime, tourism, protest and rebel chances an
 monthly income add; tourism income, export price, cost, education,
 factory upkeep, crime rate and productivity multiply; and `outputMultipliers` scale
 `buildingProductivity` for particular producers (farms and ranches, mines and logging
-camps). U.S. and Soviet relations shift once (`leaderRelations`) rather than through
+camps, factories). Optional modifiers (`wageCap`, `noColleges`, `honest`, `democracy`,
+`fraud`, `churchNeed` and so on) stay absent unless a choice sets them; `democracy` scales
+the cost of refusing elections and `electionGap`. U.S. and Soviet relations shift once (`leaderRelations`) rather than through
 `superpowerAdjustments`, which drift relations every month. `GameState.setLeader`
 validates with `leaderProblem`, applies it only once, adds
 $1,500 per flaw to the treasury and stores `leader` (saves version 23). The scene reads
@@ -315,7 +343,8 @@ individual tourists `tourismIncomeMultiplier` no longer raises prices.
 `diplomacy.ts`: aid edicts start an `aidProgram` ($250 a month for 12 months, booked as
 aid, skipped in a month when donor relations are below 35) and, with individual
 employment, bring settlers (two college-educated for U.S. aid, four uneducated for
-Soviet aid). A trade delegation's fourth outcome adds relations and a `buildingGrants`
+Soviet aid). A trade delegation may add a `TradeDeal` (one export's price ×1.15–1.65 by relations, or
+construction ×0.85, for 36 months, applied by `applyDeals`), bring educated settlers, or add relations and a `buildingGrants`
 entry (clinic or high school) that makes the next placement of that type free. Alliance
 edicts add nationalist −10; each month the rival superpower loses 1 relation.
 `pendingAllyBases` lists alliances without a base; the scene finds open land near the

@@ -270,10 +270,30 @@ filter while you look at an inspector.
 **El Presidente's dossier.** The New island form chooses a background, a rise to power,
 up to two traits and up to two flaws. Each choice has permanent, listed effects:
 faction respect, U.S. and Soviet relations, approval, liberty, crime, tourism, export
-prices, construction and factory costs, schooling speed, or the output of farms,
-ranches, mines and logging camps. Flaws are pure drawbacks but each adds $1,500 to the
+prices, construction and factory costs, schooling speed, pollution, how often people
+expect elections, or the output of farms, mines and factories. Some limit you: a miser
+pays nobody over $12, a dim leader builds no colleges, an honest one keeps no Swiss
+account. Flaws are pure drawbacks but each adds $1,500 to the
 starting treasury. The form totals faction respect as you choose; the Almanac lists
 the dossier during play, and it travels in the URL so Restart keeps it.
+
+**Goals and special circumstances.** A new island can be played for a goal (history,
+happiness, a Swiss retirement or wealth). The reign is scored in January 1970, or when
+it falls, and harder setups multiply the score. Special circumstances close the shores to immigrants,
+make rebels readier, put observers at the polls or place the island far from anywhere.
+Sandbox games accept typed decrees in Options: `windfall`, `siesta`, `scholars`,
+`farewell` and `exodus`.
+
+**How buildings are run.** Newspapers and stations choose a program, clinics and
+hospitals a kind of care, schools and prisons a regime, power plants a fuel, docks and
+airports what they carry, and ranches cattle or goats. Upgrades can change what a
+factory makes: freeze-dried coffee, fine jewelry, machine-rolled cigars or spiced rum.
+A trade delegation may bring home a better price for one export, or cheaper
+construction, for three years.
+
+**Weather and land.** A steady wind waters the windward slopes and carries smoke
+downwind; the View menu shows rainfall. Crops want different rain and drainage, and a
+crowded ranch wears out its pasture.
 
 **Food and hunger.** Farms, ranches and wharves stock meals in their own pantries (up
 to 40) and staffed markets buy from the nearest producers (up to 80). A fifth of stored

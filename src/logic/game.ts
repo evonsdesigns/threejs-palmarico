@@ -967,8 +967,9 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
         - bankShares[index]
         - upkeep;
     }, 0));
-  const exportTotal = buildingExportIncome.reduce((sum, amount) => sum + amount, 0);
-  const serviceTotal = buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0);
+  // Whole dollars: inventory islands take these estimates back out of the balance.
+  const exportTotal = Math.round(buildingExportIncome.reduce((sum, amount) => sum + amount, 0));
+  const serviceTotal = Math.round(buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0));
   const breakdown = {
     grant: 100, tourism: tourismIncome, interest: bankInterest, aid: modifiers.monthlyIncome, security: -monthlyEdictCosts,
     payroll: -buildingPayroll.reduce((sum, amount) => sum + amount, 0),
@@ -980,8 +981,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     balanceBreakdown: breakdown,
     housing, food: staffedFood, jobs, approval, neglect, balance, pubVisitors, pubStaffedCapacity,
     restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
-    buildingExportIncome, exportIncome: buildingExportIncome.reduce((sum, amount) => sum + amount, 0),
-    buildingServiceEstimate, serviceIncomeEstimate: buildingServiceEstimate.reduce((sum, amount) => sum + amount, 0),
+    buildingExportIncome, exportIncome: exportTotal,
+    buildingServiceEstimate, serviceIncomeEstimate: serviceTotal,
     goods, powered, power, ratings: island.ratings, factions: island.factions, military: island.military,
     police: placed.reduce((sum, building, i) => sum + (building.type === "police-station" ? buildingStaffing[i] * 6 * trainingFactor(building) : 0), 0),
     jailCapacity: island.jailCapacity, tourists, buildingTourists, tourismIncome, educated, modifiers,

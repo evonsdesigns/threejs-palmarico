@@ -147,3 +147,12 @@ test("decrees work only in a sandbox", () => {
   reload(game);
   assert.match(game.decree("abracadabra"), /No such/);
 });
+
+test("the treasury stays in whole dollars", () => {
+  const game = island();
+  lead(game, { flaws: ["pompous"] });
+  for (let month = 0; month < 18; month++) {
+    game.advanceMonth();
+    assert.ok(Number.isInteger(game.getSnapshot().money), `month ${month}: ${game.getSnapshot().money}`);
+  }
+});

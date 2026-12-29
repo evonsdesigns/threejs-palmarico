@@ -100,7 +100,7 @@ const GameMenu: React.FC<{
   };
 
   return (
-    <dialog ref={dialog} className={`game-menu${page === "scenarios" ? " game-menu--wide" : ""}`} aria-labelledby="game-menu-title" onCancel={(event) => {
+    <dialog ref={dialog} className={`game-menu${page === "scenarios" || page === "new" ? " game-menu--wide" : ""}`} aria-labelledby="game-menu-title" onCancel={(event) => {
       event.preventDefault();
       if (busy) return;
       if (page === "main") onClose(); else open("main");
@@ -119,15 +119,6 @@ const GameMenu: React.FC<{
             {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
           </section>}
           {score && <p>{goals[state.rules.goal].label}: {(state.rules.finalScore ?? score.total).toLocaleString()} points{state.rules.finalScore === undefined && !state.gameOver ? ` so far, judged in ${reckoningYear}` : ""} · {score.happy} happy, {score.content} content, {score.unhappy} unhappy</p>}
-          {state.rules.sandbox && !state.gameOver && <form className="game-menu__field" onSubmit={(event) => {
-            event.preventDefault();
-            const error = game.decree(decree);
-            setError(error ?? "");
-            if (!error) { setDecree(""); onClose(); }
-          }}>
-            <label title={Object.entries(decrees).map(([id, effect]) => `${id}: ${effect}`).join("\n")}>Decree <input list="decrees" value={decree} onChange={(event) => setDecree(event.target.value)} /></label>
-            <datalist id="decrees">{Object.entries(decrees).map(([id, effect]) => <option key={id} value={id}>{effect}</option>)}</datalist>
-          </form>}
           <div className="game-menu__grid">
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={onAlmanac}>Almanac</button>
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("settings")}>Settings</button>
@@ -138,6 +129,15 @@ const GameMenu: React.FC<{
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("restart")}>Restart</button>
           </div>
           <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={onClose}>Back to island</button>
+          {state.rules.sandbox && !state.gameOver && <form className="game-menu__field" onSubmit={(event) => {
+            event.preventDefault();
+            const error = game.decree(decree);
+            setError(error ?? "");
+            if (!error) { setDecree(""); onClose(); }
+          }}>
+            <label title={Object.entries(decrees).map(([id, effect]) => `${id}: ${effect}`).join("\n")}>Decree <input list="decrees" value={decree} onChange={(event) => setDecree(event.target.value)} /></label>
+            <datalist id="decrees">{Object.entries(decrees).map(([id, effect]) => <option key={id} value={id}>{effect}</option>)}</datalist>
+          </form>}
         </>}
         {page === "settings" && <>
           <label className="game-menu__check"><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</label>
@@ -396,8 +396,8 @@ const GameMenu: React.FC<{
             <select value={setup.goal} onChange={(event) => setSetup({ ...setup, goal: event.target.value as GoalId })}>
               {goalIds.map((id) => <option key={id} value={id}>{goals[id].label}</option>)}
             </select>
+            <span className="game-menu__hint">{goals[setup.goal].summary}{setup.goal !== "open" && ` Judged in ${reckoningYear}; scores ×${(setupDifficulty(setup) / 100).toFixed(2)}.`}</span>
           </label>
-          <p className="game-menu__hint">{goals[setup.goal].summary}{setup.goal !== "open" && ` Judged in ${reckoningYear}; scores ×${(setupDifficulty(setup) / 100).toFixed(2)}.`}</p>
           <fieldset className="game-menu__dossier">
             <legend>Special circumstances</legend>
             {circumstanceIds.map((id) => <label key={id} className="game-menu__check">
@@ -410,14 +410,14 @@ const GameMenu: React.FC<{
               <select value={leader.background} onChange={(event) => setLeader({ ...leader, background: event.target.value as BackgroundId })}>
                 {backgroundIds.map((id) => <option key={id} value={id}>{backgrounds[id].label}</option>)}
               </select>
+              <span className="game-menu__hint">{backgrounds[leader.background].summary}</span>
             </label>
-            <p className="game-menu__hint">{backgrounds[leader.background].summary}</p>
             <label>Rise to power
               <select value={leader.rise} onChange={(event) => setLeader({ ...leader, rise: event.target.value as RiseId })}>
                 {riseIds.map((id) => <option key={id} value={id}>{rises[id].label}</option>)}
               </select>
+              <span className="game-menu__hint">{rises[leader.rise].summary}</span>
             </label>
-            <p className="game-menu__hint">{rises[leader.rise].summary}</p>
             <div role="group" aria-label={`Traits, up to ${maxTraits}`}>
               <span>Traits (up to {maxTraits})</span>
               {traitIds.map((id: TraitId) => <label key={id} className="game-menu__check" title={traits[id].summary}>

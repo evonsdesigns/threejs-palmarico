@@ -77,3 +77,12 @@
 .game-menu__field { display: grid; gap: 3px; margin: 0 0 6px; }
 .game-menu__setup select, .game-menu__setup input[type="number"] { max-width: 100%; min-width: 0; box-sizing: border-box; }
 .game-menu__setup label { min-width: 0; }
+@media (min-width: 760px) {
+  .game-menu__setup { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 12px; align-items: start; }
+  .game-menu__setup > p, .game-menu__setup > div, .game-menu__setup > .game-menu__dossier { grid-column: 1 / -1; }
+  .game-menu__setup > .game-menu__dossier { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+  .game-menu__dossier > [role="group"] { grid-column: 1 / -1; columns: 3; column-gap: 12px; }
+  .game-menu__dossier > [role="group"] > span { column-span: all; }
+  .game-menu__dossier > [role="group"] > label { break-inside: avoid; }
+  .game-menu__dossier > .game-menu__hint { grid-column: 1 / -1; }
+}
