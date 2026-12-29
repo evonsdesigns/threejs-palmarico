@@ -46,6 +46,7 @@ import { Smoke } from "./smoke";
 import { graphicsPresets, loadGraphicsQuality, type GraphicsQuality } from "./graphics";
 import { CargoPlanes } from "./planes";
 import { Battles } from "./battles";
+import { setStormDamage, WeatherEffects } from "./weather-effects";
 import { RebelCamp } from "./rebel-camp";
 import { TouristWalkers } from "./tourist-walkers";
 import { createOreOutcrops } from "./ore-outcrops";
@@ -102,6 +103,10 @@ class GameScene {
   private readonly controls: MapControls;
   private readonly sky: SkySunController;
   private readonly ambientLight = new THREE.HemisphereLight(0xfff2d5, 0x4c6650, 1.5);
+  private readonly clearSun = new THREE.Color(0xffffff);
+  private readonly harshSun = new THREE.Color(0xffe2b0);
+  private readonly greenLand = new THREE.Color(0xffffff);
+  private readonly parchedLand = new THREE.Color(0xffd48c);
   private readonly dayAmbient = new THREE.Color(0xfff2d5);
   private readonly nightAmbient = new THREE.Color(0x9caec9);
   private readonly dayGround = new THREE.Color(0x4c6650);
@@ -165,6 +170,7 @@ class GameScene {
   private readonly cargoPlanes = new CargoPlanes(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
+  private readonly weatherEffects = new WeatherEffects(this.scene);
   private readonly battles = new Battles(this.scene, {
     ground: (x, z) => this.terrainHeight(x, z),
     routes: (...args) => this.residents.battleRoutes(...args),
@@ -433,6 +439,8 @@ class GameScene {
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     this.updateFollow(delta);
     this.controls.update();
+    if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
+      Math.max(this.camera.right, this.camera.top * 1.6) / this.camera.zoom, this.wind);
     this.updateDaylight(simulationDelta);
     this.shadowElapsed += delta;
     if (this.shadowElapsed >= 0.1) {
@@ -444,18 +452,24 @@ class GameScene {
 
   private updateDaylight(delta: number) {
     this.dayElapsed += delta;
-    const { elevation, azimuth, daylight } = daylightAt(this.dayElapsed);
+    const { elevation, azimuth, daylight: sunshine } = daylightAt(this.dayElapsed);
+    const { cloud, drought, wind } = this.weatherEffects.now;
+    const { flash } = this.weatherEffects;
+    // Heavy cloud brings on dusk: lamps are lit and the sea darkens.
+    const daylight = sunshine * (1 - cloud * 0.55);
     this.sky.setParameters(elevation, azimuth);
     this.sky.setTarget(this.controls.target);
     this.sky.setShadowExtent(Math.max(120, Math.hypot(this.camera.right, this.camera.top * 1.8) / this.camera.zoom));
-    this.sky.sunlight.intensity = 1.2 * daylight;
-    this.ambientLight.intensity = 0.8 + 0.7 * daylight;
+    this.sky.sunlight.intensity = 1.2 * sunshine * (1 - cloud * 0.9) + drought * 0.25 * sunshine;
+    this.sky.sunlight.color.copy(this.clearSun).lerp(this.harshSun, drought);
+    this.ambientLight.intensity = 0.8 + 0.7 * daylight + flash * 1.4;
     this.ambientLight.color.copy(this.nightAmbient).lerp(this.dayAmbient, daylight);
     this.ambientLight.groundColor.copy(this.nightGround).lerp(this.dayGround, daylight);
     this.buildingLights.update(daylight, this.controls.target);
     this.workLights.update(daylight, this.controls.target, this.placedModels.filter((model) => model?.userData.underConstruction));
     this.interiors.update(delta, this.residents.insideCounts(), game.getSnapshot().placed, (index) => this.placedModels[index], daylight);
-    if (this.water) this.water.setDaylight(daylight);
+    if (this.terrainMesh) this.terrainMesh.mesh.material.color.copy(this.greenLand).lerp(this.parchedLand, drought);
+    if (this.water) { this.water.setDaylight(daylight); this.water.setChop(Math.max(0, wind - 0.12) / 0.88); }
   }
 
   public graphicsQuality: GraphicsQuality = "high";
@@ -693,6 +707,7 @@ class GameScene {
     model.rotation.y = (building.rotation ?? 0) * Math.PI / 2;
     model.userData.buildingIndex = index;
     if ("id" in building) model.userData.buildingId = building.id;
+    model.userData.buildingType = building.type;
     model.userData.crop = building.crop;
     if (building.ally) model.add(allyFlag(building.ally, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE));
     if (building.type === "road") model.visible = false;
@@ -746,7 +761,7 @@ class GameScene {
     this.placedModels.length = 0;
     placed.forEach((building, index) => {
       const model = models.get(building.id);
-      if (model && (building.type !== "farm" || model.userData.crop === building.crop)
+      if (model && model.userData.buildingType === building.type && (building.type !== "farm" || model.userData.crop === building.crop)
         && Boolean(model.userData.underConstruction) === Boolean(building.underConstruction || building.demolishing)) {
         this.placedModels[index] = model;
         // A newly bought upgrade appears on the building without rebuilding it.
@@ -766,6 +781,11 @@ class GameScene {
         }
         this.addPlacedModel(index, building, site);
         if (model) this.disposeBuilding(model);
+      }
+      if (Boolean(this.placedModels[index].userData.stormDamage) !== (building.repairedAt !== undefined)) {
+        const { tiles } = buildings.find((item) => item.id === building.type)!;
+        setStormDamage(this.placedModels[index], building.repairedAt !== undefined, tiles[0] * GRID_TILE_SIZE, tiles[1] * GRID_TILE_SIZE);
+        this.renderer.shadowMap.needsUpdate = true;
       }
       this.placedModels[index].userData.buildingId = building.id;
       this.placedModels[index].userData.buildingIndex = index;
@@ -909,6 +929,7 @@ class GameScene {
     game.initializeIsland(placed, {
       money: launch.scenario?.startingMoney ?? startingMoney(this.setup, import.meta.env.DEV, devStartingMoney),
       population: this.setup.population, landmarks: historic, wind: this.wind,
+      weatherSeed: Math.floor(Math.random() * 1e9),
     });
     this.moveCameraTo(placed[0].x, placed[0].z);
     const stability = stabilityDetails[this.setup.stability];

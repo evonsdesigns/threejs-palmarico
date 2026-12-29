@@ -5,6 +5,7 @@ import { buildings, game } from "../logic/game";
 import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
+import { currentWeather, weatherLabels } from "../logic/weather";
 import { demandText, superpowerNames } from "../logic/diplomacy";
 import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
@@ -66,6 +67,7 @@ const labels: Record<string, string> = {
 
 const Almanac: React.FC = () => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const weather = currentWeather(state, currentMonthIndex(state));
   const powerUsers = state.placed.filter((building) => buildingEffects[building.type].powerDemand
     && !state.modifiers.closedBuildingTypes.includes(building.type)).length;
   const disconnected = state.placed.filter((building, index) => buildingEffects[building.type].powerDemand
@@ -185,6 +187,7 @@ const Almanac: React.FC = () => {
       </div>
       <div className="almanac__section">
         <strong>Island</strong>
+        {weather && <div>{weatherLabels[weather.kind]} until {electionDate(weather.until)}</div>}
         <div>Tourists {state.tourists} · Tourism income ${Math.round(state.tourismIncome)}/mo</div>
         <div>Educated: High school {Math.floor(state.educated.highSchool)}, College {Math.floor(state.educated.college)}{personalPolitics(state) ? "" : ` · Rebels ${state.rebels}`}</div>
         {state.employmentMode === "individual" && <div>Employed: {state.citizenIds.filter((id) => state.citizenWorkplaces[id] !== null).length}/{state.population} · Payroll ${state.buildingPayroll.reduce((sum, amount) => sum + amount, 0)}/mo</div>}

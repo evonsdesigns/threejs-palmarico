@@ -3,6 +3,8 @@ import * as THREE from "three";
 export class WaterScene {
   private readonly time = { value: 0 };
   private readonly daylight = { value: 1 };
+  /** 0 calm to 1 hurricane: whitecaps. */
+  private readonly chop = { value: 0 };
 
   private readonly pixels: Uint8Array;
   private readonly depth: THREE.DataTexture;
@@ -20,6 +22,7 @@ export class WaterScene {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.waterTime = this.time;
       shader.uniforms.daylight = this.daylight;
+      shader.uniforms.chop = this.chop;
       shader.uniforms.terrainDepth = { value: depth };
       shader.uniforms.terrainSize = { value: terrainSize };
       shader.uniforms.shallowColor = { value: new THREE.Color(0x279987) };
@@ -34,6 +37,7 @@ export class WaterScene {
           uniform float terrainSize;
           uniform float waterTime;
           uniform float daylight;
+          uniform float chop;
           uniform vec3 shallowColor;
           uniform vec3 deepColor;
           float waterHash(vec2 p) {
@@ -58,6 +62,12 @@ export class WaterScene {
           float ripples = waterNoise(vWaterPosition * 0.8 + vec2(waterTime * 0.08, waterTime * 0.05));
           diffuseColor.rgb = mix(shallowColor, deepColor, smoothstep(0.05, 0.85, depth));
           diffuseColor.rgb *= mix(0.92, 1.08, variation) * mix(0.96, 1.04, ripples);
+          // Whitecaps: ragged streaks of foam along the swell, which break up and re-form.
+          vec2 along = vec2(vWaterPosition.x + vWaterPosition.y, vWaterPosition.y - vWaterPosition.x) * 0.7071;
+          along.y += waterNoise(vWaterPosition * 0.12) * 5.0 + waterTime * 1.2;
+          float crest = waterNoise(along * vec2(0.13, 0.85)) * 0.7 + waterNoise(along * vec2(0.5, 1.9) + 17.0) * 0.3;
+          float broken = waterNoise(vWaterPosition * 0.18 - waterTime * 0.2) * 0.12 + waterNoise(vWaterPosition * 2.6) * 0.1;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.82, 0.83), chop * smoothstep(0.76, 0.95, crest + broken) * 0.7);
           diffuseColor.rgb *= mix(vec3(0.4, 0.52, 0.65), vec3(1.0), daylight);`);
     };
     const water = new THREE.Mesh(new THREE.PlaneGeometry(extent, extent), material);
@@ -82,6 +92,10 @@ export class WaterScene {
 
   update(delta: number) {
     this.time.value += delta;
+  }
+
+  setChop(chop: number) {
+    this.chop.value = chop;
   }
 
   setDaylight(daylight: number) {

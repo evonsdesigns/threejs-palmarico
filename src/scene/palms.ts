@@ -217,9 +217,34 @@ export function scatterTrees(terrain: Terrain, blocked: (x: number, z: number) =
   return trees;
 }
 
+/** The wind in every tree: shared by all groves, set by the weather. */
+export const treeWind = { time: { value: 0 }, strength: { value: 0 }, direction: { value: new THREE.Vector2(1, 0) } };
+
+/** Bends trees downwind, more the higher up, with gusts that pass across the island. */
+function swayInWind(material: THREE.Material) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.treeTime = treeWind.time;
+    shader.uniforms.treeStrength = treeWind.strength;
+    shader.uniforms.treeDirection = treeWind.direction;
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "uniform float treeTime;\nuniform float treeStrength;\nuniform vec2 treeDirection;\nvoid main() {")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 downwind = vec3(treeDirection.x, 0.0, treeDirection.y);
+          vec3 leaning = vec3(dot(downwind, instanceMatrix[0].xyz), 0.0, dot(downwind, instanceMatrix[2].xyz));
+          float reach = pow(max(transformed.y, 0.0) / 7.0, 2.0);
+          float gust = 0.9 + 0.5 * sin(treeTime * 3.1 + dot(instanceMatrix[3].xz, vec2(0.05, 0.03)))
+            + 0.25 * sin(treeTime * 8.3 + instanceMatrix[3].x + transformed.y);
+          transformed += leaning * (treeStrength * reach * gust * 1.7);
+          transformed.y -= treeStrength * reach * 0.35;
+        #endif`);
+  };
+}
+
 export function createTreeGrove(positions: TreePosition[]) {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  swayInWind(material);
   const slots: { meshes: THREE.InstancedMesh[]; index: number }[] = [];
   const kinds: TreeKind[] = ["palm", "fan-palm", "broadleaf", "tall-broadleaf"];
   const transform = new THREE.Object3D();

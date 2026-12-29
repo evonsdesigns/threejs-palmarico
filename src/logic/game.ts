@@ -25,6 +25,7 @@ import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, starting
 import { isPlant, plantTypes } from "./landscaping";
 import { cleanName, maxPlaces, type Place } from "./names";
 import { advanceGunboats, aidExperts, aidPayments, alliances, delegationGrants, demandChance, demandMet, demandPenalty, demandReward, demandText, newAidProgram, newDemand, rentLost, rivalDrift, superpowerNames, type AidProgram, type Demand, type Gunboats, type Superpower } from "./diplomacy";
+import { currentWeather, newWeather, repairCost, repairMonths, stormDamage, weatherOutput, type Weather } from "./weather";
 import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
@@ -341,6 +342,8 @@ export interface PlacedBuilding {
   /** Set while construction workers take the building down; it keeps working until they finish. */
   demolishing?: true;
   /** Shacks only: month the last resident left; an abandoned shack collapses into rubble after a year. */
+  /** Storm damage: closed until this month, when repairs are done. */
+  repairedAt?: number;
   vacantSince?: number;
 }
 
@@ -598,6 +601,9 @@ export interface GameSnapshot {
   tradeDeals: TradeDeal[];
   /** Bearing the wind blows toward, in radians; null on islands without weather. */
   wind: number | null;
+  /** Weather passing over or on its way, and the seed it is drawn from (null: always fair). */
+  weather: Weather | null;
+  weatherSeed: number | null;
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Citizens recently evicted when their home was demolished. */
@@ -783,18 +789,18 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     : assignedStaffing ? placed[index].workerLimit ?? item.jobs : item.jobs), 0);
   const staffing = jobs === 0 ? 0 : Math.min(1, workforce / jobs);
   // Allied bases are always fully manned by foreign troops.
-  const buildingStaffing = assignedStaffing ?? placed.map((building, index) => building.ally ? 1 : modifiers.closedBuildingTypes.includes(building.type) ? 0 : defs[index].jobs === 0 ? 1 : staffing);
+  const buildingStaffing = assignedStaffing?.map((staff, index) => placed[index].repairedAt === undefined ? staff : 0) ?? placed.map((building, index) => building.ally ? 1 : building.repairedAt !== undefined ? 0 : modifiers.closedBuildingTypes.includes(building.type) ? 0 : defs[index].jobs === 0 ? 1 : staffing);
   const availableShare = population === 0 ? 0 : workforce / population;
   let collegeWorkers = educated.college * availableShare;
   let highSchoolWorkers = educated.highSchool * availableShare;
   placed.forEach((building, index) => {
-    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "college" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || building.repairedAt !== undefined || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "college" || defs[index].jobs === 0) return;
     const fraction = Math.min(staffing, collegeWorkers / defs[index].jobs);
     buildingStaffing[index] = fraction;
     collegeWorkers = Math.max(0, collegeWorkers - fraction * defs[index].jobs);
   });
   placed.forEach((building, index) => {
-    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "high-school" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || building.repairedAt !== undefined || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "high-school" || defs[index].jobs === 0) return;
     const available = highSchoolWorkers + collegeWorkers;
     const fraction = Math.min(staffing, available / defs[index].jobs);
     buildingStaffing[index] = fraction;
@@ -1083,7 +1089,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, battle: null, nextRaidAt: 0, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, rules: defaultRules, tradeDeals: [],
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, weather: null, weatherSeed: null, rules: defaultRules, tradeDeals: [],
     gunboats: { us: null, ussr: null }, demand: null, rentCuts: { us: 0, ussr: 0 }, places: [], visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1189,6 +1195,10 @@ export class GameState {
       combined.militaryBonus -= 5;
     }
     combined.monthlyIncome -= rentLost(this.state.rentCuts, alliances({ activeEdicts }));
+    const weather = currentWeather(this.state, month);
+    if (weather) for (const [type, factor] of Object.entries(weatherOutput[weather.kind])) {
+      combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
+    }
     if (combined.honest) combined.swissSkimRate = 0;
     return applyDeals(combined, this.state.tradeDeals, month);
   }
@@ -1447,7 +1457,7 @@ export class GameState {
    * Normal start. New islands raise buildings with construction crews; tests of unrelated
    * systems may pass `{ construction: "instant" }` to keep placement immediate.
    */
-  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"]; landmarks?: PlacedBuilding[]; wind?: number } = {}) {
+  initializeIsland(placed: PlacedBuilding[], options: { construction?: ConstructionMode; life?: LifeMode; economy?: EconomyMode; housing?: HousingMode; services?: boolean; money?: number; population?: number; crops?: GameSnapshot["cropMode"]; landmarks?: PlacedBuilding[]; wind?: number; weatherSeed?: number } = {}) {
     if (this.initialized) throw new Error("The island has already been initialized.");
     // The palace and one or more farms, then optionally the dock, then optionally both starting offices.
     const types = placed.map((item) => item.type);
@@ -1491,6 +1501,7 @@ export class GameState {
       lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
       employmentMode: "individual",
       wind: options.wind ?? null,
+      weatherSeed: options.weatherSeed ?? null,
       workExperienceMode: "attendance",
       cropMode,
       schoolingMode: "attendance",
@@ -2562,6 +2573,55 @@ export class GameState {
     });
   }
 
+  /** Finishes storm repairs, clears weather that has passed, and brings on or worsens the rest. */
+  private advanceWeather() {
+    if (this.state.gameOver || this.state.weatherSeed === null) return;
+    const month = currentMonthIndex(this.state);
+    const before = this.state.weather;
+    const passed = before !== null && month >= before.until;
+    let weather = before && !passed ? before : passed ? null : newWeather(this.state, month, 1950 * 12);
+    let { placed } = this.state;
+    if (placed.some((building) => building.repairedAt !== undefined && building.repairedAt <= month)) placed = placed.map((building) => {
+      if (building.repairedAt === undefined || building.repairedAt > month) return building;
+      const { repairedAt: _, ...rest } = building;
+      return rest;
+    });
+    let notice = weather && weather !== before ? {
+      rain: "", drought: "A drought has set in. Crops are withering.", storm: "A tropical storm is blowing in.", hurricane: "A hurricane will reach the island next month!",
+    }[weather.kind] : passed && before.kind === "drought" ? "The drought has broken." : "";
+    if (weather?.kind === "hurricane" && weather === before && month === weather.startsAt) notice = "The hurricane is here!";
+    let repairs = 0;
+    // The wind builds for a month before it does its worst.
+    if (weather && (weather.kind === "storm" || weather.kind === "hurricane") && !weather.struck && month > weather.startsAt) {
+      const { kind } = weather;
+      weather = { ...weather, struck: true };
+      const { shacks, farms, damaged } = stormDamage(placed, kind, this.state.weatherSeed, month);
+      const builders = placed.some((building, index) => building.type === "construction-office" && (this.state.buildingOperation[index] ?? 0) > 0);
+      const flattened = new Set(shacks);
+      const lost = new Set(farms);
+      const broken = new Set(damaged);
+      placed = placed.map((building): WorldBuilding => {
+        if (flattened.has(building.id)) return { id: building.id, type: "rubble", x: building.x, z: building.z, ...(building.rotation === undefined ? {} : { rotation: building.rotation }) };
+        if (lost.has(building.id)) return { ...building, ...sowFields(month) };
+        if (!broken.has(building.id)) return building;
+        repairs += repairCost(buildings.find((item) => item.id === building.type)!.cost);
+        return { ...building, repairedAt: month + (builders ? repairMonths / 2 : repairMonths) };
+      });
+      const count = (ids: number[], one: string, many: string) => ids.length ? [`${ids.length} ${ids.length === 1 ? one : many}`] : [];
+      const toll = [...count(shacks, "shack flattened", "shacks flattened"), ...count(farms, "farm's crop lost", "farms' crops lost"), ...count(damaged, "building damaged", "buildings damaged")];
+      notice = toll.length ? `The ${kind === "storm" ? "storm" : "hurricane"} hit hard: ${toll.join(", ")}.${repairs ? ` Repairs cost $${repairs.toLocaleString()}.` : ""}` : `The ${kind === "storm" ? "storm" : "hurricane"} did no damage.`;
+      if (repairs) this.note("storms", -repairs);
+    }
+    if (weather === before && placed === this.state.placed && month !== weather?.startsAt) return;
+    const rough = weather && (weather.kind === "storm" || weather.kind === "hurricane");
+    this.update({
+      weather, placed, money: this.state.money - repairs,
+      // Ships wait out the wind in port.
+      ...(rough ? { nextFreighterAt: Math.max(this.state.nextFreighterAt, weather!.until) } : {}),
+    });
+    this.update({ ...this.simulate(placed, this.state.population, this.state.money, this.state.educated, this.effectiveModifiers()), ...(notice ? { notice } : {}) });
+  }
+
   private removeBuildings(ids: ReadonlySet<number>, notice: string, constructionRefund = 0) {
     const placed = this.state.placed.filter((item) => !ids.has(item.id));
     const constructionSites = this.state.constructionSites.filter((site) => !ids.has(site.buildingId)).map((site) => {
@@ -3575,6 +3635,7 @@ export class GameState {
     this.advanceEmigration();
     this.advanceLifeMonth();
     this.advanceShacks();
+    this.advanceWeather();
     this.advanceElectionMonth();
     this.reckon();
     this.update({ averageRespect: averageRespect(this.state) });

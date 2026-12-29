@@ -225,6 +225,10 @@ island (the Soviets only if they have a base there). They leave at 25; below 10 
 their marines land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
 months for better relations, or refuse or miss it and lose standing and a quarter of the rent.
 
+**Weather.** Rain helps crops; droughts wither them. From June to November tropical storms and,
+rarely, hurricanes keep ships and tourists away, flatten shacks and damage buildings. A hurricane
+is announced a month ahead. A staffed Construction Office halves repair time.
+
 **Battles.** Raids, uprisings, coups and landings are fought on the map over six months.
 A red ring on the minimap marks the spot, and **See the fighting** in the notice goes there.
 Your own soldiers and police fight, and those who fall are gone for good. An army and police

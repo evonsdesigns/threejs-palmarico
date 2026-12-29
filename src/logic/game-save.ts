@@ -17,6 +17,7 @@ import { buildingEffects } from "./building-effects";
 import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
+import { weatherKinds } from "./weather";
 import { battleKinds } from "./battles";
 import { clearable, demolitionWait, constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
@@ -40,7 +41,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
   "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals" |
-  "gunboats" | "demand" | "rentCuts" | "places" | "battle" | "nextRaidAt"
+  "gunboats" | "demand" | "rentCuts" | "places" | "battle" | "nextRaidAt" | "weather" | "weatherSeed"
 >;
 
 export interface GameSave {
@@ -116,6 +117,7 @@ export function parseGameSave(value: unknown): GameSave {
     cropReadyAt: optional(monthIndex),
     sownAt: optional(monthIndex),
     vacantSince: optional(monthIndex),
+    repairedAt: optional(monthIndex),
     deposit: optional(dictionaryValue(numberValue(0, 100000), (key) => mineResources.some((resource) => resource === key))),
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
@@ -201,6 +203,8 @@ export function parseGameSave(value: unknown): GameSave {
         attackers: arrayValue(fighter, 10000), defenders: arrayValue(fighter, 10000), fallen: arrayValue(fighter, 10000), attackersWin: booleanValue,
       })), () => null),
       nextRaidAt: withDefault(count, () => 0),
+      weather: withDefault(nullable(objectValue({ kind: enumValue(weatherKinds), startsAt: monthIndex, until: monthIndex, struck: booleanValue })), () => null),
+      weatherSeed: withDefault(nullable(count), () => null),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
@@ -492,5 +496,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader", "wind", "rules", "tradeDeals",
-  "gunboats", "demand", "rentCuts", "places", "battle", "nextRaidAt",
+  "gunboats", "demand", "rentCuts", "places", "battle", "nextRaidAt", "weather", "weatherSeed",
 ];

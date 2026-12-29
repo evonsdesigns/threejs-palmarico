@@ -405,6 +405,16 @@ Only islands with personal politics have battles; others keep the instant outcom
 cheering), so nothing about the scene is saved. `Residents.battleRoutes` finds the walks,
 and fighters who are citizens are held out of the street crowd meanwhile.
 
+## Weather
+
+`weather.ts` rolls rain, droughts, tropical storms and hurricanes each month from the island's
+random `weatherSeed`, by season; anything worse than rain waits out the first year. The event in
+`state.weather` changes output (`weatherOutput`), tourist arrivals and the freighter schedule while
+it lasts. Hurricanes are announced a month ahead. In a storm's second month `stormDamage` flattens
+shacks into rubble, resets lost crops and closes workplaces until `repairedAt`; repairs are booked
+under `storms`. Islands with `weatherSeed: null` have no weather. `scene/weather-effects.ts` draws
+it all from the state. Odds and damage are estimates.
+
 ## Banks
 
 Each bank's `bankMode` is `interest` (default; staffed interest banks share

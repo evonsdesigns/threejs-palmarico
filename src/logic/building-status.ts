@@ -67,6 +67,12 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
   }
   if (building.ally) return finish("Allied base");
 
+  if (building.repairedAt !== undefined) {
+    const left = Math.max(1, building.repairedAt - month);
+    issues.push({ label: "Storm damage", tone: "stopped", detail: `Closed for repairs for ${left} more month${left === 1 ? "" : "s"}.` });
+    return finish("Storm damage");
+  }
+
   if (state.modifiers.closedBuildingTypes.includes(building.type)) {
     issues.push({ label: "Closed by edict", tone: "stopped", detail: `An active edict has closed every ${definition.name}.`, fix: "It reopens when the edict ends." });
     return finish("Closed");
