@@ -1,3 +1,4 @@
+import { isFemale } from "./households";
 import { evictionMonths, evictionRespect, type GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
 import { citizenJobSatisfaction } from "./employment";
@@ -94,6 +95,8 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const broadcast = mediaRespect(programs);
   const openness = mediaLiberty(programs);
   const libertyNews = Math.round(openness / 8 * priorities.liberty);
+  const leaderRespect = (state.modifiers.womensRespect && isFemale(citizenId) ? state.modifiers.womensRespect : 0)
+    + (state.modifiers.unschooledRespect && state.citizenProfiles[citizenId].education === "none" ? state.modifiers.unschooledRespect : 0);
   const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
   if (satisfaction.liberty !== undefined) satisfaction.liberty = Math.min(100, satisfaction.liberty + openness);
   // Unmet needs (no church, no clinic, nothing to do, a shack, an ugly or dangerous
@@ -112,6 +115,7 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     ...(arrested ? [{ label: "In prison", respect: -prisonResentment, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
     ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
     ...(outrage && outrageChange ? [{ label: outrage.cause === "relative" ? "Security came for a relative" : "Saw security take someone", respect: outrageChange, months: outrage.month + outrageMonths - month }] : []),
+    ...(leaderRespect ? [{ label: "El Presidente's character", respect: leaderRespect, months: null }] : []),
     ...(broadcast ? [{ label: "State broadcasts", respect: broadcast, months: null }] : []),
     ...(libertyNews ? [{ label: "Free news", respect: libertyNews, months: null }] : []),
     ...(evictionChange ? [{ label: "Evicted from home", respect: evictionChange, months: evictionLeft }] : []),
@@ -132,6 +136,6 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery, evictionAdjustment: evictionChange,
     grievances, grievanceAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment + broadcast + libertyNews))),
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + leaderRespect + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment + broadcast + libertyNews))),
   };
 }

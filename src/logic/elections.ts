@@ -55,8 +55,13 @@ export function electionSupport(state: GameSnapshot): number {
   return Math.round(Math.max(0, Math.min(100, (respect + state.approval) / 2 + personal)));
 }
 
+/** Percentage points a rigged ballot adds. */
+export function riggedVotes(state: Pick<GameSnapshot, "modifiers">): number {
+  return 15 + (state.modifiers.fraud ?? 0);
+}
+
 export function electionVote(state: GameSnapshot, conduct: ElectionConduct): number {
-  return Math.min(100, electionSupport(state) + (state.election?.intimidated ? 5 : 0) + (conduct === "rigged" ? 15 : 0));
+  return Math.min(100, electionSupport(state) + (state.election?.intimidated ? 5 : 0) + (conduct === "rigged" ? riggedVotes(state) : 0));
 }
 
 export function electionDate(monthIndex: number): string {

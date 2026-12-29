@@ -1,8 +1,10 @@
+import { commodityLabels } from "../logic/inventory";
 import React, { useSyncExternalStore } from "react";
 import { buildings, game } from "../logic/game";
 import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
+import { superpowerNames } from "../logic/diplomacy";
 import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
 import { supportShift } from "../logic/history";
@@ -189,6 +191,7 @@ const Almanac: React.FC = () => {
           : state.election ? `${electionDate(state.election.votingAt)} · estimated vote ${electionVote(state, state.election.conduct ?? "fair")}%`
           : state.nextElectionAt - currentMonthIndex(state) <= 12 ? "petition expected soon" : electionDate(state.nextElectionAt)}</div>
         {state.lastElectionResult && <div>Last election: {electionDate(state.lastElectionResult.heldAt)} · {state.lastElectionResult.won ? "won" : "lost"} with {state.lastElectionResult.vote}% · {state.lastElectionResult.rigged ? "rigged" : "fair"} ballot</div>}
+        {state.tradeDeals.map((deal, index) => <div key={index}>{superpowerNames[deal.power]} trade deal: {deal.good ? `${commodityLabels[deal.good]} +${Math.round((deal.factor - 1) * 100)}%` : `construction −${Math.round((1 - deal.factor) * 100)}%`} until {electionDate(deal.until)}</div>)}
         <div>Jail capacity {state.jailCapacity}</div>
         {(state.housingMode === "market" || state.paidServices) && <div>Citizen spending last month: ${Math.round(state.lastRent).toLocaleString()} rent · ${Math.round(state.lastServiceRevenue).toLocaleString()} service visits</div>}
         {state.economyMode === "inventory" && <div>Stockpiles: {Object.values(state.inventories).reduce((sum, stock) => sum + Object.values(stock).reduce((total, loads) => total + (loads ?? 0), 0), 0).toFixed(1)} loads · last month {state.goodsFlow.harvested.toFixed(1)} harvested, {state.goodsFlow.processed.toFixed(1)} processed, {state.goodsFlow.hauled.toFixed(1)} hauled

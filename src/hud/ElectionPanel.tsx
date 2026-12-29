@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { buildings, game, planCitizen } from "../logic/game";
 import { currentMonthIndex } from "../logic/edicts";
-import { electionDate, electionDecisionRequired, electionVote, type ElectionResponse } from "../logic/elections";
+import { hasCircumstance } from "../logic/rules";
+import { electionDate, electionDecisionRequired, electionVote, riggedVotes, type ElectionResponse } from "../logic/elections";
 import GameScene from "../scene/GameScene";
 import "./election-panel.css";
 
@@ -79,8 +80,8 @@ const ElectionPanel: React.FC = () => {
           )}
           {election.intimidated && <p>Voter intimidation is helping your forecast, but has damaged respect and liberty.</p>}
           {required ? <>
-            <p>Rigging can add at most fifteen percentage points. It cannot overcome overwhelming opposition, and it will harm liberty, intellectual respect and U.S. relations.</p>
-            <p>The island is paused until you choose a fair or rigged ballot.</p>
+            {hasCircumstance(state, "watchedBallots") ? <p>Foreign observers will count every vote.</p> : <p>Rigging can add at most {riggedVotes(state)} percentage points. It cannot overcome overwhelming opposition, and it will harm liberty, intellectual respect and U.S. relations.</p>}
+            <p>The island is paused until you decide.</p>
           </> : <p>{election.conduct === null
             ? "We will ask for your instructions on a fair or rigged ballot one month before polling day."
             : `The ballot will be ${election.conduct === "fair" ? "fair" : "rigged"}. Voting takes place next month.`}</p>}
@@ -93,7 +94,7 @@ const ElectionPanel: React.FC = () => {
           <button type="button" onClick={() => respond("refuse")}>Refuse election</button>
         </> : <>
           <button type="button" onClick={() => respond("fair")}>Hold fair election</button>
-          <button type="button" onClick={() => respond("rig")}>Rig election</button>
+          {!hasCircumstance(state, "watchedBallots") && <button type="button" onClick={() => respond("rig")}>Rig election</button>}
         </> : <button type="button" onClick={() => setCollapsedElection(election.votingAt)}>
           <span aria-hidden="true">&lt;&lt;</span> Continue <span aria-hidden="true">&gt;&gt;</span>
         </button>}

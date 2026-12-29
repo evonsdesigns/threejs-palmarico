@@ -57,6 +57,28 @@ export interface IslandModifiers {
   outputMultipliers?: Partial<Record<BuildingType, number>>;
   /** Price multipliers for particular exports (trade deals, leader background), by commodity. */
   goodPrices?: Partial<Record<string, number>>;
+  /** Price multipliers for particular buildings (leader). */
+  buildingCosts?: Partial<Record<BuildingType, number>>;
+  /** The most a worker may be paid a month. */
+  wageCap?: number;
+  noColleges?: boolean;
+  edictCostMultiplier?: number;
+  /** How much police and soldiers cost liberty; 1 is normal. */
+  policeLiberty?: number;
+  /** How fast people come to need church again; 1 is normal. */
+  churchNeed?: number;
+  pollutionMultiplier?: number;
+  /** Respect from women, and from people without schooling. */
+  womensRespect?: number;
+  unschooledRespect?: number;
+  /** An honest leader keeps no Swiss account. */
+  honest?: boolean;
+  /** Extra votes a rigged ballot can find; also halves the scandal. */
+  fraud?: number;
+  /** How strongly people expect elections, 0–100; 50 is normal. */
+  democracy?: number;
+  /** The palace falls to fewer rebels. */
+  cowardly?: boolean;
 }
 
 export const defaultIslandModifiers: IslandModifiers = {
@@ -181,12 +203,12 @@ export function calculateIsland(input: IslandInput): IslandResult {
   const populationSafe = Math.max(1, population);
   const unemploymentShare = population ? clamp((population - input.jobs) / population, 0, 1) : 0;
   const crime = clamp((10 + 30 * unemploymentShare - police * 8 - counts(placed, ["prison"]) * 4) * modifiers.crimeMultiplier + modifiers.crimeModifier);
-  const liberty = clamp(70 - counts(placed, ["police-station"]) * 6 - counts(placed, ["army-base", "guard-station", "armory"]) * 3 - counts(placed, ["prison"]) * 8 + freeNews * 5
-    - running(["police-station", "guard-station"], "elite") * 2 - running(["prison"], "labor") * 4
+  const liberty = clamp(70 - (counts(placed, ["police-station"]) * 6 + counts(placed, ["army-base", "guard-station", "armory"]) * 3 + running(["police-station", "guard-station"], "elite") * 2) * (modifiers.policeLiberty ?? 1)
+    - counts(placed, ["prison"]) * 8 + freeNews * 5 - running(["prison"], "labor") * 4
     - (placed.some((item, i) => item.type === "immigration-office" && item.immigrationOption === "sealed" && staff(i) > 0) ? 10 : 0) + modifiers.libertyModifier);
   const beauty = sumField("beauty");
   let pollution = placed.reduce((sum, item, i) => sum + basePollution(item) * staff(i), 0) + counts(placed, ["cigar-factory", "rum-distillery", "lumber-mill", "cannery", "jewelry-factory", "furniture-factory"]) * 4 + counts(placed, ["dock"]) * 2;
-  if (modifiers.airPollutionStandards) pollution *= 0.5;
+  pollution *= (modifiers.pollutionMultiplier ?? 1) * (modifiers.airPollutionStandards ? 0.5 : 1);
   const environment = clamp(60 + beauty - pollution + modifiers.environmentModifier);
   const attraction = sumField("attraction") + counts(placed, ["beach-site", "pool", "spa", "tennis-court", "miniature-golf", "marina", "duty-free-shop", "souvenir-shop", "scenic-outlook"]) * 2;
   const tourism = clamp(attraction * 3 + beauty * 2 + serviceCapacity / populationSafe * 15 - crime + 40 + modifiers.tourismModifier);

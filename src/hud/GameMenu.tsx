@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { reignScore } from "../logic/score";
 import { game, starterFarmCount } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
-import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
+import { difficulties, difficultyDetails, islandSizeDetails, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupDifficulty, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
 import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
 import { factionName } from "../logic/politics";
+import { circumstanceIds, circumstances, decrees, goalIds, goals, reckoningYear, type GoalId } from "../logic/rules";
 import { mapDefinitions, mapIds, type MapId } from "../logic/maps";
 import { scenarioUrl } from "../logic/scenarios";
 import { launch } from "../scene/launch";
@@ -32,6 +34,8 @@ const GameMenu: React.FC<{
   const [, setNewIsland] = useState<"new" | "restart" | null>(null);
   const [page, setPage] = useState<MenuPage>("main");
   const [graphics, setGraphics] = useState<GraphicsQuality>(() => GameScene.instance.graphicsQuality);
+  const [decree, setDecree] = useState("");
+  const score = page === "main" ? reignScore(state) : null;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -42,7 +46,7 @@ const GameMenu: React.FC<{
   // New-island choices start from the current island's setup.
   const [setup, setSetup] = useState(() => {
     const current = parseSetup(new URLSearchParams(window.location.search));
-    return { map: launch.map, seed: current.seed, size: current.size, shape: current.shape, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox };
+    return { map: launch.map, seed: current.seed, size: current.size, shape: current.shape, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox, goal: current.goal, circumstances: current.circumstances };
   });
   const [leader, setLeader] = useState<Leader>(() => parseLeader(new URLSearchParams(window.location.search)) ?? { background: "planter", rise: "landslide", traits: [], flaws: [] });
   const toggle = <T extends string>(list: T[], id: T, limit: number) => list.includes(id) ? list.filter((item) => item !== id) : list.length < limit ? [...list, id] : list;
@@ -114,6 +118,16 @@ const GameMenu: React.FC<{
             <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
             {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
           </section>}
+          {score && <p>{goals[state.rules.goal].label}: {(state.rules.finalScore ?? score.total).toLocaleString()} points{state.rules.finalScore === undefined && !state.gameOver ? ` so far, judged in ${reckoningYear}` : ""} · {score.happy} happy, {score.content} content, {score.unhappy} unhappy</p>}
+          {state.rules.sandbox && !state.gameOver && <form className="game-menu__field" onSubmit={(event) => {
+            event.preventDefault();
+            const error = game.decree(decree);
+            setError(error ?? "");
+            if (!error) { setDecree(""); onClose(); }
+          }}>
+            <label title={Object.entries(decrees).map(([id, effect]) => `${id}: ${effect}`).join("\n")}>Decree <input list="decrees" value={decree} onChange={(event) => setDecree(event.target.value)} /></label>
+            <datalist id="decrees">{Object.entries(decrees).map(([id, effect]) => <option key={id} value={id}>{effect}</option>)}</datalist>
+          </form>}
           <div className="game-menu__grid">
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={onAlmanac}>Almanac</button>
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("settings")}>Settings</button>
@@ -378,6 +392,18 @@ const GameMenu: React.FC<{
               {stabilities.map((value) => <option key={value} value={value}>{stabilityDetails[value].label}</option>)}
             </select>
           </label>
+          <label>Goal
+            <select value={setup.goal} onChange={(event) => setSetup({ ...setup, goal: event.target.value as GoalId })}>
+              {goalIds.map((id) => <option key={id} value={id}>{goals[id].label}</option>)}
+            </select>
+          </label>
+          <p className="game-menu__hint">{goals[setup.goal].summary}{setup.goal !== "open" && ` Judged in ${reckoningYear}; scores ×${(setupDifficulty(setup) / 100).toFixed(2)}.`}</p>
+          <fieldset className="game-menu__dossier">
+            <legend>Special circumstances</legend>
+            {circumstanceIds.map((id) => <label key={id} className="game-menu__check">
+              <input type="checkbox" checked={setup.circumstances.includes(id)}
+                onChange={() => setSetup({ ...setup, circumstances: toggle(setup.circumstances, id, circumstanceIds.length) })} /> {circumstances[id].label} <small>{circumstances[id].summary}</small></label>)}
+          </fieldset>
           <fieldset className="game-menu__dossier">
             <legend>El Presidente's dossier</legend>
             <label>Background
@@ -395,7 +421,7 @@ const GameMenu: React.FC<{
             <div role="group" aria-label={`Traits, up to ${maxTraits}`}>
               <span>Traits (up to {maxTraits})</span>
               {traitIds.map((id: TraitId) => <label key={id} className="game-menu__check" title={traits[id].summary}>
-                <input type="checkbox" checked={leader.traits.includes(id)} disabled={!leader.traits.includes(id) && leader.traits.length >= maxTraits}
+                <input type="checkbox" checked={leader.traits.includes(id)} disabled={!leader.traits.includes(id) && (leader.traits.length >= maxTraits || (id === "incorruptible" && setup.goal === "fortune"))}
                   onChange={() => setLeader({ ...leader, traits: toggle(leader.traits, id, maxTraits) })} /> {traits[id].label} <small>{traits[id].summary}</small></label>)}
             </div>
             <div role="group" aria-label={`Flaws, up to ${maxFlaws}`}>
@@ -411,7 +437,7 @@ const GameMenu: React.FC<{
             <button type="button" onClick={() => {
               const url = new URL(window.location.href);
               const params = setupParams(setup);
-              leaderParams(leader, params);
+              leaderParams(setup.goal === "fortune" ? { ...leader, traits: leader.traits.filter((id) => id !== "incorruptible") } : leader, params);
               url.search = params.toString().replace(/=(&|$)/g, "$1");
               window.location.assign(url.href);
             }}>Start new island</button>

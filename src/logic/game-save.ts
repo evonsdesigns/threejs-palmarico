@@ -17,7 +17,8 @@ import { adultAge, lifeModes } from "./households";
 import { housingModes, isHome, maintenanceModes } from "./housing";
 import { chargesForVisits, maxServicePrice } from "./services";
 import { ledgerCategories, ledgerHistoryMonths } from "./ledger";
-import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
+import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total, type Commodity } from "./inventory";
+import { circumstanceIds, defaultRules, goalIds } from "./rules";
 import { backgroundIds, flawIds, maxFlaws, maxTraits, riseIds, traitIds } from "./leader";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, withDefault, type Parser } from "./save-validation";
 
@@ -32,7 +33,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
-  "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind"
+  "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals"
 >;
 
 export interface GameSave {
@@ -66,6 +67,10 @@ function modifiersParser(buildingType: Parser<GameSnapshot["placed"][number]["ty
     halfPriceBuildingTypes: arrayValue(buildingType), protectedSuperpowers: arrayValue(enumValue(["us", "ussr"] as const)),
     factionShareMultipliers: dictionaryValue(nonnegative, (key) => factionIds.some((id) => id === key)),
     goodPrices: optional(dictionaryValue(nonnegative, (key) => key in commodityLabels)),
+    buildingCosts: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
+    wageCap: optional(nonnegative), noColleges: optional(booleanValue), edictCostMultiplier: optional(nonnegative), policeLiberty: optional(nonnegative),
+    churchNeed: optional(nonnegative), pollutionMultiplier: optional(nonnegative), womensRespect: optional(number), unschooledRespect: optional(number),
+    honest: optional(booleanValue), fraud: optional(nonnegative), democracy: optional(numberValue(0, 100)), cowardly: optional(booleanValue),
     outputMultipliers: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
   });
 }
@@ -169,6 +174,13 @@ export function parseGameSave(value: unknown): GameSave {
       tourismCredit: numberValue(0, 1000),
       foodStocks: dictionaryValue(numberValue(-1, 1000), numericKey),
       mealsEaten: count,
+      rules: withDefault(objectValue({
+        goal: enumValue(goalIds), circumstances: arrayValue(enumValue(circumstanceIds), circumstanceIds.length),
+        difficulty: numberValue(0, 1000), sandbox: booleanValue, finalScore: optional(number),
+      }), () => defaultRules),
+      tradeDeals: withDefault(arrayValue(objectValue({
+        power: enumValue(["us", "ussr"] as const), good: nullable(enumValue(Object.keys(commodityLabels) as Commodity[])), factor: numberValue(0, 10), until: monthIndex,
+      }), 100), () => []),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
@@ -456,5 +468,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
-  "foodStocks", "mealsEaten", "foodReport", "leader", "wind",
+  "foodStocks", "mealsEaten", "foodReport", "leader", "wind", "rules", "tradeDeals",
 ];

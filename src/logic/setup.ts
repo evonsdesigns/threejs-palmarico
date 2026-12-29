@@ -1,4 +1,5 @@
 import { islandShapes, mineralRichnesses, shapeForSeed, terrainStyles, type IslandShape, type MineralRichness, type TerrainStyle } from "./terrain";
+import { circumstanceIds, circumstances, goalIds, type CircumstanceId, type GameRules, type GoalId } from "./rules";
 import { mapIds, type MapId } from "./maps";
 
 /**
@@ -55,6 +56,8 @@ export interface IslandSetup {
   population: number;
   stability: Stability;
   sandbox: boolean;
+  goal: GoalId;
+  circumstances: CircumstanceId[];
   /** Whether the URL chose a difficulty (development builds otherwise start rich for testing). */
   explicitDifficulty: boolean;
 }
@@ -90,6 +93,8 @@ export function parseSetup(params: URLSearchParams): IslandSetup {
     population: startingPopulations.some((value) => value === population) ? population : defaultStartingPopulation,
     stability: pick(stabilities, params.get("stability"), "normal"),
     sandbox: params.has("sandbox"),
+    goal: pick(goalIds, params.get("goal"), "open"),
+    circumstances: circumstanceIds.filter((id) => (params.get("circumstances") ?? "").split(",").includes(id)),
     explicitDifficulty: params.has("difficulty"),
   };
 }
@@ -107,6 +112,8 @@ export function setupParams(setup: Omit<IslandSetup, "explicitDifficulty">): URL
   params.set("difficulty", setup.difficulty);
   params.set("population", String(setup.population));
   params.set("stability", setup.stability);
+  if (setup.goal !== "open") params.set("goal", setup.goal);
+  if (setup.circumstances.length) params.set("circumstances", setup.circumstances.join(","));
   if (setup.sandbox) params.set("sandbox", "");
   return params;
 }
@@ -115,6 +122,18 @@ export function startingMoney(setup: IslandSetup, development: boolean, developm
   if (setup.sandbox) return sandboxMoney;
   if (development && !setup.explicitDifficulty) return developmentMoney;
   return difficultyMoney[setup.difficulty];
+}
+
+/** How hard a setup is, in percent; it multiplies the final score. */
+export function setupDifficulty(setup: Pick<IslandSetup, "difficulty" | "stability" | "terrain" | "minerals" | "sandbox" | "circumstances">): number {
+  if (setup.sandbox) return 10;
+  return 100 + { easy: -25, normal: 0, hard: 25 }[setup.difficulty] + { stable: -15, normal: 0, unstable: 20 }[setup.stability]
+    + { flat: -5, rolling: 0, mountainous: 10 }[setup.terrain] + { scarce: 10, normal: 0, rich: -10 }[setup.minerals]
+    + setup.circumstances.reduce((sum, id) => sum + circumstances[id].difficulty, 0);
+}
+
+export function setupRules(setup: IslandSetup): GameRules {
+  return { goal: setup.goal, circumstances: setup.circumstances, difficulty: setupDifficulty(setup), sandbox: setup.sandbox };
 }
 
 export function randomSeed(): number {

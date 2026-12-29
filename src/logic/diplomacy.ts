@@ -1,4 +1,6 @@
 import type { BuildingType, GameSnapshot } from "./game";
+import type { IslandModifiers } from "./island";
+import { factoryProducts, harvestedGood, productFor, type Commodity } from "./inventory";
 
 /**
  * Foreign aid and alliances. Aid arrives as twelve monthly payments that stop while
@@ -27,6 +29,47 @@ export const delegationGrants: Record<Superpower, BuildingType> = { us: "clinic"
 /** Relations lost each month with the superpower you are not allied with. */
 export const rivalDrift = 1;
 export const superpowerNames: Record<Superpower, string> = { us: "U.S.", ussr: "Soviet" };
+
+/** What a trade delegation brought home: a better price for one export, or (with no good) cheaper construction. */
+export interface TradeDeal {
+  power: Superpower;
+  good: Commodity | null;
+  /** Price multiplier: export price for a good, construction cost otherwise. */
+  factor: number;
+  until: number;
+}
+export const dealMonths = 36;
+export const subsidyFactor = 0.85;
+
+/** Export price multiplier a power agrees to: 1.15 with cold relations up to 1.65 with an ally. */
+export function dealFactor(relations: number): number {
+  return Math.round((1.15 + 0.5 * Math.max(0, Math.min(100, relations)) / 100) * 100) / 100;
+}
+
+/** Goods the island makes, which a delegation can bargain over; sugar for an island that makes nothing yet. */
+export function tradableGoods(state: Pick<GameSnapshot, "placed" | "powered">): Commodity[] {
+  const goods = new Set<Commodity>();
+  state.placed.forEach((building, index) => {
+    if (building.underConstruction) return;
+    if (factoryProducts[building.type]) goods.add(productFor(building, building.type === "cannery" ? "pineapple" : "logs", Boolean(state.powered[index]))!);
+    const raw = harvestedGood(building);
+    if (raw && raw !== "corn") goods.add(raw);
+  });
+  return goods.size ? [...goods] : ["sugar"];
+}
+
+/** Applies the trade deals still running to the island's prices. */
+export function applyDeals(modifiers: IslandModifiers, deals: readonly TradeDeal[], month: number): IslandModifiers {
+  const running = deals.filter((deal) => deal.until > month);
+  if (!running.length) return modifiers;
+  const goodPrices = { ...modifiers.goodPrices };
+  let costMultiplier = modifiers.costMultiplier;
+  for (const deal of running) {
+    if (deal.good) goodPrices[deal.good] = (goodPrices[deal.good] ?? 1) * deal.factor;
+    else costMultiplier *= deal.factor;
+  }
+  return { ...modifiers, goodPrices, costMultiplier };
+}
 
 export function newAidProgram(donor: Superpower, month: number): AidProgram {
   return { donor, until: month + aidMonths, monthly: aidMonthly };

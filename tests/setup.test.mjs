@@ -6,13 +6,13 @@ import { defaultSeed, difficultyMoney, parseSetup, sandboxMoney, setupParams, st
 
 test("setup parses from the URL with safe defaults and round-trips", () => {
   const defaults = parseSetup(new URLSearchParams("normal-start"));
-  assert.deepEqual(defaults, { map: "palmarico", seed: defaultSeed, size: "medium", shape: "varied", terrain: "rolling", minerals: "normal", difficulty: "normal", population: 30, stability: "normal", sandbox: false, explicitDifficulty: false });
+  assert.deepEqual(defaults, { map: "palmarico", seed: defaultSeed, size: "medium", shape: "varied", terrain: "rolling", minerals: "normal", difficulty: "normal", population: 30, stability: "normal", sandbox: false, explicitDifficulty: false, goal: "open", circumstances: [] });
   const invalid = parseSetup(new URLSearchParams("seed=-4&difficulty=insane&population=7&stability=chaos"));
   assert.equal(invalid.seed, defaultSeed);
   assert.equal(invalid.difficulty, "normal");
   assert.equal(invalid.population, 30);
   assert.equal(invalid.stability, "normal");
-  const chosen = { map: "palmarico", seed: 4242, size: "small", shape: "crescent", terrain: "flat", minerals: "scarce", difficulty: "hard", population: 20, stability: "unstable", sandbox: true };
+  const chosen = { map: "palmarico", seed: 4242, size: "small", shape: "crescent", terrain: "flat", minerals: "scarce", difficulty: "hard", population: 20, stability: "unstable", sandbox: true, goal: "tycoon", circumstances: ["closedShores", "farAway"] };
   assert.deepEqual(parseSetup(setupParams(chosen)), { ...chosen, explicitDifficulty: true });
 });
 

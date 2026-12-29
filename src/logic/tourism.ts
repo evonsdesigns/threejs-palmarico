@@ -2,6 +2,7 @@ import { buildingEffects } from "./building-effects";
 import type { BuildingType, GameSnapshot } from "./game";
 import { lifeRoll } from "./households";
 import { neighborhoodOf, neighborhoodRadius } from "./neighborhood";
+import { hasCircumstance } from "./rules";
 import { firstClassFee, hasPolicy, policyQuality } from "./building-policies";
 
 /**
@@ -64,7 +65,7 @@ export function touristClassLabel(touristClass: TouristClass) {
   return touristClass === "budget" ? "budget traveler" : touristClass === "middle" ? "middle-class tourist" : "wealthy tourist";
 }
 
-type TourismState = Pick<GameSnapshot, "placed" | "buildingOperation" | "ratings" | "modifiers" | "visitors" | "tourismCredit" | "tourismReputation"> & Partial<Pick<GameSnapshot, "activeEdicts">>;
+type TourismState = Pick<GameSnapshot, "placed" | "buildingOperation" | "ratings" | "modifiers" | "visitors" | "tourismCredit" | "tourismReputation"> & Partial<Pick<GameSnapshot, "activeEdicts" | "rules">>;
 
 /**
  * How active campaigns change who visits (estimates): the ad campaign brings more and
@@ -138,7 +139,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   // 2. Arrivals through staffed gateways, only when a room of their class is free.
   const gateways = state.placed.flatMap((building, index) => (building.type === "dock" || building.type === "airport") && operating(index) && !hasPolicy(building, "freight") ? [index] : []);
   const capacity = gateways.reduce((sum, index) => sum + gatewayTourists[state.placed[index].type as "dock" | "airport"] * state.buildingOperation[index] * (hasPolicy(state.placed[index], "first-class") ? 0.6 : 1), 0);
-  let credit = state.tourismCredit + capacity * (state.ratings.tourism / 100) * Math.max(0.3, reputation / startingReputation) * campaign.arrivals;
+  let credit = state.tourismCredit + capacity * (state.ratings.tourism / 100) * Math.max(0.3, reputation / startingReputation) * campaign.arrivals * (hasCircumstance(state, "farAway") ? 0.5 : 1);
   const occupancy = new Map<number, number>();
   for (const tourist of visitors) occupancy.set(tourist.lodgingId, (occupancy.get(tourist.lodgingId) ?? 0) + 1);
   const rooms = (index: number) => Math.floor((buildingEffects[state.placed[index].type].beds ?? 0) * state.buildingOperation[index]) - (occupancy.get(state.placed[index].id) ?? 0);

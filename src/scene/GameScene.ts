@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
-import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, stabilityDetails, startingMoney } from "../logic/setup";
+import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, setupRules, stabilityDetails, startingMoney } from "../logic/setup";
 import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
+import { defaultRules } from "../logic/rules";
 import { parseLeader } from "../logic/leader";
 import { createMapTerrain, mapDefinitions } from "../logic/maps";
 import { launch } from "./launch";
@@ -837,6 +838,7 @@ class GameScene {
     if (real) this.moveCameraTo(placed[0].x, placed[0].z);
     const stability = stabilityDetails[this.setup.stability];
     if (stability.approval || stability.rebels) game.setSimulationModifiers({ approvalModifier: stability.approval, rebelsModifier: stability.rebels });
+    game.setRules(launch.scenario ? { ...defaultRules, sandbox: launch.scenario.openEnded } : setupRules(this.setup));
     const leader = parseLeader(new URLSearchParams(window.location.search));
     if (leader) game.setLeader(leader);
   }

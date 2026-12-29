@@ -1,3 +1,4 @@
+import { reignScore } from "./score";
 import { footprintAt, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, rotatedTiles, type GridFootprint, type GridTile, type Rotation } from "./grid";
 import { buildingEffects, type Good } from "./building-effects";
 import { calculateIsland, defaultIslandModifiers, type FactionStateMap, type IslandModifiers, type IslandRatings } from "./island";
@@ -14,7 +15,9 @@ import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } 
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { addOutrages, canJoinRebels, type Outrage } from "./arrests";
 import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from "./crime";
-import { applyLeader, flawFunding, leaderProblem, leaderRelations, type Leader } from "./leader";
+import { applyDeals, dealFactor, dealMonths, subsidyFactor, tradableGoods, type TradeDeal } from "./diplomacy";
+import { defaultRules, hasCircumstance, reckoningYear, type DecreeId, type GameRules } from "./rules";
+import { applyLeader, flawFunding, leaderFunds, leaderGrants, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
@@ -25,7 +28,7 @@ import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPol
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
-import { advanceInventory, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
+import { advanceInventory, commodityLabels, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
@@ -568,6 +571,10 @@ export interface GameSnapshot {
   foodReport: FoodReport;
   /** El Presidente's dossier, chosen at setup. */
   leader: Leader | null;
+  /** Goal, special circumstances and difficulty, chosen at setup. */
+  rules: GameRules;
+  /** Prices and discounts won by trade delegations. */
+  tradeDeals: TradeDeal[];
   /** Bearing the wind blows toward, in radians; null on islands without weather. */
   wind: number | null;
   /** Recent street crimes, newest last. */
@@ -981,7 +988,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   };
 }
 
-export function missingRequirement(type: BuildingType, state: Pick<GameSnapshot, "placed">): string | null {
+export function missingRequirement(type: BuildingType, state: Pick<GameSnapshot, "placed"> & Partial<Pick<GameSnapshot, "modifiers">>): string | null {
+  if (type === "college" && state.modifiers?.noColleges) return "El Presidente sees no use for colleges";
   const has = (types: BuildingType[]) => state.placed.some((building) => isBuilt(building) && types.includes(building.type));
   const effect = buildingEffects[type];
   for (const required of effect.requires ?? []) {
@@ -1008,7 +1016,7 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
   const discount = Math.min(0.15, staffedOffices * 0.05) + Math.min(0.2, developmentBanks * 0.1);
   const modifiers = state.modifiers ?? defaultIslandModifiers;
   const aidDiscount = modifiers.halfPriceBuildingTypes.includes(type) ? 0.5 : 1;
-  return Math.ceil(definition.cost * (1 - discount) * modifiers.costMultiplier * aidDiscount);
+  return Math.ceil(definition.cost * (1 - discount) * modifiers.costMultiplier * aidDiscount * (modifiers.buildingCosts?.[type] ?? 1));
 }
 
 export class GameState {
@@ -1050,7 +1058,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null,
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, rules: defaultRules, tradeDeals: [],
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1114,7 +1122,7 @@ export class GameState {
   restoreSave(value: unknown) {
     const save = parseGameSave(value);
     const state = save.state;
-    const modifiers = combineEdictModifiers(save.baseModifiers, state.activeEdicts.map((entry) => entry.id));
+    const modifiers = applyDeals(combineEdictModifiers(save.baseModifiers, state.activeEdicts.map((entry) => entry.id)), state.tradeDeals, currentMonthIndex(state));
     modifiers.superpowerAdjustments = { ...save.baseModifiers.superpowerAdjustments };
     const calculated = calculate(state.placed, state.population, state.educated, modifiers,
       state.money, state.superpowers, currentMonthIndex(state), state.population - state.prisoners.length,
@@ -1156,7 +1164,8 @@ export class GameState {
     if (personalPolitics(this.state) && activeEdicts.some((entry) => entry.id === "conscription")) {
       combined.militaryBonus += conscripts({ ...this.state, activeEdicts }) - 5;
     }
-    return combined;
+    if (combined.honest) combined.swissSkimRate = 0;
+    return applyDeals(combined, this.state.tradeDeals, month);
   }
 
   private simulate(placed: WorldBuilding[] = this.state.placed, population = this.state.population, money = this.state.money, educated = this.state.educated, modifiers = this.state.modifiers) {
@@ -1168,6 +1177,62 @@ export class GameState {
   /** Records a treasury change for the ledger; call before the `update` that applies it. */
   private note(category: LedgerCategory, amount: number) {
     if (amount) this.pendingLedger = addEntries(this.pendingLedger, { [category]: amount });
+  }
+
+  /** Sets the reign's goal and circumstances, before the dossier. */
+  setRules(rules: GameRules) {
+    this.update({ rules });
+  }
+
+  /** Judges a reign with a goal once, when its time is up. */
+  private reckon() {
+    const { rules, year } = this.state;
+    if (rules.goal === "open" || rules.finalScore !== undefined || year < reckoningYear || this.state.gameOver) return;
+    const finalScore = reignScore(this.state)!.total;
+    this.update({ rules: { ...rules, finalScore }, notice: `History has judged your reign: ${finalScore.toLocaleString()} points. You may keep ruling.` });
+  }
+
+  /** A sandbox decree; returns why it cannot be given, or null. */
+  decree(word: string): string | null {
+    if (!this.state.rules.sandbox) return "Decrees work only in sandbox games.";
+    if (this.state.gameOver) return this.state.gameOver;
+    const id = word.trim().toLowerCase();
+    const month = currentMonthIndex(this.state);
+    const settle = (citizenIds: number[], citizenProfiles = this.state.citizenProfiles, notice: string) => {
+      this.update({ citizenIds, citizenProfiles, population: citizenIds.length, inspectedCitizen: null, notice,
+        ...this.simulate(this.state.placed, citizenIds.length) });
+      return null;
+    };
+    const movable = (citizenId: number) => !this.state.prisoners.some((entry) => entry.citizenId === citizenId) && !this.state.citizenOrders.some((order) => order.citizenId === citizenId);
+    switch (id as DecreeId) {
+      case "windfall": {
+        const money = this.state.money + 20000;
+        this.note("other", 20000);
+        this.update({ money, ...this.simulate(this.state.placed, this.state.population, money), notice: "$20,000 has turned up in the treasury." });
+        return null;
+      }
+      case "siesta":
+        this.update({ notice: "The whole island takes the afternoon off.", citizenNeeds: Object.fromEntries(Object.entries(this.state.citizenNeeds).map(([key, needs]) =>
+          [key, { ...needs, levels: Object.fromEntries(Object.entries(needs.levels).map(([need, level]) => [need, Math.min(100, level + 20)])) as typeof needs.levels }])) });
+        return null;
+      case "scholars": {
+        if (this.state.employmentMode !== "individual") return "Enable individual employment first.";
+        const ids = [this.nextCitizenId++, this.nextCitizenId++, this.nextCitizenId++];
+        return settle([...this.state.citizenIds, ...ids],
+          { ...this.state.citizenProfiles, ...Object.fromEntries(ids.map((key) => [key, createImmigrantProfile(key, month, this.state, "college")])) }, "Three graduates have arrived.");
+      }
+      case "farewell": {
+        const citizen = this.state.inspectedCitizen;
+        if (citizen === null) return "Select a citizen first.";
+        if (!movable(citizen)) return "The police have business with this citizen.";
+        return settle(this.state.citizenIds.filter((key) => key !== citizen), undefined, `${this.state.citizenProfiles[citizen].name} has left the island.`);
+      }
+      case "exodus": {
+        const going = new Set(this.state.citizenIds.filter(movable).filter((_, index) => index % 2));
+        return settle(this.state.citizenIds.filter((key) => !going.has(key)), undefined, `${going.size} citizens have sailed away.`);
+      }
+      default: return "No such decree.";
+    }
   }
 
   setOpenEnded(openEnded: boolean) {
@@ -1462,6 +1527,8 @@ export class GameState {
     if (this.state.employmentMode !== "individual") return "Enable individual employment in the Game menu first.";
     if (this.state.gameOver) return this.state.gameOver;
     if (!Number.isInteger(wage) || wage < 1 || wage > 50) return "Monthly wages must be whole dollars from $1 to $50.";
+    const cap = this.state.modifiers.wageCap;
+    if (cap !== undefined && wage > cap) return `El Presidente will not pay anyone more than $${cap}.`;
     if (!buildings.find((definition) => definition.id === building.type)!.jobs) return "This building has no employees.";
     this.update({
       placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, wage } : item),
@@ -1576,7 +1643,7 @@ export class GameState {
     if (!personalPolitics(this.state) || this.state.gameOver) return;
     const month = currentMonthIndex(this.state);
     const { military, police } = this.state;
-    const rate = recruitmentChance + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100;
+    const rate = (hasCircumstance(this.state, "restlessHills") ? 2 : 1) * recruitmentChance + this.state.modifiers.rebelsModifier + this.state.modifiers.protestChanceModifier / 100;
     const recruits = rebelRecruits(this.state, month, Math.max(0, rate));
     // Rebels who fled before this month may give up once conditions have improved enough.
     const amnesty = this.state.activeEdicts.some((entry) => entry.id === "amnesty");
@@ -1603,7 +1670,8 @@ export class GameState {
       unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
       military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5,
     });
-    const overthrown = band.length >= 10 && band.length > 2 * (military + police);
+    const nerve = this.state.modifiers.cowardly ? 0.5 : 1;
+    const overthrown = band.length >= 10 * nerve && band.length > 2 * nerve * (military + police);
     const gameOver = overthrown ? "El Presidente has been overthrown by the rebels." : developing.coupStruck ? "The military has staged a coup." : null;
     const events = [
       ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
@@ -1840,6 +1908,7 @@ export class GameState {
   /** Moves treasury money into El Presidente's Swiss account; needs a staffed bank. Irreversible. */
   transferToSwiss(amount: number): string | null {
     if (this.state.gameOver) return this.state.gameOver;
+    if (this.state.modifiers.honest) return "El Presidente is too honest for a Swiss account.";
     if (!this.state.placed.some((building, index) => building.type === "bank" && !building.underConstruction && this.state.buildingOperation[index] > 0)) return "A staffed bank is needed to wire money abroad.";
     if (!Number.isInteger(amount) || amount <= 0) return "Transfers must be whole dollars.";
     if (amount > this.state.money) return "The treasury does not hold that much.";
@@ -2455,13 +2524,16 @@ export class GameState {
       }
       if (response !== "refuse") return "Accept or refuse the election petition first.";
       const electionRefusals = this.state.electionRefusals + 1;
-      this.adjustElectionPolitics({ liberty: -10, intellectuals: -10 * electionRefusals, protest: 10 * electionRefusals });
+      // People who never expected a vote mind less when it is refused.
+      const expected = (this.state.modifiers.democracy ?? 50) / 50;
+      const mind = (loss: number) => Math.round(loss * expected);
+      this.adjustElectionPolitics({ liberty: mind(-10), intellectuals: mind(-10 * electionRefusals), protest: mind(10 * electionRefusals) });
       const superpowers = { ...this.state.superpowers, us: clamp(this.state.superpowers.us - 5) };
       const modifiers = this.effectiveModifiers();
       this.update({
         election: null, electionRefusals, nextElectionAt: monthIndex + 24, paused: false, superpowers,
         rebels: personalPolitics(this.state) ? this.state.rebels : this.state.rebels + Math.min(3, electionRefusals - 1),
-        ...(personalPolitics(this.state) ? { unrest: { ...this.state.unrest, protest: Math.min(100, this.state.unrest.protest + 20 * electionRefusals) } } : {}),
+        ...(personalPolitics(this.state) ? { unrest: { ...this.state.unrest, protest: Math.min(100, this.state.unrest.protest + mind(20 * electionRefusals)) } } : {}),
         ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
         notice: `Election refused. Liberty and intellectual respect fell.${electionRefusals > 1 ? " Repeated refusals are provoking unrest." : ""}`,
         policyLog: recordPolicy(this.state.policyLog, monthIndex, "Refused the election petition"),
@@ -2469,6 +2541,7 @@ export class GameState {
       return null;
     }
     if (response !== "fair" && response !== "rig") return "Choose fair or rigged voting for the upcoming ballot.";
+    if (response === "rig" && hasCircumstance(this.state, "watchedBallots")) return "Foreign observers are watching the ballot.";
     this.update({
       election: { ...election, conduct: response === "fair" ? "fair" : "rigged" }, paused: false,
       notice: response === "fair" ? "A fair ballot will be held next month." : "The ballot will be rigged. Fraud cannot guarantee victory and will cause resentment.",
@@ -2503,11 +2576,11 @@ export class GameState {
     const won = vote >= 50;
     const rigged = election.conduct === "rigged";
     const superpowers = { ...this.state.superpowers, us: clamp(this.state.superpowers.us + (rigged ? -10 : 5)) };
-    this.adjustElectionPolitics(rigged ? { liberty: -10, intellectuals: -15 } : { liberty: 5, intellectuals: 5 });
+    this.adjustElectionPolitics(rigged ? this.state.modifiers.fraud ? { liberty: -5, intellectuals: -8 } : { liberty: -10, intellectuals: -15 } : { liberty: 5, intellectuals: 5 });
     const modifiers = this.effectiveModifiers();
     const gameOver = won ? null : `El Presidente lost the election with ${vote}% of the vote.`;
     this.update({
-      election: null, nextElectionAt: monthIndex + 48, electionRefusals: 0,
+      election: null, nextElectionAt: monthIndex + electionGap(this.state.modifiers.democracy), electionRefusals: 0,
       lastElectionResult: { heldAt: monthIndex, support, vote, rigged, won, opponentId: election.opponentId, intimidated: election.intimidated },
       electionHistory: [...this.state.electionHistory, { heldAt: monthIndex, support, vote, rigged, won, opponentId: election.opponentId, intimidated: election.intimidated }].slice(-20),
       superpowers, gameOver, paused: !won,
@@ -2521,14 +2594,25 @@ export class GameState {
     const problem = leaderProblem(leader);
     if (problem) return problem;
     if (this.state.leader) return "El Presidente's dossier is already set.";
+    if (this.state.rules.goal === "fortune" && leader.traits.includes("incorruptible")) return "An incorruptible leader keeps no Swiss account to retire on.";
     this.baseModifiers = applyLeader(this.baseModifiers, leader);
     const modifiers = this.effectiveModifiers();
-    const money = this.state.money + leader.flaws.length * flawFunding;
-    if (leader.flaws.length) this.note("other", leader.flaws.length * flawFunding);
+    const funds = leader.flaws.length * flawFunding + leaderFunds(leader);
+    const money = this.state.money + funds;
+    this.note("other", funds);
     const shift = leaderRelations(leader);
     const superpowers = { us: Math.max(0, Math.min(100, this.state.superpowers.us + shift.us)), ussr: Math.max(0, Math.min(100, this.state.superpowers.ussr + shift.ussr)) };
     this.update({ superpowers });
-    this.update({ leader, money, superpowers, ...this.simulate(this.state.placed, this.state.population, money, this.state.educated, modifiers) });
+    // Friends in high places: a promised building, and someone to staff it.
+    const grants = leaderGrants(leader);
+    const month = currentMonthIndex(this.state);
+    const gap = electionGap(modifiers.democracy) - 48;
+    const staff = grants.length && this.state.employmentMode === "individual" ? [this.nextCitizenId++] : [];
+    if (staff.length) this.update({
+      citizenIds: [...this.state.citizenIds, ...staff], population: this.state.population + staff.length,
+      citizenProfiles: { ...this.state.citizenProfiles, ...Object.fromEntries(staff.map((id) => [id, createImmigrantProfile(id, month, this.state, "high-school")])) },
+    });
+    this.update({ leader, money, superpowers, buildingGrants: [...this.state.buildingGrants, ...grants], nextElectionAt: this.state.nextElectionAt + gap, nextElectionYear: Math.floor((this.state.nextElectionAt + gap) / 12), ...this.simulate(this.state.placed, this.state.population, money, this.state.educated, modifiers) });
     return null;
   }
 
@@ -2616,6 +2700,7 @@ export class GameState {
     let amnestyBand: Rebel[] = this.state.rebelBand;
     let aidPrograms = this.state.aidPrograms;
     let buildingGrants = this.state.buildingGrants;
+    let tradeDeals = this.state.tradeDeals;
 
     switch (edict.event) {
       case "bribe": {
@@ -2638,21 +2723,32 @@ export class GameState {
       case "trade-us":
       case "trade-ussr": {
         rngSeed = (1664525 * rngSeed + 1013904223) >>> 0;
+        const partner = edict.event === "trade-us" ? "us" : "ussr";
         switch (rngSeed % 4) {
-          case 0: money += 5000; this.note("aid", 5000); break;
+          case 0: {
+            const goods = tradableGoods(this.state);
+            const good = goods[Math.floor(rngSeed / 4) % goods.length];
+            const factor = dealFactor(superpowers[partner]);
+            tradeDeals = [...tradeDeals.filter((deal) => deal.good !== good), { power: partner, good, factor, until: monthIndex + dealMonths }];
+            rewardNotice = ` ${commodityLabels[good]} will sell for ${Math.round((factor - 1) * 100)}% more for three years.`;
+            break;
+          }
           case 1:
             if (this.state.employmentMode === "individual") {
               const arrivals = [this.nextCitizenId++, this.nextCitizenId++];
               citizenIds = [...citizenIds, ...arrivals];
               citizenProfiles = { ...citizenProfiles, ...Object.fromEntries(arrivals.map((id) =>
-                [id, createImmigrantProfile(id, monthIndex, this.state, "high-school")])) };
-              rewardNotice = " Two high-school-educated immigrants arrived.";
+                [id, createImmigrantProfile(id, monthIndex, this.state, superpowers[partner] >= 70 ? "college" : "high-school")])) };
+              rewardNotice = ` Two ${superpowers[partner] >= 70 ? "college" : "high-school"}-educated immigrants arrived.`;
             } else {
               educated = { ...educated, highSchool: Math.min(this.state.population - educated.college, educated.highSchool + 2) };
               rewardNotice = " Education assistance received for the legacy workforce.";
             }
             break;
-          case 2: money += 2500; this.note("aid", 2500); break;
+          case 2:
+            tradeDeals = [...tradeDeals.filter((deal) => deal.good !== null), { power: partner, good: null, factor: subsidyFactor, until: monthIndex + dealMonths }];
+            rewardNotice = " Construction costs 15% less for three years.";
+            break;
           default: {
             const donor = edict.event === "trade-us" ? "us" : "ussr";
             superpowers[donor] = Math.min(100, superpowers[donor] + 5);
@@ -2710,13 +2806,13 @@ export class GameState {
     if (edict.id === "headliner") superpowers.us = Math.min(100, superpowers.us + 10);
     const skimRate = this.state.modifiers.swissSkimRate;
     if (edict.event !== "bribe" && edict.event !== "tax-cut") slushFund += Math.floor(cost * skimRate);
-    const modifiers = this.effectiveModifiers(activeEdicts);
+    const modifiers = applyDeals(this.effectiveModifiers(activeEdicts), tradeDeals.filter((deal) => !this.state.tradeDeals.includes(deal)), monthIndex);
     const population = citizenIds.length;
     educated = { highSchool: Math.min(educated.highSchool, population), college: Math.min(educated.college, Math.max(0, population - educated.highSchool)) };
     this.update({
       money, slushFund, rebels, prisoners, citizenIds, citizenProfiles, population, superpowers, rngSeed, activeEdicts, issuedOnce, edictCooldowns, election,
       ...(edict.event === "amnesty" ? { rebelBand: amnestyBand } : {}),
-      aidPrograms, buildingGrants,
+      aidPrograms, buildingGrants, tradeDeals,
       targetingEdict: null,
       inspectedCitizen: citizenId !== undefined && citizenIds.includes(citizenId) ? citizenId : this.state.inspectedCitizen,
       lastCitizenEdict: citizenId === undefined ? this.state.lastCitizenEdict : { id: edictId, citizenId },
@@ -3057,7 +3153,7 @@ export class GameState {
     // New islands: prospective immigrants weigh jobs, pay, housing, wellbeing and approval.
     const migration = this.state.housingMode === "market" ? (() => {
       const attractiveness = islandAttractiveness({ ...this.state, ...current });
-      const capacity = gatewayCapacity({ placed, buildingOperation: current.buildingOperation });
+      const capacity = hasCircumstance(this.state, "closedShores") ? 0 : gatewayCapacity({ placed, buildingOperation: current.buildingOperation });
       const credit = this.state.immigrationCredit + expectedArrivals(attractiveness.score, capacity, this.state.modifiers.populationGrowthMultiplier);
       const arrivals = Math.floor(credit);
       return { attractiveness, capacity, arrivals, credit: credit - arrivals };
@@ -3137,7 +3233,7 @@ export class GameState {
       notice = "Warning: a superpower's relations have fallen below 20.";
       this.warnedRelations = true;
     }
-    if ((superpowers.us < 10 && !this.state.modifiers.protectedSuperpowers.includes("us")) || (superpowers.ussr < 10 && !this.state.modifiers.protectedSuperpowers.includes("ussr"))) gameOver = "A superpower invaded after relations fell below 10.";
+    if (!hasCircumstance(this.state, "farAway") && ((superpowers.us < 10 && !this.state.modifiers.protectedSuperpowers.includes("us")) || (superpowers.ussr < 10 && !this.state.modifiers.protectedSuperpowers.includes("ussr")))) gameOver = "A superpower invaded after relations fell below 10.";
 
     const nextMonth = month === 12 ? 1 : month + 1;
     const nextYear = month === 12 ? year + 1 : year;
@@ -3191,6 +3287,7 @@ export class GameState {
       money: this.state.money + monthlyBalance - raided,
       population: nextPopulation,
       aidPrograms: aid.remaining,
+      tradeDeals: this.state.tradeDeals.filter((deal) => deal.until > nextMonthIndex),
       ...(tourism ? {
         visitors: tourism.visitors, tourismCredit: tourism.credit, tourismReputation: tourism.reputation,
         tourismFlow: tourism.flow, tourismReceipts: tourism.receipts,
@@ -3220,7 +3317,7 @@ export class GameState {
       prisoners,
       citizenNeeds: Object.fromEntries(this.state.citizenIds.map((id) => [id,
         this.state.prisoners.some((entry) => entry.citizenId === id) ? this.state.citizenNeeds[id]
-          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier * (this.state.housingMode === "market" ? 2.5 : 1), healthDecay)])),
+          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier * (this.state.housingMode === "market" ? 2.5 : 1), healthDecay, modifiers.churchNeed)])),
       citizenServiceUsage: {},
       serviceReceipts: {}, lastServiceRevenue: Object.values(this.state.serviceReceipts).reduce((sum, amount) => sum + amount, 0),
       ...(careers ?? {}),
@@ -3247,9 +3344,15 @@ export class GameState {
     this.advanceLifeMonth();
     this.advanceShacks();
     this.advanceElectionMonth();
+    this.reckon();
     this.update({ averageRespect: averageRespect(this.state) });
     this.closeLedgerMonth();
   }
+}
+
+/** Months between elections: sooner where people expect a say. */
+export function electionGap(democracy = 50): number {
+  return democracy >= 75 ? 36 : democracy <= 25 ? 60 : 48;
 }
 
 const homeCount = (placed: readonly PlacedBuilding[]) => placed.reduce((sum, building) => sum + (isHome(building.type) && !building.underConstruction ? 1 : 0), 0);

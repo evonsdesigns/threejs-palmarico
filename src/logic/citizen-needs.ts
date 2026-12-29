@@ -55,13 +55,13 @@ export function createCitizenNeeds(): CitizenNeeds {
   return { levels: { food: 80, health: 80, religion: 80, entertainment: 80 }, lastVisits: {} };
 }
 
-export function decayCitizenNeeds(needs: CitizenNeeds, foodConsumptionMultiplier: number, healthMultiplier = 1): CitizenNeeds {
+export function decayCitizenNeeds(needs: CitizenNeeds, foodConsumptionMultiplier: number, healthMultiplier = 1, churchMultiplier = 1): CitizenNeeds {
   return {
     ...needs,
     levels: {
       food: Math.max(0, needs.levels.food - decay.food * foodConsumptionMultiplier),
       health: Math.max(0, needs.levels.health - decay.health * healthMultiplier),
-      religion: Math.max(0, needs.levels.religion - decay.religion),
+      religion: Math.max(0, needs.levels.religion - decay.religion * churchMultiplier),
       entertainment: Math.max(0, needs.levels.entertainment - decay.entertainment),
     },
   };
