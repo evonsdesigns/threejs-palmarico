@@ -96,7 +96,7 @@ const GameMenu: React.FC<{
   };
 
   return (
-    <dialog ref={dialog} className="game-menu" aria-labelledby="game-menu-title" onCancel={(event) => {
+    <dialog ref={dialog} className={`game-menu${page === "scenarios" ? " game-menu--wide" : ""}`} aria-labelledby="game-menu-title" onCancel={(event) => {
       event.preventDefault();
       if (busy) return;
       if (page === "main") onClose(); else open("main");
@@ -426,7 +426,6 @@ const GameMenu: React.FC<{
         {page === "scenarios" && <div className="game-menu__confirmation" role="group" aria-label="Scenarios">
           <p>Unsaved progress will be lost; browser save slots are kept.</p>
           <ScenarioPicker onPick={(scenario) => window.location.assign(scenarioUrl(scenario.id, window.location.href))} />
-          <button type="button" onClick={() => setPage("main")}>Cancel</button>
         </div>}
         {page === "restart" && <div className="game-menu__confirmation" role="status">
           <p>Restart this island's starting setup? Unsaved progress will be lost. Browser save slots are kept.</p>

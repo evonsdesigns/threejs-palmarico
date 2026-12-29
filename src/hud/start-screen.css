@@ -1,5 +1,5 @@
 .start-screen { position: fixed; inset: 0; z-index: 20; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; box-sizing: border-box; color: #eee3c5; background: radial-gradient(circle at 50% 20%, #2f7f88, #0b3a46 70%); }
-.start-screen__panel { width: min(720px, 100%); padding: 16px 20px; box-sizing: border-box; background: linear-gradient(135deg, #574333, #35291f); border: 3px ridge #92795b; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+.start-screen__panel { width: min(1080px, 100%); padding: 16px 20px; box-sizing: border-box; background: linear-gradient(135deg, #574333, #35291f); border: 3px ridge #92795b; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
 .start-screen h1 { margin: 0 0 4px; font: bold 32px Georgia, serif; letter-spacing: 4px; text-transform: uppercase; }
 .start-screen__panel > p { margin: 0 0 12px; font: 13px Arial, sans-serif; }
 .start-screen__quick { display: block; width: 100%; margin: 0 0 12px; padding: 9px; border: 2px ridge #ad9c78; background: #4a4035; color: #f0dfb6; cursor: pointer; font: bold 14px Georgia, serif; }
