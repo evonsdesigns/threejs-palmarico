@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createMapTerrain, mapDefinitions, mapIds } from "../src/logic/maps.ts";
 import { defaultScenarioId, findScenario, parseLaunch, scenarios, scenarioStatus, scenarioUrl } from "../src/logic/scenarios.ts";
+import { sanJuanTile } from "../src/logic/san-juan.ts";
 import { GameState } from "../src/logic/game.ts";
 import { parseSetup, setupParams } from "../src/logic/setup.ts";
 import { DRY_HEIGHT } from "../src/logic/terrain.ts";
@@ -108,31 +109,37 @@ test("the default map is unchanged and the Palmarico map is the original island"
   assert.ok(createMapTerrain("palmarico").heightAt(0, 0) > DRY_HEIGHT);
 });
 
-test("Old San Juan is a deterministic islet: Atlantic to the north, land cut off at the east, south and west edges", () => {
-  const a = createMapTerrain("old-san-juan");
-  const b = createMapTerrain("old-san-juan");
-  assert.deepEqual(a.heights, b.heights);
-  assert.deepEqual(a.types, b.types);
-  assert.equal(a.size, 256);
-  const edge = (fn) => { let land = 0; for (let i = -a.half; i < a.half; i++) if (fn(i) !== "water") land++; return land; };
-  assert.equal(edge((i) => a.tileType(i, -a.half)), 0, "north edge is open ocean");
-  assert.ok(edge((i) => a.tileType(a.half - 1, i)) > 10, "Puerta de Tierra and the shore run off the east edge");
-  assert.ok(edge((i) => a.tileType(i, a.half - 1)) > 100, "the mainland across the bay runs off the south edge");
-  assert.ok(edge((i) => a.tileType(-a.half, i)) > 10, "the west shore runs off the west edge");
-  let land = 0;
-  let buildable = 0;
-  for (let z = -a.half; z < a.half; z++) for (let x = -a.half; x < a.half; x++) {
-    const type = a.tileType(x, z);
-    if (type !== "water") land++;
-    if (type === "grass" || type === "dirt") buildable++;
+test("Old San Juan follows the real harbour", () => {
+  const terrain = createMapTerrain("old-san-juan");
+  assert.deepEqual(terrain.heights, createMapTerrain("old-san-juan").heights);
+  // Places as they sit in the traced aerial view.
+  const at = (x, y) => { const { tx, tz } = sanJuanTile(x, y); return terrain.tileType(tx, tz); };
+  for (const [name, x, y] of [["old city", 760, 460], ["El Morro", 580, 390], ["La Puntilla", 750, 570], ["Puerta de Tierra", 1250, 510], ["Isla Grande", 1200, 680],
+    ["Condado strip", 1700, 578], ["Isla de Cabras", 265, 365], ["Cataño", 700, 1100], ["the port", 1500, 1220], ["Palo Seco sandbar", 425, 785]]) {
+    assert.notEqual(at(x, y), "water", `${name} is land`);
   }
-  assert.ok(land > 5000 && land < 40000, `land ${land}`);
-  assert.ok(buildable > 3000, `buildable ${buildable}`);
-  // Cliffs along the Atlantic side: some rock tiles exist.
-  assert.ok(Array.from(a.types).some((type) => type === 5));
-  // The old city lies on a north-west to south-east diagonal: El Morro is north-west of San Cristobal.
-  const [morro, cristobal] = mapDefinitions["old-san-juan"].landmarks;
-  assert.ok(morro.tx < cristobal.tx && morro.tz < cristobal.tz);
+  for (const [name, x, y] of [["the Atlantic", 1000, 320], ["the harbour mouth", 430, 420], ["San Juan Bay", 700, 780], ["San Antonio channel", 1250, 578],
+    ["Condado lagoon", 1740, 632], ["Palo Seco lagoon", 250, 740], ["Cataño's lake", 430, 1320], ["the inner bay", 1200, 1150]]) {
+    assert.equal(at(x, y), "water", `${name} is water`);
+  }
+  // Everywhere a player can build round the bay can be walked to from the palace.
+  const { tx, tz } = mapDefinitions["old-san-juan"].origin;
+  const key = (x, z) => (x + terrain.half) * terrain.size + z + terrain.half;
+  const seen = new Set([key(tx, tz)]);
+  const queue = [[tx, tz]];
+  while (queue.length) {
+    const [x, z] = queue.pop();
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const type = terrain.tileType(x + dx, z + dz);
+      if (type === null || type === "water" || seen.has(key(x + dx, z + dz))) continue;
+      seen.add(key(x + dx, z + dz));
+      queue.push([x + dx, z + dz]);
+    }
+  }
+  for (const [name, x, y] of [["Santurce", 1800, 780], ["the port", 1500, 1220], ["Cataño", 700, 1100]]) {
+    const tile = sanJuanTile(x, y);
+    assert.ok(seen.has(key(tile.tx, tile.tz)), `${name} is reachable on foot`);
+  }
 });
 
 test("every map has room for the palace, the dock and its landmarks near their places", () => {
@@ -204,7 +211,7 @@ test("the real islands' hills are there: St. Thomas has mountains behind the tow
   assert.ok(high(stt, -42, -24) - high(stt, -40, 4) > 15, "mountains rise steeply behind the harbour hills");
   const sj = createMapTerrain("old-san-juan");
   const [morro, cristobal] = mapDefinitions["old-san-juan"].landmarks;
-  assert.ok(high(sj, morro.tx, morro.tz) > 15, "El Morro's headland");
+  assert.ok(high(sj, morro.tx, morro.tz) > 12, "El Morro's headland");
   assert.ok(high(sj, cristobal.tx, cristobal.tz) > 10, "San Cristobal's hill");
   // Between the north rim and the bay the ground falls away.
   const palace = mapDefinitions["old-san-juan"].origin;

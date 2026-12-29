@@ -29,8 +29,10 @@ scenario or an open-ended game on one of three maps.
 - **Open-ended games** have a $25,000 treasury, no goals and no game over: rebels, coups, lost elections and
   invasions are announced but never end the reign. (This comes from the page's address, not the save.)
 
-**Old San Juan, Puerto Rico** is the walled city on its narrow islet: Atlantic cliffs to the north, San Juan Bay to
-the south, El Morro and San Cristóbal as free historic forts, Puerta de Tierra running east. **St. Thomas, U.S.
+**Old San Juan, Puerto Rico** is San Juan harbour traced from an aerial view, on a large map: the walled city's islet
+with Atlantic cliffs, El Morro and San Cristóbal (free historic forts), the harbour front and La Puntilla; Puerta de
+Tierra, Isla Grande, Santurce and Condado's lagoon to the east; Isla de Cabras, Palo Seco and Cataño across the bay.
+**St. Thomas, U.S.
 Virgin Islands** is a long mountainous island running off the east and west edges: Charlotte Amalie's harbour on the
 south coast with two free forts, Magens Bay to the north and Hassel and Water Islands offshore. Both are stylised, not
 surveyed. Their land never changes; the seed scatters the ore.

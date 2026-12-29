@@ -344,7 +344,7 @@ const GameMenu: React.FC<{
             </span>
           </label>
           <label>Island size
-            <select value={setup.map === "palmarico" ? setup.size : "medium"} disabled={setup.map !== "palmarico"} onChange={(event) => setSetup({ ...setup, size: event.target.value as IslandSize })}>
+            <select value={setup.map === "palmarico" ? setup.size : mapDefinitions[setup.map].size} disabled={setup.map !== "palmarico"} onChange={(event) => setSetup({ ...setup, size: event.target.value as IslandSize })}>
               {islandSizes.map((value) => <option key={value} value={value}>{islandSizeDetails[value]}</option>)}
             </select>
           </label>

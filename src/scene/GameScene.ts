@@ -763,7 +763,8 @@ class GameScene {
       }
     }
     const historic = landmarks.map((entry) => entry.building);
-    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, historic, anchor.x, anchor.z, this.map.shoreProbes[0]);
+    const dock = this.findShoreSite(buildings.find((item) => item.id === starterDock)!, historic,
+      this.map.shoreProbes[0]?.tx ?? anchor.x, this.map.shoreProbes[0]?.tz ?? anchor.z, this.map.shoreProbes[0]);
     const dockBuilding: PlacedBuilding | null = dock ? { type: starterDock, x: dock.site.x, z: dock.site.z, rotation: dock.rotation } : null;
     const town = dock && !real
       ? { x: Math.round(dock.site.x / GRID_TILE_SIZE) - dock.direction.dx * 12, z: Math.round(dock.site.z / GRID_TILE_SIZE) - dock.direction.dz * 12 }
