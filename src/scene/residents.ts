@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { buildings, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
-import { citizenOrderBlock, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
+import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
 import { buildingIndexRemap } from "../logic/building-identity";
 import type { ResidentSave } from "../logic/world-save";
@@ -62,6 +63,8 @@ interface Resident {
   placard: THREE.Group;
   /** Demonstrating outside the palace right now. */
   protesting: boolean;
+  /** Homes (building indices) a policeman still has to walk past before going home. */
+  beat: number[];
 }
 
 export class Residents {
@@ -83,7 +86,11 @@ export class Residents {
   private lastConstructionSites: GameSnapshot["constructionSites"] | null = null;
   private lastCrewKey = "";
   private lastLifeMonth = -1;
-  private readonly officers = new Map<number, { person: Resident; retry: number }>();
+  /** Officers out on security orders; `staff` is the station employee it is, who leaves the street crowd meanwhile. */
+  private readonly officers = new Map<number, { person: Resident; retry: number; staff: number | null }>();
+  private lastMarchers: GameSnapshot["marchers"] | null = null;
+  /** Told the building ID each time an officer on the beat stops by a home. */
+  onPatrol: ((buildingId: number) => void) | null = null;
   private inspectedCitizen: number | null = null;
   private readonly tagGeometry = new THREE.OctahedronGeometry(0.23);
   // A downward-pointing arrow; colors are shared in 21 steps from red to green.
@@ -184,7 +191,9 @@ export class Residents {
           ? { buildingId: state.placed[person.visit.buildingIndex].id, course: schoolCourse(state.placed[person.visit.buildingIndex].type)! }
           : person.visit.type === "work" ? { buildingId: state.placed[person.visit.buildingIndex].id, profession: state.placed[person.visit.buildingIndex].type }
           : { buildingId: state.placed[person.visit.buildingIndex].id, need: person.visit.need } : null,
-        path: pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding, retreating: person.retreating,
+        // Beats are not saved: an officer out on one heads home after loading.
+        path: person.beat.length ? null : pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding,
+        retreating: person.beat.length ? false : person.retreating,
       })),
       officers: Array.from(this.officers, ([orderId, { person, retry }]) => ({
         orderId, x: person.model.position.x, z: person.model.position.z, stride: person.stride,
@@ -246,7 +255,8 @@ export class Residents {
       const order = state.citizenOrders.find((entry) => entry.id === saved.orderId);
       const target = order && people.get(order.citizenId);
       if (!order || !target) throw new Error("Saved officer references a missing order or citizen.");
-      const person = this.createPerson(order.id, target.plan, order.action === "eliminate" ? this.soldierUniform : this.policeUniform);
+      const staff = this.officerFor(state, order);
+      const person = this.createPerson(staff === null ? order.id : staff - 1, target.plan, order.action === "eliminate" ? this.soldierUniform : this.policeUniform);
       person.model.userData.citizenOrderId = order.id;
       person.model.position.set(saved.x, this.ground(saved.x, saved.z), saved.z);
       person.model.visible = true;
@@ -254,7 +264,7 @@ export class Residents {
       person.speed = 4;
       person.stride = saved.stride;
       person.path = saved.path?.map((tile) => ({ ...tile })) ?? null;
-      this.officers.set(order.id, { person, retry: saved.retry });
+      this.officers.set(order.id, { person, retry: saved.retry, staff });
       this.scene.add(person.model);
     }
     this.randomSeed = save.rngSeed;
@@ -267,6 +277,7 @@ export class Residents {
     this.syncSelection();
     if (this.lastPlaced === state.placed && this.lastPopulation === state.population
       && this.lastCitizenIds === state.citizenIds && this.lastPrisoners === state.prisoners && this.lastEdicts === state.activeEdicts && this.lastOrders === state.citizenOrders
+      && this.lastMarchers === state.marchers
       && this.lastWorkplaces === state.citizenWorkplaces && this.lastSchools === state.citizenSchools
       && this.lastWorkExperienceMode === state.workExperienceMode
       && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)
@@ -318,6 +329,7 @@ export class Residents {
     this.lastEdicts = state.activeEdicts;
     this.lastOrders = state.citizenOrders;
     this.lastWorkplaces = state.citizenWorkplaces;
+    this.lastMarchers = state.marchers;
     this.lastSchools = state.citizenSchools;
     this.lastWorkExperienceMode = state.workExperienceMode;
     this.lastConstructionSites = state.constructionSites;
@@ -396,6 +408,7 @@ export class Residents {
       const hair = person.model.userData.hair as THREE.Mesh | undefined;
       if (hair) hair.material = stage === "elder" ? this.grayHairMaterial : this.hairMaterial;
       if (routeChanged) {
+        person.beat = [];
         person.path = null;
         person.avoiding = false;
         person.retreating = false;
@@ -540,6 +553,7 @@ export class Residents {
   positionOf(citizenId: number): THREE.Vector3 | null {
     const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
     if (!person || (person.plan.home === null && !person.detained)) return null;
+    for (const officer of this.officers.values()) if (officer.staff === citizenId) return officer.person.model.position.clone();
     return person.inside === null ? person.model.position.clone()
       : this.buildingModel(person.inside).getWorldPosition(new THREE.Vector3());
   }
@@ -628,9 +642,16 @@ export class Residents {
         events.push(person.visit);
         person.visit = null;
       }
+      const offShift = work !== null && person.inside === work && person.insideRole === "staff" && state.placed[work].type === "police-station";
       if (person.inside !== null && !this.exitBuilding(person, state)) {
         person.wait = 0.3;
         return;
+      }
+      // After a spell at the station, policemen walk a beat past nearby homes before going home.
+      if (offShift && (person.plan.march ?? null) === null) {
+        person.step = 2;
+        person.path = null;
+        person.beat = patrolBeat(state, work, person.model.userData.citizenId, currentMonthIndex(state)).filter((index) => !person.unreachable.has(index));
       }
       if (person.path === null && person.step === 3) {
         person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
@@ -639,10 +660,13 @@ export class Residents {
       const site = person.plan.site ?? null;
       const march = person.plan.march ?? null;
       const route = [home, march ?? school ?? site ?? work ?? home, home, service ?? home];
+      const stop = person.beat.length ? person.beat[0] : null;
+      if (stop !== null) route[person.step] = stop;
       if (person.path === null) {
         const buildingIndex = route[person.step];
         const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
         if (!roaming && person.unreachable.has(buildingIndex)) {
+          if (stop !== null) { person.beat.shift(); return; }
           person.step = (person.step + 1) % route.length;
           person.wait = 1;
           return;
@@ -726,6 +750,7 @@ export class Residents {
               if (building.id !== undefined) this.onUnreachable?.(building.id);
             }
             if (!roaming) person.unreachable.add(buildingIndex);
+            if (stop !== null) { person.beat.shift(); return; }
             person.step = (person.step + 1) % route.length;
             person.wait = 1;
             return;
@@ -764,6 +789,15 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
+            if (stop !== null) {
+              // Stands watch outside for a moment, then walks on to the next stop.
+              person.beat.shift();
+              person.avoiding = false;
+              person.wait = 2 + this.random() * 2;
+              person.model.rotation.y = this.siteFacing(this.bounds[stop], person.model.position);
+              this.onPatrol?.(state.placed[stop].id);
+              return;
+            }
             const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
             const housing = buildings.find((item) => item.id === state.placed[arrivedAt].type)!.housing > 0;
             const canEnter = !roaming && (arrivedAt === home ? housing : !housing);
@@ -998,6 +1032,34 @@ export class Residents {
     return traveled;
   }
 
+  private employedAt(state: GameSnapshot, citizenId: number, buildingIndex: number) {
+    return state.citizenWorkplaces[citizenId] === state.placed[buildingIndex]?.id
+      && !state.prisoners.some((entry) => entry.citizenId === citizenId);
+  }
+
+  /** The station employee sent on an order (someone already at the station if possible), or null when staffing is pooled. */
+  private officerFor(state: GameSnapshot, order: CitizenOrder): number | null {
+    if (state.employmentMode !== "individual") return null;
+    const taken = new Set(Array.from(this.officers.values(), (officer) => officer.staff));
+    const marching = new Set(state.marchers);
+    const staff = this.people.filter((person) => {
+      const id = person.model.userData.citizenId as number;
+      return id !== order.citizenId && !taken.has(id) && !marching.has(id) && person.plan.home !== null && this.employedAt(state, id, order.source);
+    }).sort((a, b) => Number(b.inside === order.source) - Number(a.inside === order.source) || a.model.userData.citizenId - b.model.userData.citizenId);
+    return staff.length ? staff[0].model.userData.citizenId : null;
+  }
+
+  /** Keeps the employee out of the street crowd while their officer figure is on the job; they reappear at the station after. */
+  private keepOnDuty(state: GameSnapshot, order: CitizenOrder, officer: { staff: number | null }) {
+    if (officer.staff === null) return;
+    const person = this.people.find((entry) => entry.model.userData.citizenId === officer.staff);
+    if (!person || !this.employedAt(state, officer.staff, order.source)) { officer.staff = null; return; }
+    if (person.inside !== order.source) {
+      person.beat = [];
+      this.holdInside(officer.staff, order.source, 1);
+    } else person.wait = Math.max(person.wait, 1);
+  }
+
   private updateOrders(delta: number, state: GameSnapshot): CitizenOrderEvent[] {
     const events: CitizenOrderEvent[] = [];
     if (delta <= 0 || state.paused || state.gameOver) return events;
@@ -1008,6 +1070,8 @@ export class Residents {
       };
       if (busy.has(order.source)) { status("queued"); continue; }
       busy.add(order.source);
+      const onDuty = this.officers.get(order.id);
+      if (onDuty) this.keepOnDuty(state, order, onDuty);
       const blocked = citizenOrderBlock(state, order);
       if (blocked) { status(blocked); continue; }
       const target = this.people.find((person) => person.model.userData.citizenId === order.citizenId);
@@ -1018,13 +1082,16 @@ export class Residents {
       if (!officer) {
         const point = this.findSpawnPoint(state, order.source, 32);
         if (!point) { status("blocked"); continue; }
-        const person = this.createPerson(order.id, target.plan, order.action === "eliminate" ? this.soldierUniform : this.policeUniform);
+        // One of the station's own employees goes, wearing their own face.
+        const staff = this.officerFor(state, order);
+        const person = this.createPerson(staff === null ? order.id : staff - 1, target.plan, order.action === "eliminate" ? this.soldierUniform : this.policeUniform);
         person.model.userData.citizenOrderId = order.id;
         person.model.position.set(point.x, this.ground(point.x, point.z), point.z);
         person.model.visible = true;
         person.hat.visible = true;
         person.speed = 4;
-        officer = { person, retry: 0 };
+        officer = { person, retry: 0, staff };
+        this.keepOnDuty(state, order, officer);
         this.officers.set(order.id, officer);
         this.scene.add(person.model);
       }
@@ -1333,6 +1400,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [] };
   }
 }

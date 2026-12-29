@@ -284,6 +284,9 @@ $2–$10 of their cash. A staffed police station solves up to 60% of cases next 
 fading over about 15 tiles; solved cases return the money and give the thief a
 criminal record. Unsolved robberies cost the victim respect and show in their thoughts;
 the Almanac reports last month's robberies and police stations their area's record.
+After each spell at the station policemen walk a beat past up to three homes nearby,
+rough or neglected streets first; robberies are half as likely around those homes that
+month and the next. Security orders are carried out by one of the station's own staff.
 
 **Rebels, strikes and coups build up.** The most disaffected adults (respect below
 20, belonging to a faction that dislikes you, and without young children) may leave

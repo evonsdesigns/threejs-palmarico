@@ -381,7 +381,8 @@ stock is conserved and revenue is credited exactly once.
 
 - [x] Add spatial crime/liberty effects and actual police patrols/incidents.
   Neighborhood crime and liberty affect residents; robberies are individual incidents
-  solved by nearby staffed police. Officers are not yet drawn walking patrol routes.
+  solved by nearby staffed police. Policemen walk a beat past up to three nearby homes
+  after each spell at the station; robberies are halved there for a month or so.
 - [x] Replace anonymous rebel counts with persistent rebel identities, recruitment,
   hideouts and on-map raids/conflicts.
   Disaffected citizens leave for a visible jungle hideout as named rebels; soldiers and
@@ -392,7 +393,8 @@ stock is conserved and revenue is credited exactly once.
   two months. When workers talk of a strike, and during one, up to 12–24 of the most
   disgruntled citizens march on the palace with placards and demonstrate outside it.
 - [ ] Use actual employed officers/soldiers for dispatched orders and military duty.
-  Current dispatch units stand in for pooled security staffing.
+  Arrest, capture and eliminate orders are now carried out by one of the station's own
+  employees, who is off the streets meanwhile. Soldiers' military duty is still pooled.
 - [ ] Extend existing targeted orders with resistance/escape, escorted detention and
   appropriate reactions from witnesses and relatives.
 - [x] Tie amnesty and reintegration to individual rebels and improved conditions.

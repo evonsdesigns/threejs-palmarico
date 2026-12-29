@@ -12,7 +12,7 @@ import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEduca
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
-import { advanceCrime, crimeLogEntries, type CrimeIncident } from "./crime";
+import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from "./crime";
 import { applyLeader, flawFunding, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
@@ -579,6 +579,8 @@ export interface GameSnapshot {
   neglect: Record<"health" | "religion" | "entertainment", number>;
   /** Citizens marching on the palace this month during unrest (see `chooseMarchers`). Never saved; rechosen on load. */
   marchers: number[];
+  /** Homes (building ID) an officer's beat has passed, and the month it last did. Never saved. */
+  patrolled: Record<number, number>;
   /** Former citizens hiding in the jungle with the rebels (islands with personal politics). */
   rebelBand: Rebel[];
   /** Protest and coup pressure, and any general strike under way. */
@@ -1011,7 +1013,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1057,6 +1059,17 @@ export class GameState {
     this.update({ laborersOnSite: next });
   }
 
+  /** An officer on the beat stopped by this building: homes around it are safer for a while. */
+  recordPatrol(buildingId: number) {
+    const stop = this.state.placed.find((building) => building.id === buildingId);
+    if (!stop || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const near = this.state.placed.filter((building) => isHome(building.type) && Math.hypot(building.x - stop.x, building.z - stop.z) <= patrolRadius);
+    if (near.every((building) => this.state.patrolled[building.id] === month)) return;
+    const recent = Object.entries(this.state.patrolled).filter(([, at]) => at >= month - 1);
+    this.update({ patrolled: { ...Object.fromEntries(recent), ...Object.fromEntries(near.map((building) => [building.id, month])) } });
+  }
+
   /** The map changed, so every building is worth trying to reach again. */
   clearUnreachable() {
     if (this.state.unreachableBuildings.length) this.update({ unreachableBuildings: [] });
@@ -1089,7 +1102,7 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null,
+      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, patrolled: {},
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
