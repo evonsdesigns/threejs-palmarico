@@ -34,6 +34,8 @@ export interface MapDefinition {
   /** Where the starting dock is searched for first; the default probes follow. */
   shoreProbes: ShoreProbe[];
   landmarks: MapLandmark[];
+  /** How thickly groves stand on open ground (0–1), where the land is mostly cleared of jungle. */
+  groves?: number;
   create(): Terrain;
 }
 
@@ -179,6 +181,7 @@ export const mapDefinitions: Record<MapId, MapDefinition> = {
       { type: "colonial-fort", tx: sjMorro.tx, tz: sjMorro.tz },
       { type: "colonial-fort", tx: sjCristobal.tx, tz: sjCristobal.tz },
     ],
+    groves: 0.42,
     create: () => createSanJuan(),
   },
   "st-thomas": {

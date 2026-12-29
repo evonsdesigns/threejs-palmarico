@@ -1152,7 +1152,7 @@ class GameScene {
   private addTrees() {
     const footprints = game.getSnapshot().placed.map(buildingFootprint);
     const trees = scatterTrees(this.terrain, (x, z) => Math.hypot(x, z) < 30
-      || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 3))).map(({ tileX, tileZ, description }, instance) => {
+      || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 3)), this.custom ? 0 : this.map.groves).map(({ tileX, tileZ, description }, instance) => {
       this.terrain.lockTile(tileX, tileZ);
       const tree = new THREE.Vector2(description.x, description.z);
       this.treeSlots.set(tree, { instance, tileX, tileZ });

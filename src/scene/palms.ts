@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GRID_TILE_SIZE } from "../logic/grid";
-import type { Terrain } from "../logic/terrain";
+import { createNoise, type Terrain } from "../logic/terrain";
 
 export type TreeKind = "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
 export type TreePosition = { x: number; y: number; z: number; seed: number; kind: TreeKind };
@@ -193,14 +193,20 @@ export function treeKindForTerrain(terrain: string, value: number): TreeKind {
   return value < 0.3 ? "palm" : value < 0.45 ? "fan-palm" : value < 0.85 ? "broadleaf" : "tall-broadleaf";
 }
 
-/** Where trees grow: dense in jungle, scattered on grass and along the beach. */
-export function scatterTrees(terrain: Terrain, blocked: (x: number, z: number) => boolean = () => false) {
+/**
+ * Where trees grow: dense in jungle, scattered on grass and along the beach. `groves` adds
+ * clumps of trees this thick on open ground, with clearings between them.
+ */
+export function scatterTrees(terrain: Terrain, blocked: (x: number, z: number) => boolean = () => false, groves = 0) {
+  const noise = createNoise(727);
+  const open = { grass: 1, dirt: 0.5 } as Partial<Record<string, number>>;
   const trees: { tileX: number; tileZ: number; description: TreePosition }[] = [];
   const density = { jungle: 0.34, grass: 0.03, sand: 0.05 } as Partial<Record<string, number>>;
   for (let tz = -terrain.half; tz < terrain.half; tz++) {
     for (let tx = -terrain.half; tx < terrain.half; tx++) {
       const type = terrain.tileType(tx, tz)!;
-      const chance = density[type] ?? 0;
+      const thicket = groves && open[type] ? THREE.MathUtils.smoothstep(noise(tx * 0.11, tz * 0.11), -0.05, 0.35) : 0;
+      const chance = (density[type] ?? 0) + groves * (open[type] ?? 0) * (0.12 + 0.88 * thicket);
       const seed = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453) % 1;
       if (seed >= chance) continue;
       const jitter = seed / chance;

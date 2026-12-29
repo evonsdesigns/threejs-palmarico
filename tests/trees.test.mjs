@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { createTreeGrove, treeKindForTerrain } from "../src/scene/palms.ts";
+import { createMapTerrain, mapDefinitions } from "../src/logic/maps.ts";
+import { scatterTrees } from "../src/scene/palms.ts";
 
 test("terrain distributes palms, fan palms and broadleaf trees", () => {
   const kinds = new Set(Array.from({ length: 100 }, (_, i) => treeKindForTerrain("jungle", i / 100)));
@@ -39,4 +41,16 @@ test("clearing a tree hides only its own instances, regardless of species", () =
   mesh.getMatrixAt(1, other);
   assert.deepEqual(other.elements, before.elements);
   assert.throws(() => grove.remove(99), /missing tree/);
+});
+
+test("groves add trees to open ground on Old San Juan and leave clearings", () => {
+  const terrain = createMapTerrain("old-san-juan");
+  const { groves } = mapDefinitions["old-san-juan"];
+  const onGrass = (trees) => trees.filter((tree) => terrain.tileType(tree.tileX, tree.tileZ) === "grass").length;
+  const bare = scatterTrees(terrain);
+  const grown = scatterTrees(terrain, undefined, groves);
+  assert.ok(onGrass(grown) > onGrass(bare) * 3);
+  assert.equal(grown.length - bare.length, grown.filter((tree) => ["grass", "dirt"].includes(terrain.tileType(tree.tileX, tree.tileZ))).length
+    - bare.filter((tree) => ["grass", "dirt"].includes(terrain.tileType(tree.tileX, tree.tileZ))).length, "jungle and beach are unchanged");
+  assert.deepEqual(scatterTrees(terrain, undefined, groves), grown, "the same trees every time");
 });
