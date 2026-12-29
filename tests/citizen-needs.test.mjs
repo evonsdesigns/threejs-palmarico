@@ -7,7 +7,7 @@ import { electionSupport } from "../src/logic/elections.ts";
 
 function island() {
   const game = new GameState();
-  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
   return game;
 }

@@ -1,7 +1,7 @@
-import { buildingEffects } from "./building-effects";
+import { definitionOf, effectOf } from "./building-form";
 import { constructionCrews } from "./construction";
 import { currentMonthIndex } from "./edicts";
-import { buildings, missingRequirement, planCitizenAssignments, type GameSnapshot } from "./game";
+import { missingRequirement, planCitizenAssignments, type GameSnapshot } from "./game";
 import { buildingRent, isHome } from "./housing";
 import { commodityLabels, finishedStock, isFactory, type Commodity } from "./inventory";
 import { treesPerLoad } from "./resources";
@@ -30,8 +30,8 @@ export interface BuildingStatus {
 export function buildingStatus(state: GameSnapshot, index: number): BuildingStatus {
   const building = state.placed[index];
   if (!building) throw new Error("Cannot describe a missing building.");
-  const definition = buildings.find((item) => item.id === building.type)!;
-  const effect = buildingEffects[building.type];
+  const definition = definitionOf(building);
+  const effect = effectOf(building);
   const month = currentMonthIndex(state);
   const issues: BuildingIssue[] = [];
   const finish = (fallback: string): BuildingStatus => {

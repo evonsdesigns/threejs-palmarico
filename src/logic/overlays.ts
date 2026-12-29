@@ -1,4 +1,6 @@
-import { buildings, buildingUpkeep, type BuildingType, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
+import { isPlant } from "./landscaping";
+import { definitionOf as definition } from "./building-form";
+import { buildingUpkeep, type BuildingType, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
 import { buildingEffects } from "./building-effects";
 import { GRID_TILE_SIZE } from "./grid";
 import { citizenNeedIds, citizenServiceNeeds } from "./citizen-needs";
@@ -40,7 +42,6 @@ export const jobRadius = 90;
 /** Monthly profit that shows as fully green (or, negative, fully red). */
 export const profitScale = 300;
 
-const definition = (building: PlacedBuilding) => buildings.find((item) => item.id === building.type)!;
 const providerCache = new WeakMap<object, PlacedBuilding[][]>();
 
 /** Operating providers for each citizen need, cached per snapshot. */
@@ -83,7 +84,7 @@ export function profitScore(state: OverlayState, x: number, z: number): number |
   });
   if (index < 0) return null;
   const building = state.placed[index];
-  if (building.type === "road") return null;
+  if (building.type === "road" || isPlant(building.type)) return null;
   const profit = (state.buildingIncome?.[index] ?? 0) - (building.underConstruction ? 0 : buildingUpkeep(building)) - (state.buildingPayroll?.[index] ?? 0);
   return clamp01(0.5 + profit / profitScale / 2);
 }

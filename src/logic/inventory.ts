@@ -208,7 +208,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   // then everything else to the Dock.
   const operating = (type: BuildingType) => state.placed.flatMap((building, index) => building.type === type && built[index]
     && !state.modifiers.closedBuildingTypes.includes(type) ? [index] : []);
-  const docks = operating("dock");
+  const docks = operating("dock").filter((index) => !hasPolicy(state.placed[index], "passengers"));
   const airports = operating("airport");
   const inbound: Inventories = Object.fromEntries(Object.entries(state.inbound).map(([id, stock]) => [id, { ...stock }]));
   const inboundOf = (id: number) => (inbound[id] ??= {});

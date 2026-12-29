@@ -76,7 +76,8 @@ test("censored outlets do not raise liberty, elite training costs some, and gas 
   const standard = rate({ type: "police-station", x: 0, z: 0 });
   const elite = rate({ type: "police-station", x: 0, z: 0, policy: "elite" });
   assert.ok(elite.ratings.crime < standard.ratings.crime && elite.ratings.liberty < standard.ratings.liberty);
-  assert.equal(rate({ type: "electric-power-plant", x: 0, z: 0, policy: "gas" }).pollution, 4);
+  const litter = rate({ type: "house", x: 0, z: 0 }).pollution;
+  assert.ok(Math.abs(rate({ type: "electric-power-plant", x: 0, z: 0, policy: "gas" }).pollution - litter - 4) < 1e-9);
 });
 
 test("clinics cover people under their policy", () => {

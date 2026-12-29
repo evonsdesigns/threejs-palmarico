@@ -112,34 +112,60 @@ test("political history records monthly support, policy decisions and why suppor
   assert.deepEqual(parseGameSave(structuredClone(save)).state.policyLog, save.state.policyLog);
 });
 
-test("edicts reach people: Social Security pays real benefits, Conscription drafts the jobless, Book BBQ chills intellectuals", async () => {
-  const { conscripts, socialSecurityPayments, unemploymentBenefit } = await import("../src/logic/politics.ts");
+test("Social Security pays retirees and students two thirds of the average wage, not the jobless", async () => {
+  const { pensionShare, socialSecurityPayments } = await import("../src/logic/politics.ts");
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", money: 50000, population: 16 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, factionAdjustments: { militarists: 100, religious: 100 } });
+  const [retiree] = game.getSnapshot().citizenIds;
+  const jobless = game.getSnapshot().citizenIds.find((id) => id !== retiree && game.getSnapshot().citizenWorkplaces[id] === null);
+  const loaded = edited(game, (state) => {
+    state.citizenProfiles[retiree].bornAt = state.year * 12 + state.month - 1 - 70 * 12;
+    state.citizenWorkplaces[retiree] = null;
+  });
+  assert.equal(loaded.issueEdict("social-security"), null);
+  const state = loaded.getSnapshot();
+  const wages = state.citizenIds.flatMap((id) => state.citizenWorkplaces[id] === null ? [] : [state.placed.find((building) => building.id === state.citizenWorkplaces[id]).wage ?? 10]);
+  const payments = socialSecurityPayments(state);
+  assert.ok(wages.length > 0);
+  assert.ok(payments[retiree] > 0 && payments[retiree] < 50 * pensionShare);
+  assert.equal(payments[jobless], undefined);
+  loaded.advanceMonth();
+  assert.ok(loaded.getSnapshot().ledgerHistory.at(-1).entries.edicts <= -payments[retiree], "pensions are edict spending");
+});
+
+test("Conscription fills empty military posts for five years, schooled or not", async () => {
+  const { conscripts, draftMonths } = await import("../src/logic/politics.ts");
   const game = new GameState();
   game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", money: 50000 });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, factionAdjustments: { militarists: 100, religious: 100 } });
-  let state = game.getSnapshot();
-  const jobless = state.citizenIds.filter((id) => state.citizenWorkplaces[id] === null && state.citizenSchools[id] === null);
-  assert.ok(jobless.length > 0, "the farm cannot employ all eight founders");
-  assert.equal(game.issueEdict("social-security"), null);
-  state = game.getSnapshot();
-  const payments = socialSecurityPayments(state);
-  assert.equal(payments[jobless[0]], unemploymentBenefit);
-  const cash = state.citizenProfiles[jobless[0]].wealth;
-  game.advanceMonth();
-  const after = game.getSnapshot();
-  if (after.citizenWorkplaces[jobless[0]] === null && after.citizenSchools[jobless[0]] === null) {
-    assert.ok(after.citizenProfiles[jobless[0]].wealth >= cash + unemploymentBenefit - 1e-9, "benefits land in the citizen's own cash");
-  }
-  assert.ok(after.ledgerHistory.at(-1).entries.edicts < 0, "benefits are booked as edict spending");
-  const before = citizenBeliefs(after, jobless[0]).militarists;
+  assert.equal(game.place("armory", 0, 80), true);
+  assert.equal(game.place("guard-station", 80, 0), true);
+  assert.equal(game.place("army-base", 0, 160), true);
+  assert.equal(conscripts(game.getSnapshot()).length, 0);
   assert.equal(game.issueEdict("conscription"), null);
-  const drafted = game.getSnapshot();
-  assert.equal(conscripts(drafted), drafted.citizenIds.filter((id) => drafted.citizenWorkplaces[id] === null && drafted.citizenSchools[id] === null).length);
-  if (drafted.citizenWorkplaces[jobless[0]] === null) assert.ok(citizenBeliefs(drafted, jobless[0]).militarists > before - 1e-9);
-  assert.equal(drafted.modifiers.militaryBonus, conscripts(drafted), "the flat bonus is replaced by actual draftees");
-  const scholar = drafted.citizenIds.find((id) => drafted.citizenProfiles[id].education === "college");
-  const intellect = citizenBeliefs(drafted, scholar).intellectuals;
+  const state = game.getSnapshot();
+  const drafted = conscripts(state);
+  assert.ok(drafted.length > 0);
+  for (const id of drafted) {
+    const { draft } = state.citizenProfiles[id];
+    assert.equal(draft.until, state.year * 12 + state.month - 1 + draftMonths);
+    assert.equal(state.citizenWorkplaces[id], draft.buildingId);
+    assert.ok(["guard-station", "army-base"].includes(state.placed.find((building) => building.id === draft.buildingId).type));
+  }
+  const save = JSON.parse(JSON.stringify(game.createSave()));
+  const loaded = new GameState();
+  loaded.restoreSave(save);
+  assert.deepEqual(conscripts(loaded.getSnapshot()), drafted);
+});
+
+test("Book BBQ halves intellectual conviction", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", money: 50000 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, factionAdjustments: { religious: 100 } });
   assert.equal(game.place("church", 0, 60), true);
+  const before = game.getSnapshot();
+  const scholar = before.citizenIds.find((id) => before.citizenProfiles[id].education === "college");
   assert.equal(game.issueEdict("book-bbq"), null);
-  assert.ok(Math.abs(citizenBeliefs(game.getSnapshot(), scholar).intellectuals - intellect * 0.5) < 1e-9);
+  assert.ok(Math.abs(citizenBeliefs(game.getSnapshot(), scholar).intellectuals - citizenBeliefs(before, scholar).intellectuals * 0.5) < 1e-9);
 });

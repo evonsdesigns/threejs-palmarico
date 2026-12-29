@@ -42,7 +42,7 @@ export const upgradeDefinitions: readonly UpgradeDefinition[] = [
   { id: "skylights", building: ["cigar-factory", "jewelry-factory"], name: "Skylights", cost: 3000, satisfaction: 15, description: "A brighter workshop: +15 job satisfaction." },
   { id: "jewelers-guild", building: ["jewelry-factory"], name: "Jeweler's Guild", cost: 5000, experience: 1.5, description: "Jewelers learn the trade 50% faster." },
   { id: "finishing-shop", building: ["jewelry-factory"], name: "Finishing Shop", cost: 16000, power: 10, value: 1.2, description: "Makes fine jewelry, worth 20% more. Needs 10 MW." },
-  { id: "mulching-machinery", building: ["lumber-mill", "furniture-factory", "rum-distillery"], name: "Mulching Machinery", cost: 10000, power: 15, output: 1.2, description: "+20% worker production. Needs 15 MW." },
+  { id: "mulching-machinery", building: ["lumber-mill", "rum-distillery"], name: "Mulching Machinery", cost: 10000, power: 15, output: 1.2, description: "+20% worker production. Needs 15 MW." },
   { id: "flash-freezer", building: ["cannery"], name: "Flash Freezer", cost: 3500, power: 10, value: 1.25, description: "Turns coffee into freeze-dried coffee, worth 25% more. Needs 10 MW." },
   { id: "packing-house", building: ["cannery"], name: "Packing House", cost: 3000, output: 1.25, description: "+25% output." },
   { id: "climate-control", building: ["cigar-factory"], name: "Climate Control", cost: 4000, power: 10, input: 0.8, description: "20% less tobacco per load of cigars. Needs 10 MW." },
@@ -51,6 +51,10 @@ export const upgradeDefinitions: readonly UpgradeDefinition[] = [
   { id: "power-saw", building: ["lumber-mill"], name: "Power Saw", cost: 4000, power: 10, output: 1.3, description: "+30% output. Needs 10 MW." },
   { id: "log-debarker", building: ["lumber-mill"], name: "Log Debarker", cost: 2500, output: 1.25, input: 1.1, description: "+25% output, using 10% more logs." },
   { id: "sawdust-burner", building: ["lumber-mill"], name: "Sawdust Burner", cost: 1500, pollution: 0.5, description: "Halves the mill's pollution." },
+  { id: "exhaust-fans", building: ["furniture-factory"], name: "Exhaust Fans", cost: 5000, power: 5, satisfaction: 15, description: "Clears the sawdust: +15 job satisfaction. Needs 5 MW." },
+  { id: "machining-center", building: ["furniture-factory"], name: "Machining Center", cost: 8000, power: 15, output: 1.4, description: "+40% output. Needs 15 MW." },
+  { id: "enhanced-terminal", building: ["airport"], name: "Enhanced Terminal", cost: 6000, description: "25% more tourists, who arrive in a better mood." },
+  { id: "control-tower", building: ["airport"], name: "Control Tower", cost: 8000, power: 10, description: "50% more tourists. Needs 10 MW." },
 ];
 
 export const upgradeIds = upgradeDefinitions.map((upgrade) => upgrade.id);

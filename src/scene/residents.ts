@@ -1,3 +1,4 @@
+import { isPlant } from "../logic/landscaping";
 import * as THREE from "three";
 import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
@@ -359,6 +360,8 @@ export class Residents {
           this.roadTiles.add(`${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`);
           this.roadIndex.set(bounds, bounds);
         }
+        // Gardens are open to all; only solid buildings turn walkers aside.
+        else if (isPlant(site.type)) return;
         // People still come and go among the shacks on a lot that has not been cleared.
         else if (!occupiedLots.has(site.id)) this.obstacles.set(bounds, bounds);
       });

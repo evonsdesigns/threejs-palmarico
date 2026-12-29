@@ -7,7 +7,7 @@ import { factionIds } from "../src/logic/island.ts";
 
 function island() {
   const game = new GameState();
-  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
   return game;
 }
@@ -231,18 +231,22 @@ test("an opponent who emigrates before a queued elimination is replaced without 
 test("another defeat on election day cannot be overwritten by an election victory", () => {
   const game = island();
   assert.equal(game.issueEdict("early-elections"), null);
-  advance(game, 11);
+  advance(game, 5);
+  // American gunboats patrol for six months before the landing, which falls on election day.
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, superpowerAdjustments: { us: -100 } });
+  advance(game, 6);
+  assert.notEqual(game.getSnapshot().gunboats.us, null);
+  assert.equal(game.getSnapshot().gameOver, null);
   assert.equal(game.respondElection("fair"), null);
-  game.setSimulationModifiers({ superpowerAdjustments: { us: -100 } });
   game.advanceMonth();
-  assert.match(game.getSnapshot().gameOver, /invaded/i);
+  assert.match(game.getSnapshot().gameOver, /marines have landed/i);
   assert.equal(game.getSnapshot().lastElectionResult, null);
   assert.equal(game.getSnapshot().notice, game.getSnapshot().gameOver);
 
   const defeated = island();
   defeated.setSimulationModifiers({ superpowerAdjustments: { us: -100 } });
-  defeated.advanceMonth();
+  advance(defeated, 7);
   const before = defeated.getSnapshot();
-  assert.match(defeated.issueEdict("early-elections"), /invaded/i);
+  assert.match(defeated.issueEdict("early-elections"), /marines have landed/i);
   assert.equal(defeated.getSnapshot(), before);
 });

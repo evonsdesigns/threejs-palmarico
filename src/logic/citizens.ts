@@ -1,3 +1,4 @@
+import { dungeonCells } from "./building-form";
 import { isFemale } from "./households";
 import { evictionMonths, evictionRespect, type GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
@@ -52,8 +53,8 @@ export function citizenOrderBlock(state: GameSnapshot, order: CitizenOrder): "wa
   const destination = order.destination;
   if (destination === null) throw new Error("A detention order has no reserved facility.");
   const type = order.action === "arrest" ? "prison" : "colonial-fort";
-  if (state.placed[destination]?.type !== type) return "waiting-for-cell";
-  const capacity = type === "prison" ? Math.floor(8 * state.buildingStaffing[destination]) : 4;
+  if (state.placed[destination]?.type !== type || type === "colonial-fort" && state.placed[destination].development !== "dungeon") return "waiting-for-cell";
+  const capacity = type === "prison" ? Math.floor(8 * state.buildingStaffing[destination]) : Math.ceil(dungeonCells * state.buildingStaffing[destination]);
   const occupied = state.prisoners.filter((entry) => entry.buildingIndex === destination).length;
   const ahead = state.citizenOrders.filter((entry) => entry.destination === destination && entry.id < order.id).length;
   return occupied + ahead < capacity ? null : "waiting-for-cell";
@@ -94,6 +95,10 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const programs = programsFor(state, citizenId);
   const broadcast = mediaRespect(programs);
   const openness = mediaLiberty(programs);
+  // Anyone who has been to the pictures lately and sat through El Presidente's own.
+  const film = needs.lastVisits.entertainment;
+  const homeMovie = film?.buildingType === "movie-theater" && month - film.month <= 3
+    && state.placed.some((building) => building.id === film.buildingId && hasPolicy(building, "home-movies")) ? 10 : 0;
   const libertyNews = Math.round(openness / 8 * priorities.liberty);
   const leaderRespect = (state.modifiers.womensRespect && isFemale(citizenId) ? state.modifiers.womensRespect : 0)
     + (state.modifiers.unschooledRespect && state.citizenProfiles[citizenId].education === "none" ? state.modifiers.unschooledRespect : 0);
@@ -116,6 +121,7 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
     ...(outrage && outrageChange ? [{ label: outrage.cause === "relative" ? "Security came for a relative" : "Saw security take someone", respect: outrageChange, months: outrage.month + outrageMonths - month }] : []),
     ...(leaderRespect ? [{ label: "El Presidente's character", respect: leaderRespect, months: null }] : []),
+    ...(homeMovie ? [{ label: "Saw your home movies", respect: homeMovie, months: null }] : []),
     ...(broadcast ? [{ label: "State broadcasts", respect: broadcast, months: null }] : []),
     ...(libertyNews ? [{ label: "Free news", respect: libertyNews, months: null }] : []),
     ...(evictionChange ? [{ label: "Evicted from home", respect: evictionChange, months: evictionLeft }] : []),

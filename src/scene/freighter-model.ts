@@ -263,7 +263,7 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
  * two rippling Kelvin arms spreading out behind, and faint transverse swells between them.
  * The foam pattern moves with `uTime`, so the water never looks frozen.
  */
-function wakeMaterial() {
+export function wakeMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uSpeed: { value: 0 } },

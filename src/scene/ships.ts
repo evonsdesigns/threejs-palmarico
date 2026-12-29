@@ -1,3 +1,4 @@
+import { hasPolicy } from "../logic/building-policies";
 import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
@@ -136,7 +137,7 @@ export class Freighters {
       return charted.get(key)!;
     };
     state.placed.forEach((building, index) => {
-      if (building.type !== "dock" || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
+      if (building.type !== "dock" || hasPolicy(building, "passengers") || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
       // A ship already on its way collects this month's sale too, so ships never queue up.
       if (this.callersAt(building.id).some((caller) => caller.loaded === 0)) return;
       const rotation = building.rotation ?? 0;
@@ -190,6 +191,14 @@ export class Freighters {
       }
       this.show(ship);
     }
+  }
+
+  /** Where the ships at sea or in port will be `ahead` seconds from now. */
+  positionsAt(ahead: number): SeaPoint[] {
+    return this.ships.flatMap((ship) => {
+      const pose = poseAt(ship, ship.clock + ahead);
+      return pose ? [{ x: pose.position.x, z: pose.position.z }] : [];
+    });
   }
 
   /** Moves the model to where the ship is on its visit; hidden while it waits out at sea. */

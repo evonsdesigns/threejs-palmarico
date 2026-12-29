@@ -1,8 +1,9 @@
-import { buildingEffects } from "./building-effects";
+import { isPlant, maxLocalPlanting, plantBeauty, plantingBeauty } from "./landscaping";
+import { effectOf } from "./building-form";
 import type { BuildingType, GameSnapshot, PlacedBuilding } from "./game";
 import { homeQuality } from "./housing";
 import { smokeDrift, windVector } from "./climate";
-import { trainingFactor } from "./building-policies";
+import { policyCrime, trainingFactor } from "./building-policies";
 import { basePollution, pollutionFactor } from "./pollution";
 
 /**
@@ -54,6 +55,7 @@ export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude =
   let police = 0;
   let pollution = 0;
   let beauty = 0;
+  let planting = 0;
   let pressure = 0;
   const wind = state.wind === null || state.wind === undefined ? { x: 0, z: 0 } : windVector(state.wind);
   state.placed.forEach((building, other) => {
@@ -65,12 +67,14 @@ export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude =
     const smoke = falloff(Math.hypot(building.x + wind.x * smokeDrift - home.x, building.z + wind.z * smokeDrift - home.z), neighborhoodRadius);
     pollution += (basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating) * smoke;
     if (near > 0) {
-      crime += (crimeSources[building.type] ?? 0) * near;
-      beauty += ((buildingEffects[building.type].beauty ?? 0) - overgrazed * (1 - (building.pasture ?? 1))) * near;
-      pressure += (securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating * trainingFactor(building));
+      crime += Math.max(0, (crimeSources[building.type] ?? 0) + policyCrime(building) * operating) * near;
+      if (isPlant(building.type)) planting += plantBeauty[building.type] * near;
+      else beauty += ((effectOf(building).beauty ?? 0) - overgrazed * (1 - (building.pasture ?? 1))) * near;
+      pressure += (building.development === "dungeon" ? 6 : securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating * trainingFactor(building));
     }
     police += (policing[building.type] ?? 0) * trainingFactor(building) * falloff(distance, policingRadius) * operating;
   });
+  beauty += plantingBeauty(planting, maxLocalPlanting);
   crime = Math.max(0, crime - police);
   const round = (value: number) => Math.round(value * 10) / 10;
   return { crime: round(crime), pollution: round(pollution), beauty: round(beauty), environment: round(beauty - pollution), liberty: pressure > 0 ? -round(pressure) : 0 };

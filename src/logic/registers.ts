@@ -1,3 +1,4 @@
+import { definitionOf } from "./building-form";
 import { buildings, planCitizenAssignments, type GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { citizenAge } from "./citizen-profiles";
@@ -97,7 +98,7 @@ export function buildingRows(state: GameSnapshot): RegisterRow[] {
     }
   }
   return state.placed.map((building, index) => {
-    const definition = buildings.find((item) => item.id === building.type)!;
+    const definition = definitionOf(building);
     const income = state.buildingIncome[index] ?? 0;
     const costs = (building.underConstruction ? 0 : buildingUpkeep(building)) + (state.buildingPayroll[index] ?? 0);
     const workers = state.employmentMode === "individual" ? assigned.get(building.id) ?? 0 : Math.round((state.buildingStaffing[index] ?? 0) * definition.jobs);
@@ -121,7 +122,7 @@ export function touristRows(state: GameSnapshot): RegisterRow[] {
       id: tourist.id,
       cells: {
         name: `Visitor ${tourist.id} from ${tourist.origin}`,
-        class: touristClassLabel(tourist.touristClass),
+        class: touristClassLabel(tourist.touristClass, tourist.kind),
         lodging: lodging === undefined ? "None" : nameOf(state.placed[lodging].type),
         money: tourist.budget - tourist.spent, satisfaction: tourist.satisfaction,
         months: Math.max(0, tourist.leavesAt - month),

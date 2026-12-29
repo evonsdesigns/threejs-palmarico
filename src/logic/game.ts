@@ -11,7 +11,7 @@ import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
-import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
+import { callUp, conscripts, deriveFactions, draftDodging, draftMonths, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
 import { addOutrages, canJoinRebels, type Outrage } from "./arrests";
 import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from "./crime";
@@ -21,8 +21,10 @@ import { applyLeader, flawFunding, leaderFunds, leaderGrants, leaderProblem, lea
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
-import { advanceTourism, emptyTourismFlow, personalTourism, startingReputation, type Tourist, type TourismFlow } from "./tourism";
-import { aidExperts, aidPayments, alliances, delegationGrants, newAidProgram, rivalDrift, superpowerNames, type AidProgram, type Superpower } from "./diplomacy";
+import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, startingReputation, type Tourist, type TourismFlow } from "./tourism";
+import { isPlant, plantTypes } from "./landscaping";
+import { cleanName, maxPlaces, type Place } from "./names";
+import { advanceGunboats, aidExperts, aidPayments, alliances, delegationGrants, demandChance, demandMet, demandPenalty, demandReward, demandText, newAidProgram, newDemand, rentLost, rivalDrift, superpowerNames, type AidProgram, type Demand, type Gunboats, type Superpower } from "./diplomacy";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
@@ -34,7 +36,8 @@ import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, empl
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeExperience, upgradeInput, upgradeOutput } from "./building-upgrades";
-import { buildingPolicies, careCoverage, hasPolicy, policyOf, policyStrength, prisonLabor, trainingFactor } from "./building-policies";
+import { auctionIncome, cadetExperience, careCoverage, hasPolicy, policyOf, policySetOf, policyStrength, prisonLabor, trainingFactor } from "./building-policies";
+import { definitionOf, developments, effectOf, type DevelopmentId } from "./building-form";
 import { classroomChance, mediaIncome } from "./media";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
 import { advanceSite, clearable, demolitionWait, shacksMakingWay, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
@@ -49,7 +52,8 @@ export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "m
   | "church" | "high-school" | "hospital" | "college" | "cathedral"
   | "gourmet-restaurant" | "cabaret" | "movie-theater" | "nightclub" | "casino" | "conservatory" | "el-prez-home" | "sports-complex" | "archaeological-site"
   | "duty-free-shop" | "souvenir-shop" | "scenic-outlook" | "beach-villa" | "pool" | "spa" | "tennis-court" | "beach-site" | "cheap-motel" | "marina" | "miniature-golf" | "nature-preserve" | "hotel" | "luxury-hotel"
-  | "small-fountain" | "large-fountain" | "statue" | "road";
+  | "small-fountain" | "large-fountain" | "statue" | "road"
+  | "flowers" | "hedgerow" | "shrubs" | "shade-tree" | "palm-tree";
 
 export const roadMovementMultiplier = 1.5;
 /**
@@ -108,13 +112,14 @@ export const teamsterWorkModeDetails: Record<TeamsterWorkMode, { name: string; h
 export const maxHaulingBonus = 0.3;
 export const gameSpeeds = [1, 2, 3, 4, 5] as const;
 export type GameSpeed = typeof gameSpeeds[number];
-export const immigrationOptions = ["open", "skilled", "closed", "sealed"] as const;
+export const immigrationOptions = ["open", "skilled", "closed", "sealed", "expel"] as const;
 export type ImmigrationOption = typeof immigrationOptions[number];
 export const immigrationOptionDetails: Record<ImmigrationOption, { name: string; summary: string }> = {
   open: { name: "Open doors", summary: "One more immigrant a month" },
   skilled: { name: "Skilled workers first", summary: "Most arrivals are educated for your vacancies; fewer come" },
   closed: { name: "Closed", summary: "Nobody arrives" },
   sealed: { name: "Nobody leaves", summary: "Nobody arrives or emigrates; costs liberty" },
+  expel: { name: "Love it or leave", summary: "The discontented are sent abroad; costs liberty" },
 };
 export type SimulationModifiers = IslandModifiers;
 export type { FactionId, FactionStateMap, IslandRatings } from "./island";
@@ -184,7 +189,7 @@ export const buildings: BuildingDefinition[] = [
   { id: "armory", name: "Armory", icon: "★", cost: 3000, upkeep: 70, jobs: 3, housing: 0, food: 0, revenue: 0, tiles: [4, 3], description: "Three college generals train soldiers; each general supports three guard stations." },
   { id: "prison", name: "Prison", icon: "★", cost: 3000, upkeep: 60, jobs: 2, housing: 0, food: 0, revenue: 0, tiles: [4, 3], description: "Two high-school policemen guard 8 cells. Needs a police station." },
   { id: "army-base", name: "Army Base", icon: "★", cost: 6000, upkeep: 150, jobs: 3, housing: 0, food: 0, revenue: 0, tiles: [5, 4], description: "Houses 15 soldiers and generals, greatly increasing military strength." },
-  { id: "colonial-fort", name: "Colonial Fort", icon: "★", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "A historic Spanish fort with a dungeon and museum. It attracts tourists and cannot be built.", unique: true, landmark: true },
+  { id: "colonial-fort", name: "Colonial Fort", icon: "★", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "A Spanish fort from colonial days that draws visitors.", unique: true, landmark: true },
   { id: "church", name: "Church", icon: "✚", cost: 6000, upkeep: 60, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [2, 4], description: "Four high-school priests serve the faithful (quality 60)." },
   { id: "high-school", name: "High School", icon: "✚", cost: 8000, upkeep: 100, jobs: 6, housing: 0, food: 0, revenue: 0, tiles: [4, 3], description: "Six high-school teachers educate 12 students to high-school level." },
   { id: "hospital", name: "Hospital", icon: "✚", cost: 12000, upkeep: 200, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "Four college doctors provide high-quality healthcare (quality 90). Needs a clinic and power." },
@@ -216,11 +221,16 @@ export const buildings: BuildingDefinition[] = [
   { id: "small-fountain", name: "Small Fountain", icon: "❀", cost: 200, upkeep: 2, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A small fountain that raises local beauty." },
   { id: "large-fountain", name: "Large Fountain", icon: "❀", cost: 600, upkeep: 5, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [2, 2], description: "A tiered fountain that raises local beauty more widely." },
   { id: "statue", name: "Statue", icon: "❀", cost: 500, upkeep: 2, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A statue of El Presidente that raises beauty and loyalist respect." },
+  { id: "flowers", name: "Flowers", icon: "❀", cost: 20, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A bed of flowers." },
+  { id: "hedgerow", name: "Hedgerow", icon: "❀", cost: 15, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A clipped hedge; rows of them join up." },
+  { id: "shrubs", name: "Bushes and Shrubs", icon: "❀", cost: 20, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "Flowering bushes." },
+  { id: "shade-tree", name: "Shade Tree", icon: "❀", cost: 35, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A spreading flamboyant tree." },
+  { id: "palm-tree", name: "Palm Tree", icon: "❀", cost: 40, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A tall royal palm." },
   { id: "road", name: "Road", icon: "=", cost: 10, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A 1×1 dirt road tile. Pedestrians and teamsters move 50% faster on roads. Drag to lay road; Shift-drag to remove. Roads are optional. Price and speed are Palmarico estimates." },
 ];
 
 export function buildingUpkeep(building: PlacedBuilding): number {
-  const upkeep = buildings.find((item) => item.id === building.type)!.upkeep;
+  const upkeep = definitionOf(building).upkeep;
   return building.type === "restaurant"
     ? Math.round(upkeep * restaurantTableSettingDetails[building.tableSetting ?? "cloth"].upkeep)
     : Math.round(upkeep * homeUpkeepMultiplier(building)) + (policyOf(building)?.upkeep ?? 0);
@@ -234,7 +244,7 @@ export function buildingFootprint(building: Pick<PlacedBuilding, "type" | "x" | 
 /** Clear tiles kept on every side of a building, so walkers can reach doors and buildings never touch. */
 export const buildingGap = 1;
 /** Roads, fountains, statues and substations have no doors and may stand right against other buildings. */
-const gapExempt: ReadonlySet<BuildingType> = new Set(["road", "small-fountain", "large-fountain", "statue", "electric-substation"]);
+const gapExempt: ReadonlySet<BuildingType> = new Set(["road", "small-fountain", "large-fountain", "statue", "electric-substation", ...plantTypes]);
 
 /**
  * Why a building cannot go on `footprint` among the placed buildings, or null: it may not
@@ -245,6 +255,8 @@ export function placementConflict(type: BuildingType, footprint: GridFootprint, 
   let crowded = false;
   for (const other of placed) {
     if (type === "road" && other.type === "road") continue;
+    // Plants make way for any building, though not for each other.
+    if (isPlant(other.type) && !isPlant(type) && type !== "road" && type !== "shack") continue;
     const theirs = buildingFootprint(other);
     if (footprintsOverlap(footprint, theirs)) return "There is another building in the way.";
     // Squatters' shacks huddle together; everything else keeps a one-tile gap.
@@ -275,6 +287,8 @@ export interface PlacedBuilding {
   rotation?: Rotation;
   crop?: FarmCrop;
   mineResource?: MineResource;
+  /** Colonial Fort: what it has been turned into, for good. */
+  development?: DevelopmentId;
   dressCode?: PubDressCode;
   tableSetting?: RestaurantTableSetting;
   workMode?: TeamsterWorkMode;
@@ -368,7 +382,7 @@ export interface ResidentPlan {
 
 /** Homes for residents; `groups` (resident indices per household) keeps families together where room allows. */
 export function planResidents(placed: PlacedBuilding[], population: number, unavailable: ReadonlySet<number> = new Set(), groups?: readonly (readonly number[])[], budgets?: readonly number[], desirability?: readonly number[], owned?: readonly (number | undefined)[]): ResidentPlan[] {
-  const defs = placed.map((building) => buildings.find((item) => item.id === building.type)!);
+  const defs = placed.map(definitionOf);
   const homes: number[] = [];
   const jobs: number[] = [];
   const addSlots = (slots: number[], index: number, capacity: number) => {
@@ -560,6 +574,12 @@ export interface GameSnapshot {
   tourismReputation: number;
   /** Last month's tourist movements and receipts by building ID (not saved). */
   tourismFlow: TourismFlow;
+  gunboats: Gunboats;
+  demand: Demand | null;
+  /** Demands refused or failed, which have cut each ally's rent. */
+  rentCuts: Record<Superpower, number>;
+  /** Towns and districts the player has named. */
+  places: Place[];
   tourismReceipts: Record<number, number>;
   /** Running foreign aid programs and buildings a trade delegation has granted for free. */
   aidPrograms: AidProgram[];
@@ -752,7 +772,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
 }
 
 function calculateBuilt(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number) {
-  const defs = placed.map((building) => buildings.find((item) => item.id === building.type)!);
+  const defs = placed.map(definitionOf);
   const housing = defs.reduce((sum, item) => sum + item.housing, 0);
   const production = placed.map((building, index) => building.type === "farm" ? farmCropProduction[building.crop ?? "corn"] : defs[index]);
   const jobs = defs.reduce((sum, item, index) => sum + (modifiers.closedBuildingTypes.includes(placed[index].type) ? 0
@@ -764,13 +784,13 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   let collegeWorkers = educated.college * availableShare;
   let highSchoolWorkers = educated.highSchool * availableShare;
   placed.forEach((building, index) => {
-    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "college" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "college" || defs[index].jobs === 0) return;
     const fraction = Math.min(staffing, collegeWorkers / defs[index].jobs);
     buildingStaffing[index] = fraction;
     collegeWorkers = Math.max(0, collegeWorkers - fraction * defs[index].jobs);
   });
   placed.forEach((building, index) => {
-    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || buildingEffects[building.type].education !== "high-school" || defs[index].jobs === 0) return;
+    if (assignedStaffing || building.ally || modifiers.closedBuildingTypes.includes(building.type) || effectOf(building).education !== "high-school" || defs[index].jobs === 0) return;
     const available = highSchoolWorkers + collegeWorkers;
     const fraction = Math.min(staffing, available / defs[index].jobs);
     buildingStaffing[index] = fraction;
@@ -783,7 +803,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
 
   const { powered, power } = calculatePower(placed, buildingStaffing, powerMonth);
   const buildingOperation = buildingStaffing.map((staff, index) =>
-    buildingEffects[placed[index].type].powerDemand && !powered[index] ? 0 : staff);
+    effectOf(placed[index]).powerDemand && !powered[index] ? 0 : staff);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
     ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) * upgradeOutput(placed[index], powered[index]) : operation);
 
@@ -798,7 +818,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const factoryIncome = placed.map(() => 0);
   placed.map((_, index) => index).sort((a, b) => Number(placed[b].type === "lumber-mill") - Number(placed[a].type === "lumber-mill")).forEach((index) => {
     const building = placed[index];
-    const effect = buildingEffects[building.type];
+    const effect = effectOf(building);
     if (!factoryTypes.includes(building.type) || !effect.consumes || !effect.valueAdded) return;
     let loads = buildingProductivity[index] * 2;
     let processed = 0;
@@ -912,28 +932,28 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     }
     if (building.type === "fishermans-wharf") gross += buildingProductivity[index] * 18 * 8;
     if (building.type === "market") gross += production[index].revenue * (assignedStaffing ? buildingOperation[index] : staffing);
-    if (entertainmentTypes.includes(building.type)) gross += Math.min(population, (buildingEffects[building.type].capacity ?? 0) * buildingOperation[index]) * 8;
+    if (entertainmentTypes.includes(building.type)) gross += Math.min(population, (effectOf(building).capacity ?? 0) * buildingOperation[index]) * 8;
     return gross;
   });
   const touristsHaveGateway = placed.some((building, i) => (building.type === "dock" || building.type === "airport") && buildingStaffing[i] > 0);
-  const totalBeds = placed.reduce((sum, building, i) => sum + (buildingEffects[building.type].beds ?? 0) * buildingOperation[i], 0);
+  const totalBeds = placed.reduce((sum, building, i) => sum + (effectOf(building).beds ?? 0) * buildingOperation[i], 0);
   const gateway = placed.reduce((sum, building, i) => sum + (building.type === "airport" ? 30 * buildingStaffing[i] : building.type === "dock" ? 8 * buildingStaffing[i] : 0), 0);
   const tourists = touristsHaveGateway ? Math.min(Math.floor(totalBeds), Math.round(gateway * island.ratings.tourism / 100)) : 0;
   let remainingTourists = tourists;
   let tourismIncome = 0;
   const buildingTourists = placed.map(() => 0);
   placed.forEach((building, index) => {
-    const beds = buildingEffects[building.type].beds ?? 0;
+    const beds = effectOf(building).beds ?? 0;
     if (!beds || remainingTourists <= 0) return;
     const accommodated = Math.min(remainingTourists, Math.ceil(beds * buildingOperation[index]));
     buildingTourists[index] = accommodated;
-    tourismIncome += accommodated * (buildingEffects[building.type].bedRate ?? 0) * (powered[index] && (building.type === "hotel" || building.type === "luxury-hotel") ? 1.1 : 1);
+    tourismIncome += accommodated * (effectOf(building).bedRate ?? 0) * (powered[index] && (building.type === "hotel" || building.type === "luxury-hotel") ? 1.1 : 1);
     remainingTourists -= accommodated;
   });
   const availableSpend = tourists * Math.min(20, touristAttractions.reduce((sum, type) => sum + (placed.some((item, index) => item.type === type && buildingOperation[index] > 0) ? 2 : 0), 0));
   tourismIncome = (tourismIncome + availableSpend) * modifiers.tourismIncomeMultiplier;
   buildingTourists.forEach((visitors, index) => {
-    if (visitors) buildingIncome[index] += visitors * (buildingEffects[placed[index].type].bedRate ?? 0) * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier;
+    if (visitors) buildingIncome[index] += visitors * (effectOf(placed[index]).bedRate ?? 0) * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier;
   });
   // Banks earn by mode: shared treasury interest, or tourists' offshore deposits.
   const interestBanks = placed.reduce((sum, building, i) => sum + (building.type === "bank" && (building.bankMode ?? "interest") === "interest" ? buildingStaffing[i] : 0), 0);
@@ -945,11 +965,12 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   buildingIncome.forEach((_, index) => { buildingIncome[index] += bankShares[index]; });
   const buildingServiceEstimate = placed.map((building, index) => (building.type === "pub" ? pubVisitors[index] * pubCharge : 0)
     + (building.type === "restaurant" ? restaurantVisitors[index] * restaurantCharge : 0)
-    + (entertainmentTypes.includes(building.type) ? Math.min(population, (buildingEffects[building.type].capacity ?? 0) * buildingOperation[index]) * 8 : 0));
-  const roomIncome = buildingTourists.map((visitors, index) => visitors * (buildingEffects[placed[index].type].bedRate ?? 0)
+    + (entertainmentTypes.includes(building.type) ? Math.min(population, (effectOf(building).capacity ?? 0) * buildingOperation[index]) * 8 : 0));
+  const roomIncome = buildingTourists.map((visitors, index) => visitors * (effectOf(placed[index]).bedRate ?? 0)
     * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier);
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
-  const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff;
+  const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
+  const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff + soldiers * (modifiers.monthlyCostPerSoldier ?? 0);
   const buildingPayroll = placed.map((building, index) => assignedStaffing && !building.ally ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
   const upkeepOf = (index: number) => {
     const building = placed[index];
@@ -1026,7 +1047,6 @@ export class GameState {
   /** Open games (sandbox scenarios) never end in overthrow, a coup, a lost election or an invasion. Not saved: the launching scenario sets it. */
   private openEnded = false;
   private elapsed = 0;
-  private warnedRelations = false;
   private nextCitizenId = 9;
   private nextTouristId = 1;
   private nextCitizenOrderId = 1;
@@ -1060,7 +1080,7 @@ export class GameState {
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, rules: defaultRules, tradeDeals: [],
-    visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
+    gunboats: { us: null, ussr: null }, demand: null, rentCuts: { us: 0, ussr: 0 }, places: [], visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
     goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
@@ -1077,7 +1097,7 @@ export class GameState {
   createSave(): GameSave {
     return parseGameSave({
       state: Object.fromEntries(savedGameStateKeys.map((key) => [key, this.state[key]])),
-      elapsed: this.elapsed, warnedRelations: this.warnedRelations,
+      elapsed: this.elapsed,
       nextCitizenId: this.nextCitizenId, nextTouristId: this.nextTouristId,
       nextCitizenOrderId: this.nextCitizenOrderId, nextBuildingId: this.nextBuildingId,
       baseModifiers: this.baseModifiers,
@@ -1133,7 +1153,6 @@ export class GameState {
     }
     this.baseModifiers = save.baseModifiers;
     this.elapsed = save.elapsed;
-    this.warnedRelations = save.warnedRelations;
     this.nextCitizenId = save.nextCitizenId;
     this.nextTouristId = save.nextTouristId;
     this.nextCitizenOrderId = save.nextCitizenOrderId;
@@ -1161,10 +1180,11 @@ export class GameState {
     combined.superpowerAdjustments = { ...this.baseModifiers.superpowerAdjustments };
     // A general strike cuts output while it lasts.
     if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
-    // Conscription drafts real unemployed adults instead of adding a flat bonus.
+    // Conscription staffs real posts instead of adding a flat bonus.
     if (personalPolitics(this.state) && activeEdicts.some((entry) => entry.id === "conscription")) {
-      combined.militaryBonus += conscripts({ ...this.state, activeEdicts }) - 5;
+      combined.militaryBonus -= 5;
     }
+    combined.monthlyIncome -= rentLost(this.state.rentCuts, alliances({ activeEdicts }));
     if (combined.honest) combined.swissSkimRate = 0;
     return applyDeals(combined, this.state.tradeDeals, month);
   }
@@ -1530,12 +1550,52 @@ export class GameState {
     if (!Number.isInteger(wage) || wage < 1 || wage > 50) return "Monthly wages must be whole dollars from $1 to $50.";
     const cap = this.state.modifiers.wageCap;
     if (cap !== undefined && wage > cap) return `El Presidente will not pay anyone more than $${cap}.`;
-    if (!buildings.find((definition) => definition.id === building.type)!.jobs) return "This building has no employees.";
+    if (!definitionOf(building).jobs) return "This building has no employees.";
     this.update({
       placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, wage } : item),
       notice: `Monthly wage set to $${wage} per worker. Qualified applicants can apply for better jobs.`,
     });
     return null;
+  }
+
+  /** Pays the same wage at every building of one type, or in every job needing one level of schooling. */
+  setWages(scope: { type: BuildingType } | { education: CitizenEducation }, wage: number): string | null {
+    const matches = (building: WorldBuilding) => definitionOf(building).jobs > 0 && !building.ally
+      && ("type" in scope ? building.type === scope.type : (effectOf(building).education ?? "none") === scope.education);
+    const first = this.state.placed.find(matches);
+    if (!first) return "Nobody works in such a job.";
+    const reason = this.setBuildingWage(first.id, wage);
+    if (reason) return reason;
+    const changed = this.state.placed.filter(matches).length;
+    this.update({
+      placed: this.state.placed.map((building) => matches(building) ? { ...building, wage } : building),
+      notice: `$${wage} a month at ${changed} building${changed === 1 ? "" : "s"}.`,
+    });
+    return null;
+  }
+
+  renameCitizen(citizenId: number, name: string): string | null {
+    const profile = this.state.citizenProfiles[citizenId];
+    if (!profile || !this.state.citizenIds.includes(citizenId)) return "That citizen is no longer on the island.";
+    const cleaned = cleanName(name);
+    if (!cleaned) return "Type a name.";
+    if (cleaned !== profile.name) this.update({ citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...profile, name: cleaned } } });
+    return null;
+  }
+
+  /** Names a town or district at a spot on the map. */
+  addPlace(name: string, x: number, z: number): string | null {
+    const cleaned = cleanName(name);
+    if (!cleaned) return "Type a name.";
+    if (this.state.places.length >= maxPlaces) return "The map has no room for more names.";
+    this.update({ places: [...this.state.places, { id: Math.max(0, ...this.state.places.map((place) => place.id)) + 1, name: cleaned, x, z }] });
+    return null;
+  }
+
+  /** Renames a place; an empty name takes it off the map. */
+  renamePlace(id: number, name: string) {
+    const cleaned = cleanName(name);
+    this.update({ places: this.state.places.flatMap((place) => place.id !== id ? [place] : cleaned ? [{ ...place, name: cleaned }] : []) });
   }
 
   enableWorkAttendance(): string | null {
@@ -1620,7 +1680,7 @@ export class GameState {
     });
   }
 
-  /** Social Security pays retirees and the unemployed from the treasury into their own cash. */
+  /** Social Security pays retirees and students from the treasury into their own cash. */
   private paySocialSecurity() {
     if (!personalPolitics(this.state) || this.state.gameOver) return;
     const payments = socialSecurityPayments(this.state);
@@ -1634,6 +1694,78 @@ export class GameState {
         [id, { ...this.state.citizenProfiles[Number(id)], wealth: this.state.citizenProfiles[Number(id)].wealth + amount }])) },
       ...this.simulate(this.state.placed, this.state.population, money),
     });
+  }
+
+  /** Conscripts: terms end, empty posts are filled, and some of those called up run for it. */
+  private advanceDraft() {
+    if (!personalPolitics(this.state) || this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const active = this.state.activeEdicts.some((entry) => entry.id === "conscription");
+    const posts = new Set(this.state.placed.map((building) => building.id));
+    const discharged = conscripts(this.state).filter((id) => {
+      const draft = this.state.citizenProfiles[id].draft!;
+      return !active || draft.until <= month || !posts.has(draft.buildingId) || this.state.prisoners.some((entry) => entry.citizenId === id);
+    });
+    if (discharged.length) this.update({
+      citizenProfiles: { ...this.state.citizenProfiles, ...Object.fromEntries(discharged.map((id) => {
+        const { draft: _, ...profile } = this.state.citizenProfiles[id];
+        return [id, profile];
+      })) },
+      citizenWorkplaces: { ...this.state.citizenWorkplaces, ...Object.fromEntries(discharged.map((id) => [id, null])) },
+    });
+    const called = callUp(this.state);
+    if (!called.length) return;
+    const dodgers = called.filter(({ citizenId }) => (citizenStatus(this.state, citizenId)?.respect ?? 50) < 40 && lifeRoll(month, citizenId, 501) < draftDodging).map((entry) => entry.citizenId);
+    const rebels = dodgers.filter((id) => lifeRoll(month, id, 502) < 0.5);
+    const gone = new Set(dodgers);
+    const serving = called.filter((entry) => !gone.has(entry.citizenId));
+    const citizenIds = this.state.citizenIds.filter((id) => !gone.has(id));
+    const rebelBand = [...this.state.rebelBand, ...rebels.map((citizenId) => ({ citizenId, joinedAt: month, profile: this.state.citizenProfiles[citizenId], approvalAtJoin: Math.round(this.state.approval) }))];
+    this.update({
+      citizenIds, population: citizenIds.length, rebelBand, rebels: rebelBand.length,
+      citizenProfiles: { ...this.state.citizenProfiles, ...Object.fromEntries(serving.map(({ citizenId, buildingId }) => [citizenId, { ...this.state.citizenProfiles[citizenId], draft: { buildingId, until: month + draftMonths } }])) },
+      citizenWorkplaces: { ...this.state.citizenWorkplaces, ...Object.fromEntries(serving.map(({ citizenId, buildingId }) => [citizenId, buildingId])) },
+      notice: [serving.length ? `${serving.length} called up for five years.` : "", rebels.length ? `${rebels.length} joined the rebels instead.` : "",
+        dodgers.length > rebels.length ? `${dodgers.length - rebels.length} fled abroad.` : ""].filter(Boolean).join(" "),
+    });
+    this.update(this.simulate());
+  }
+
+  /** Allies with a base ask for things now and then; pleasing them helps, and failing them cuts their rent. */
+  private advanceDemands() {
+    if (this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    const allies = alliances(this.state);
+    const { demand } = this.state;
+    if (demand) {
+      if (!allies.includes(demand.power)) this.update({ demand: null });
+      else if (demandMet(demand, this.state)) this.settleDemand(true);
+      else if (month >= demand.until) this.settleDemand(false);
+      return;
+    }
+    const power = allies.find((ally, index) => lifeRoll(month, index + 1, 601) < demandChance && ally);
+    if (!power) return;
+    const asked = newDemand(power, this.state, month, lifeRoll(month, 1, 602));
+    this.update({ demand: asked, notice: `${demandText(asked)} within ${asked.until - month} months.` });
+  }
+
+  private settleDemand(met: boolean) {
+    const { demand } = this.state;
+    if (!demand) return;
+    const { power } = demand;
+    const superpowers = { ...this.state.superpowers, [power]: clamp(this.state.superpowers[power] + (met ? demandReward : -demandPenalty)) };
+    this.update({ demand: null, superpowers, ...(met ? {} : { rentCuts: { ...this.state.rentCuts, [power]: this.state.rentCuts[power] + 1 } }) });
+    this.update({
+      ...this.simulate(this.state.placed, this.state.population, this.state.money, this.state.educated, this.effectiveModifiers()),
+      notice: met ? `${power === "us" ? "Washington" : "Moscow"} is pleased.` : `${power === "us" ? "Washington" : "Moscow"} is displeased and cuts its rent.`,
+    });
+  }
+
+  refuseDemand(): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    if (!this.state.demand) return "No one is asking for anything.";
+    this.settleDemand(false);
+    return null;
   }
 
   /**
@@ -1735,6 +1867,7 @@ export class GameState {
     const life = advanceLife(this.state, month, {
       freeHousing: this.state.housing - this.state.population,
       birthMultiplier: this.state.modifiers.populationGrowthMultiplier * (1 + 0.5 * careCoverage(this.state, "maternity")),
+      deathMultiplier: 1 - 0.5 * careCoverage(this.state, "elder"),
       nextId: () => this.nextCitizenId++,
       createChild: (id, [mother, father]) => createChildProfile(id, month, [mother, father], this.state.citizenProfiles[father].name),
     });
@@ -1871,15 +2004,39 @@ export class GameState {
     const building = this.state.placed.find((item) => item.id === buildingId);
     if (!building) return "This building no longer exists.";
     if (this.state.gameOver) return this.state.gameOver;
-    const options = buildingPolicies[building.type]?.options;
+    const options = policySetOf(building)?.options;
     if (!options) return "This building has no policy to set.";
     if (!options.some((option) => option.id === policy)) return "Unknown policy.";
-    const { policy: _, ...rest } = building;
+    const { policy: _, ...kept } = building;
+    // Letting a condominium changes who works there.
+    const { workerLimit: _limit, wage: _wage, ...bare } = kept;
+    const rest = building.type === "condominium" ? bare : kept;
     // A different herd starts small.
     const herd = building.type === "ranch" && building.livestock !== undefined && policyOf(building)!.id !== policy ? { livestock: startingLivestock } : {};
-    const changed = policy === options[0].id ? { ...rest, ...herd } : { ...building, ...herd, policy };
+    const changed = policy === options[0].id ? { ...rest, ...herd } : { ...rest, ...herd, policy };
     const placed = this.state.placed.map((item) => item.id === buildingId ? changed : item);
     this.update({ placed, ...this.simulate(placed) });
+    return null;
+  }
+
+  /** Turns the Colonial Fort into a museum, a dungeon or a dig: one of them, for good. */
+  developFort(buildingId: number, id: DevelopmentId): string | null {
+    const building = this.state.placed.find((item) => item.id === buildingId);
+    if (!building) return "This building no longer exists.";
+    if (this.state.gameOver) return this.state.gameOver;
+    if (building.type !== "colonial-fort") return "Only the Colonial Fort can be developed.";
+    const development = developments[id];
+    if (!development) return "Unknown development.";
+    if (building.development) return `The fort is already a ${developments[building.development].name.toLowerCase()}.`;
+    const cost = Math.ceil(development.cost * this.state.modifiers.costMultiplier);
+    if (this.state.money < cost) return `Requires $${cost.toLocaleString()}`;
+    const money = this.state.money - cost;
+    const placed = this.state.placed.map((item) => item.id === buildingId ? { ...item, development: id } : item);
+    this.note("construction", -cost);
+    this.update({
+      placed, money, slushFund: this.state.slushFund + Math.floor(cost * this.state.modifiers.swissSkimRate),
+      ...this.simulate(placed, this.state.population, money), notice: `The Colonial Fort is now a ${development.name.toLowerCase()}.`,
+    });
     return null;
   }
 
@@ -1888,11 +2045,16 @@ export class GameState {
     if (this.state.housingMode !== "market" || this.state.gameOver) return;
     const media = mediaIncome(this.state, currentMonthIndex(this.state));
     const labor = this.state.prisoners.filter((entry) => hasPolicy(this.state.placed[entry.buildingIndex], "labor")).length * prisonLabor;
-    if (!media && !labor) return;
+    const auctions = Math.round(policyStrength(this.state, ["colonial-fort"], "auction") * auctionIncome);
+    // Admissions at the childhood home can go straight abroad.
+    const fund = this.state.modifiers.honest ? 0 : Math.min(Math.max(0, this.state.money), this.state.placed.reduce((sum, building) =>
+      sum + (hasPolicy(building, "retirement") ? this.state.tourismReceipts[building.id] ?? 0 : 0), 0));
+    if (!media && !labor && !auctions && !fund) return;
     this.note("media", media);
-    this.note("buildings", labor);
-    const money = this.state.money + media + labor;
-    this.update({ money, ...this.simulate(this.state.placed, this.state.population, money) });
+    this.note("buildings", labor + auctions);
+    this.note("swiss", -fund);
+    const money = this.state.money + media + labor + auctions - fund;
+    this.update({ money, slushFund: this.state.slushFund + fund, ...this.simulate(this.state.placed, this.state.population, money) });
   }
 
   setBankMode(buildingId: number, bankMode: BankMode): string | null {
@@ -2103,10 +2265,13 @@ export class GameState {
     const graduated = learning[key] >= 1 - 1e-9;
     if (graduated) learning[key] = 0;
     const needs = this.state.citizenNeeds[citizenId];
+    const cadet = graduated && hasPolicy(this.state.placed[buildingIndex], "military");
+    const experience = cadet ? { ...profile.experience, ...Object.fromEntries((["guard-station", "army-base", "armory"] as const)
+      .map((type) => [type, Math.max(cadetExperience, profile.experience[type] ?? 0)])) } : profile.experience;
     this.update({
       ...(hasPolicy(this.state.placed[buildingIndex], "parochial") ? { citizenNeeds: { ...this.state.citizenNeeds, [citizenId]: {
         ...needs, levels: { ...needs.levels, religion: Math.min(100, needs.levels.religion + 10) } } } } : {}),
-      citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...profile, learning, education: graduated ? course : profile.education } },
+      citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...profile, learning, experience, education: graduated ? course : profile.education } },
       ...(graduated ? { notice: `${profile.name} graduated from ${course === "high-school" ? "high school" : "college"}.` } : {}),
     });
     return null;
@@ -2118,13 +2283,13 @@ export class GameState {
     const building = this.state.placed.find((building) => building.id === buildingId);
     if (!building) return "This workplace no longer exists.";
     if (building.underConstruction) return "Recruit after construction is complete.";
-    const education = buildingEffects[building.type].education;
+    const education = effectOf(building).education;
     if (!education) return "This workplace does not require educated workers.";
     if (this.state.modifiers.closedBuildingTypes.includes(building.type)) return "This workplace is closed by edict.";
     if (!this.state.placed.some((site) => site.type === "dock" && isBuilt(site) && !this.state.modifiers.closedBuildingTypes.includes("dock"))) return "Build an open Dock for overseas arrivals.";
     const workers = this.state.citizenIds.filter((id) => this.state.citizenWorkplaces[id] === buildingId).length;
     const incoming = this.state.recruitmentOrders.filter((order) => order.buildingId === buildingId).length;
-    const limit = building.workerLimit ?? buildings.find((definition) => definition.id === building.type)!.jobs;
+    const limit = building.workerLimit ?? definitionOf(building).jobs;
     if (workers + incoming >= limit) return "No open vacancy remains after current staff and incoming recruits.";
     const cost = overseasRecruitmentCost(education, this.state.overseasHires);
     if (!Number.isSafeInteger(cost)) return "The recruitment fee exceeds the supported amount.";
@@ -2136,7 +2301,7 @@ export class GameState {
     const reason = this.recruitmentUnavailableReason(buildingId);
     if (reason) return reason;
     const building = this.state.placed.find((building) => building.id === buildingId)!;
-    const education = buildingEffects[building.type].education;
+    const education = effectOf(building).education;
     if (!education) throw new Error("Validated recruitment has no required qualification.");
     const cost = overseasRecruitmentCost(education, this.state.overseasHires);
     if (quotedCost !== cost) return "The recruitment fee changed. Review the new quote before confirming.";
@@ -2160,7 +2325,7 @@ export class GameState {
     if (!building) return "This workplace no longer exists.";
     if (this.state.employmentMode !== "individual") return "Enable individual employment in the Game menu first.";
     if (this.state.gameOver) return this.state.gameOver;
-    const jobs = buildings.find((definition) => definition.id === building.type)!.jobs;
+    const jobs = definitionOf(building).jobs;
     if (!jobs) return "This building has no employees.";
     if (!Number.isInteger(limit) || limit < 0 || limit > jobs) return `Open job slots must be a whole number from 0 to ${jobs}.`;
     const assigned = this.state.citizenIds.filter((id) => this.state.citizenWorkplaces[id] === buildingId).length;
@@ -2178,9 +2343,10 @@ export class GameState {
     const building = this.state.placed.find((building) => building.id === buildingId);
     if (!building) return "This workplace no longer exists.";
     if (!this.state.citizenIds.includes(citizenId) || this.state.citizenWorkplaces[citizenId] !== buildingId) return "This citizen no longer works at this building.";
-    const limit = building.workerLimit ?? buildings.find((definition) => definition.id === building.type)!.jobs;
+    const limit = building.workerLimit ?? definitionOf(building).jobs;
     this.update({
       citizenWorkplaces: { ...this.state.citizenWorkplaces, [citizenId]: null },
+      citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...this.state.citizenProfiles[citizenId], draft: undefined } },
       employmentDismissals: [...this.state.employmentDismissals, {
         citizenId, buildingId, buildingType: building.type, reapplyAt: currentMonthIndex(this.state) + 24,
       }],
@@ -2247,8 +2413,8 @@ export class GameState {
     const building = this.state.placed.find((item) => item.id === buildingId)!;
     if (building.underConstruction) return this.cancelConstruction(buildingId);
     if (building.demolishing) return "Construction workers are already taking this building down.";
-    // With construction crews, demolition is a job in the construction queue; roads are lifted at once.
-    if (this.state.constructionMode === "sites" && building.type !== "road") {
+    // With construction crews, demolition is a job in the construction queue; roads and plants are lifted at once.
+    if (this.state.constructionMode === "sites" && building.type !== "road" && !isPlant(building.type)) {
       const name = buildings.find((item) => item.id === building.type)!.name;
       const site: ConstructionSite = {
         buildingId, cost: 0, clearing: 0, preparation: 0, structure: demolitionPoints(building.type, building.rotation),
@@ -2821,6 +2987,8 @@ export class GameState {
       notice: `${edict.name}${citizenId === undefined ? "" : ` on Citizen #${citizenId}`} issued for $${cost.toLocaleString()}.${rewardNotice}`,
       policyLog: recordPolicy(this.state.policyLog, monthIndex, `Issued ${edict.name}${citizenId === undefined ? "" : ` on ${this.state.citizenProfiles[citizenId]?.name ?? `Citizen #${citizenId}`}`}`),
     });
+    if (this.state.demand?.kind === "praise" && edictId === `praise-${this.state.demand.power}`) this.settleDemand(true);
+    if (edictId === "conscription") this.advanceDraft();
     return null;
   }
 
@@ -2917,6 +3085,7 @@ export class GameState {
       activeEdicts, ...this.simulate(this.state.placed, this.state.population, this.state.money, this.state.educated, modifiers), notice: `${edict.name} cancelled.`,
       policyLog: recordPolicy(this.state.policyLog, currentMonthIndex(this.state), `Cancelled ${edict.name}`),
     });
+    if (edict.id === "conscription") this.advanceDraft();
     return null;
   }
 
@@ -3069,6 +3238,8 @@ export class GameState {
     const footprint = buildingFootprint(building);
     const doomed = this.state.placed.filter((item) => clearable(item.type) && footprintsOverlap(footprint, buildingFootprint(item)));
     if (!site && doomed.length) this.removeDemolished(doomed.map((item) => item.id));
+    const uprooted = this.state.placed.filter((item) => isPlant(item.type) && footprintsOverlap(footprint, buildingFootprint(item)));
+    if (uprooted.length) this.removeDemolished(uprooted.map((item) => item.id));
     const placed = [...this.state.placed.map((item) => {
       if (!site || !item.demolishing || !doomed.includes(item)) return item;
       const { demolishing: _, ...rest } = item;
@@ -3223,18 +3394,20 @@ export class GameState {
     if (aid.paid) this.note("aid", aid.paid);
     // Inventory economies stock goods and earn export income only from freighter sales.
     const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
-    const monthlyBalance = aid.paid + (tourism ? tourism.flow.revenue - current.tourismIncome : 0) + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
+    if (tourism?.flow.rioters) this.note("raids", -tourism.flow.rioters * riotDamage);
+    const monthlyBalance = -(tourism?.flow.rioters ?? 0) * riotDamage + aid.paid + (tourism ? tourism.flow.revenue - current.tourismIncome : 0) + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
       - (this.state.paidServices ? current.serviceIncomeEstimate : 0);
     const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
     if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
       inventory.revenue > 0 ? `${inventory.freighterArrived ? "Freighter" : "Air cargo"} exports: ${loads(inventory.sold)} for $${inventory.revenue.toLocaleString()}` : "",
       inventory.importCost > 0 ? `Imports: ${loads(inventory.imported)} for $${inventory.importCost.toLocaleString()}` : "",
     ].filter(Boolean).join(". ") + ".";
-    if (!this.warnedRelations && (superpowers.us < 20 || superpowers.ussr < 20)) {
-      notice = "Warning: a superpower's relations have fallen below 20.";
-      this.warnedRelations = true;
-    }
-    if (!hasCircumstance(this.state, "farAway") && ((superpowers.us < 10 && !this.state.modifiers.protectedSuperpowers.includes("us")) || (superpowers.ussr < 10 && !this.state.modifiers.protectedSuperpowers.includes("ussr")))) gameOver = "A superpower invaded after relations fell below 10.";
+    const naval = hasCircumstance(this.state, "farAway") ? { gunboats: { us: null, ussr: null }, arrived: [], left: [], invader: null }
+      : advanceGunboats(this.state.gunboats, superpowers, alliances(this.state), this.state.modifiers.protectedSuperpowers, currentMonthIndex(this.state));
+    if (naval.arrived.length) notice = `${naval.arrived.map((power) => superpowerNames[power]).join(" and ")} gunboats are patrolling offshore. Mend relations before they land.`;
+    else if (naval.left.length) notice = `The ${naval.left.map((power) => superpowerNames[power]).join(" and ")} gunboats have sailed home.`;
+    if (tourism?.flow.rioters) notice = `${tourism.flow.rioters} spring breakers rioted: $${(tourism.flow.rioters * riotDamage).toLocaleString()} of damage.`;
+    if (naval.invader) gameOver = `${naval.invader === "us" ? "American" : "Soviet"} marines have landed and removed El Presidente.`;
 
     const nextMonth = month === 12 ? 1 : month + 1;
     const nextYear = month === 12 ? year + 1 : year;
@@ -3307,6 +3480,7 @@ export class GameState {
           hauled: inventory.hauled, fullStorage: inventory.fullStorage, routes: inventory.routes,
         },
       } : {}),
+      gunboats: naval.gunboats,
       rebels,
       rngSeed: seed,
       superpowers,
@@ -3339,8 +3513,10 @@ export class GameState {
     this.paySocialSecurity();
     this.advanceStreetCrime();
     // The most disaffected may take up arms before others give up and emigrate.
+    this.advanceDraft();
     this.advanceRebellion();
     this.advanceMarches();
+    this.advanceDemands();
     this.advanceEmigration();
     this.advanceLifeMonth();
     this.advanceShacks();

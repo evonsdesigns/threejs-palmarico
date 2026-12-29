@@ -91,3 +91,84 @@ export function aidPayments(programs: readonly AidProgram[], superpowers: GameSn
 export function alliances(state: Pick<GameSnapshot, "activeEdicts">): Superpower[] {
   return (["us", "ussr"] as const).filter((power) => state.activeEdicts.some((entry) => entry.id === `${power}-alliance`));
 }
+
+/** Relations below which a power's gunboats appear offshore, and at which they leave again. */
+export const gunboatRelations = 20;
+export const gunboatRelief = 25;
+/** With relations below this, a power that has patrolled for `invasionNotice` months lands its troops. */
+export const invasionRelations = 10;
+export const invasionNotice = 6;
+/** The month each power's gunboats arrived, or null while the sea is clear. */
+export type Gunboats = Record<Superpower, number | null>;
+
+/**
+ * Gunboats warn before an invasion. Russia only sends its navy to an island where it has
+ * a base; a power is kept away by its rival's base (`shielded`).
+ */
+export function advanceGunboats(gunboats: Gunboats, relations: GameSnapshot["superpowers"], allies: readonly Superpower[], shielded: readonly Superpower[], month: number) {
+  const next = { ...gunboats };
+  const arrived: Superpower[] = [];
+  const left: Superpower[] = [];
+  let invader: Superpower | null = null;
+  for (const power of ["us", "ussr"] as const) {
+    const able = !shielded.includes(power) && (power === "us" || allies.includes("ussr"));
+    if (next[power] === null) {
+      if (able && relations[power] < gunboatRelations) { next[power] = month; arrived.push(power); }
+    } else if (!able || relations[power] >= gunboatRelief) { next[power] = null; left.push(power); }
+    else if (relations[power] < invasionRelations && month - next[power]! >= invasionNotice) invader ??= power;
+  }
+  return { gunboats: next, arrived, left, invader };
+}
+
+/** What a power with a base on the island may ask of El Presidente. */
+export const demandKinds = ["praise", "shun", "garrison", "works"] as const;
+export type DemandKind = typeof demandKinds[number];
+export interface Demand { power: Superpower; kind: DemandKind; until: number; target: number }
+export const demandMonths = 18;
+/** Monthly chance an ally asks for something. */
+export const demandChance = 0.035;
+export const demandReward = 8;
+export const demandPenalty = 10;
+/** Share of the rent left after each demand refused or failed. */
+export const rentAfterRefusal = 0.75;
+export const baseRent = 1000 / 12;
+
+const worksFor: Record<Superpower, readonly BuildingType[]> = {
+  us: ["cigar-factory", "rum-distillery", "lumber-mill", "cannery", "jewelry-factory", "furniture-factory"],
+  ussr: ["tenement", "apartment"],
+};
+type DemandState = Pick<GameSnapshot, "placed" | "superpowers" | "edictCooldowns">;
+const rivalOf = (power: Superpower): Superpower => power === "us" ? "ussr" : "us";
+const built = (state: Pick<GameSnapshot, "placed">, types: readonly BuildingType[]) => state.placed.filter((building) => !building.underConstruction && !building.ally && types.includes(building.type)).length;
+
+/** Turns two rolls into a demand the island could meet. */
+export function newDemand(power: Superpower, state: DemandState, month: number, roll: number): Demand {
+  const kinds: DemandKind[] = ["garrison", "works"];
+  if (built(state, ["diplomatic-ministry"]) && (state.edictCooldowns.praise ?? 0) <= month) kinds.push("praise");
+  if (state.superpowers[rivalOf(power)] > 35) kinds.push("shun");
+  const kind = kinds[Math.min(kinds.length - 1, Math.floor(roll * kinds.length))];
+  const target = kind === "garrison" ? built(state, ["guard-station", "army-base"]) + 1 : kind === "works" ? built(state, worksFor[power]) + 1
+    : kind === "shun" ? Math.round(state.superpowers[rivalOf(power)] - 10) : month;
+  return { power, kind, until: month + demandMonths, target };
+}
+
+export function demandText(demand: Demand): string {
+  const who = demand.power === "us" ? "Washington" : "Moscow";
+  const rival = demand.power === "us" ? "Moscow" : "Washington";
+  return demand.kind === "praise" ? `${who} wants a public speech of praise`
+    : demand.kind === "shun" ? `${who} wants relations with ${rival} down to ${demand.target}`
+    : demand.kind === "garrison" ? `${who} wants another guard station or army base`
+    : `${who} wants another ${demand.power === "us" ? "factory" : "tenement or apartment block"}`;
+}
+
+export function demandMet(demand: Demand, state: DemandState): boolean {
+  // A speech sets the shared praise cooldown; `issueEdict` settles that demand itself.
+  return demand.kind === "shun" ? state.superpowers[rivalOf(demand.power)] <= demand.target
+    : demand.kind === "garrison" ? built(state, ["guard-station", "army-base"]) >= demand.target
+    : demand.kind === "works" ? built(state, worksFor[demand.power]) >= demand.target : false;
+}
+
+/** Monthly rent lost to demands that were refused. */
+export function rentLost(cuts: Record<Superpower, number>, allies: readonly Superpower[]): number {
+  return allies.reduce((sum, power) => sum + baseRent * (1 - rentAfterRefusal ** cuts[power]), 0);
+}

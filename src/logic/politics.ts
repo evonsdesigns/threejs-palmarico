@@ -1,3 +1,4 @@
+import { definitionOf } from "./building-form";
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { factionIds, type FactionId, type FactionStateMap } from "./island";
@@ -40,7 +41,7 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
   const respect = citizenStatus(state, citizenId)?.respect ?? 50;
   // Policies reach people's beliefs: book burnings and inquisitions, prohibition, the draft.
   const active = (id: string) => state.activeEdicts.some((entry) => entry.id === id);
-  const drafted = active("conscription") && !job;
+  const drafted = Boolean(profile.draft);
   const beliefs = {
     communists: clamp01(0.15 + (job ? 0 : 0.3) + (job && wage <= 6 ? 0.15 : 0) + (shack || !housed ? 0.2 : 0) - Math.min(0.3, profile.wealth / 400) + disposition(1) * 0.3),
     capitalists: clamp01(0.1 + (wage >= 12 ? 0.3 : wage >= 9 ? 0.15 : 0) + Math.min(0.35, profile.wealth / 300) + disposition(2) * 0.3),
@@ -63,23 +64,51 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
   return beliefs;
 }
 
-/** Unemployed working-age adults drafted while Conscription is active (at most 10). */
-export function conscripts(state: GameSnapshot): number {
-  if (!state.activeEdicts.some((entry) => entry.id === "conscription")) return 0;
-  return Math.min(10, state.citizenIds.filter((id) => canWork(state, id) && state.citizenWorkplaces[id] === null
-    && state.citizenSchools[id] === null && !state.prisoners.some((entry) => entry.citizenId === id)).length);
+export const draftMonths = 60;
+/** Conscripts give up on El Presidente half as readily again as anyone else. */
+export const conscriptFlight = 1.5;
+/** Chance a disaffected draftee (respect below 40) flees rather than serve. */
+export const draftDodging = 0.4;
+
+/** Citizens serving a conscript's term. */
+export function conscripts(state: Pick<GameSnapshot, "citizenIds" | "citizenProfiles">): number[] {
+  return state.citizenIds.filter((id) => state.citizenProfiles[id].draft);
 }
 
-/** Monthly Social Security benefits: $5 per retiree and $2 per unemployed working-age adult. */
-export const pension = 5;
-export const unemploymentBenefit = 2;
+/** Who is called up this month: the jobless first, then the worst paid, one for each empty military post. */
+export function callUp(state: GameSnapshot): { citizenId: number; buildingId: number }[] {
+  if (!state.activeEdicts.some((entry) => entry.id === "conscription")) return [];
+  const filled = new Map<number, number>();
+  for (const id of state.citizenIds) {
+    const workplace = state.citizenWorkplaces[id];
+    if (workplace !== null) filled.set(workplace, (filled.get(workplace) ?? 0) + 1);
+  }
+  const posts = state.placed.flatMap((building) => (building.type === "guard-station" || building.type === "army-base") && !building.ally && !building.underConstruction
+    ? Array.from({ length: Math.max(0, (building.workerLimit ?? definitionOf(building).jobs) - (filled.get(building.id) ?? 0)) }, () => building.id) : []);
+  if (!posts.length) return [];
+  const jobs = new Map(state.placed.map((building) => [building.id, building]));
+  const wage = (id: number) => state.citizenWorkplaces[id] === null ? 0 : buildingWage(jobs.get(state.citizenWorkplaces[id]!)!);
+  const eligible = state.citizenIds.filter((id) => canWork(state, id) && state.citizenSchools[id] === null && !state.citizenProfiles[id].draft
+    && !state.prisoners.some((entry) => entry.citizenId === id)
+    && (state.citizenWorkplaces[id] === null || definitionOf(jobs.get(state.citizenWorkplaces[id]!)!).jobs > 0 && !securityJobs.has(jobs.get(state.citizenWorkplaces[id]!)!.type) && state.citizenProfiles[id].education === "none"))
+    .sort((a, b) => wage(a) - wage(b) || a - b);
+  return posts.slice(0, eligible.length).map((buildingId, index) => ({ citizenId: eligible[index], buildingId }));
+}
+
+/** Social Security pays retirees and students this share of the average wage. */
+export const pensionShare = 2 / 3;
 export function socialSecurityPayments(state: GameSnapshot): Record<number, number> {
   if (!state.activeEdicts.some((entry) => entry.id === "social-security")) return {};
+  const jobs = new Map(state.placed.map((building) => [building.id, building]));
+  const wages = state.citizenIds.flatMap((id) => {
+    const job = state.citizenWorkplaces[id] === null ? undefined : jobs.get(state.citizenWorkplaces[id]!);
+    return job ? [buildingWage(job)] : [];
+  });
+  const amount = Math.round((wages.length ? wages.reduce((sum, wage) => sum + wage, 0) / wages.length : 6) * pensionShare);
   const payments: Record<number, number> = {};
   for (const id of state.citizenIds) {
     if (state.prisoners.some((entry) => entry.citizenId === id) || !isAdult(state, id)) continue;
-    if (!canWork(state, id)) payments[id] = pension;
-    else if (state.citizenWorkplaces[id] === null && state.citizenSchools[id] === null) payments[id] = unemploymentBenefit;
+    if (!canWork(state, id) || state.citizenSchools[id] !== null) payments[id] = amount;
   }
   return payments;
 }

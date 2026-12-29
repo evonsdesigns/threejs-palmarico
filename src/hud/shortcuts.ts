@@ -9,6 +9,7 @@ export const shortcutList: { keys: string; action: string }[] = [
   { keys: "+ / −", action: "Zoom in or out" },
   { keys: "[ / ] or right-click", action: "Rotate a building before placing" },
   { keys: "G / C", action: "Ground grid or construction grid" },
+  { keys: "N", action: "Name the place in the middle of the view" },
   { keys: "Esc", action: "Cancel placement or close details" },
   { keys: "H or ?", action: "Show or hide this card" },
 ];

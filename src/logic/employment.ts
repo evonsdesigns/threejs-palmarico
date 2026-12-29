@@ -1,5 +1,5 @@
-import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
-import { buildingEffects } from "./building-effects";
+import { definitionOf, effectOf } from "./building-form";
+import { type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import type { CitizenEducation, CitizenProfile } from "./citizen-profiles";
 import { currentMonthIndex } from "./edicts";
 import { schoolCourse } from "./education";
@@ -41,12 +41,12 @@ export function caribbeanWage(education: CitizenEducation, state: Pick<GameSnaps
   return educationWages[education] * (1 + wageGrowth * Math.max(0, state.year + (state.month - 1) / 12 - 1950));
 }
 
-export function qualifiedForBuilding(profile: CitizenProfile, building: PlacedBuilding): boolean {
-  return educationRank[profile.education] >= educationRank[buildingEffects[building.type].education ?? "none"];
+export function qualifiedForBuilding(profile: CitizenProfile, building: GameSnapshot["placed"][number]): boolean {
+  return profile.draft?.buildingId === building.id || educationRank[profile.education] >= educationRank[effectOf(building).education ?? "none"];
 }
 
 export function buildingWage(building: PlacedBuilding): number {
-  return building.wage ?? educationWages[buildingEffects[building.type].education ?? "none"];
+  return building.wage ?? educationWages[effectOf(building).education ?? "none"];
 }
 
 export function workAttendanceBlock(state: GameSnapshot, citizenId: number, index: number): string | null {
@@ -90,7 +90,7 @@ export function commutePenalty(tiles: number | null): number {
 /** Job satisfaction lost by a graduate doing work that needs no schooling at all. */
 export const mismatchLoss = 20;
 export function mismatchPenalty(education: CitizenEducation, building: PlacedBuilding): number {
-  return educationRank[education] - educationRank[buildingEffects[building.type].education ?? "none"] >= 2 ? mismatchLoss : 0;
+  return educationRank[education] - educationRank[effectOf(building).education ?? "none"] >= 2 ? mismatchLoss : 0;
 }
 
 export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
@@ -101,7 +101,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * buildingWage(building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
-  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
+  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {
@@ -125,9 +125,8 @@ export function employmentStaffing(state: Pick<GameSnapshot, "placed" | "citizen
     const workplace = state.citizenWorkplaces[id];
     if (workplace !== null) counts.set(workplace, (counts.get(workplace) ?? 0) + 1);
   }
-  const definitions = new Map(buildings.map((definition) => [definition.id, definition]));
   return state.placed.map((building) => building.ally ? 1 : building.underConstruction || state.modifiers.closedBuildingTypes.includes(building.type) ? 0
-    : definitions.get(building.type)!.jobs ? (counts.get(building.id) ?? 0) / definitions.get(building.type)!.jobs : 1);
+    : definitionOf(building).jobs ? (counts.get(building.id) ?? 0) / definitionOf(building).jobs : 1);
 }
 
 export function buildingWorkerSkill(state: Pick<GameSnapshot, "employmentMode" | "placed" | "citizenIds" | "citizenWorkplaces" | "citizenProfiles">): number[] {
@@ -152,7 +151,6 @@ export function buildingWorkerSkill(state: Pick<GameSnapshot, "employmentMode" |
 }
 
 export function reconcileEmployment(state: GameSnapshot, homes: readonly (number | null)[]): CitizenWorkplaces {
-  const definitions = new Map(buildings.map((definition) => [definition.id, definition]));
   const sites = new Map(state.placed.map((building) => [building.id, building]));
   const detained = new Set(state.prisoners.map((prisoner) => prisoner.citizenId));
   const barred = new Map<number, Set<number>>();
@@ -171,10 +169,10 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
       && !state.modifiers.closedBuildingTypes.includes(school.type)
       && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
     return !detained.has(id) && canWork(state, id) && !building.underConstruction && !building.ally && !state.modifiers.closedBuildingTypes.includes(building.type)
-      && !studying && !barred.get(id)?.has(building.id)
+      && !studying && (!state.citizenProfiles[id].draft || state.citizenProfiles[id].draft!.buildingId === building.id) && !barred.get(id)?.has(building.id)
       && qualifiedForBuilding(state.citizenProfiles[id], building);
   };
-  const limit = (building: GameSnapshot["placed"][number]) => building.workerLimit ?? definitions.get(building.type)!.jobs;
+  const limit = (building: GameSnapshot["placed"][number]) => building.workerLimit ?? definitionOf(building).jobs;
   state.citizenIds.forEach((id) => {
     const previous = state.citizenWorkplaces[id];
     const building = previous === null ? undefined : sites.get(previous);
@@ -192,7 +190,7 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
   const score = (id: number, building: GameSnapshot["placed"][number]) => {
     const home = homeByCitizen.get(id);
     const distance = home ? Math.hypot(building.x - home.x, building.z - home.z) : 0;
-    return buildingWage(building) * 4 + (buildingEffects[building.type].quality ?? 40) * 0.02 - distance / 40;
+    return buildingWage(building) * 4 + (effectOf(building).quality ?? 40) * 0.02 - distance / 40;
   };
   const recruit = (id: number) => {
     if (detained.has(id)) return;

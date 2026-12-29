@@ -204,7 +204,11 @@ export const humanServicesButtonData = [
 ];
 
 export const landscapeButtonData = [
-    { id: 'bushes-shrubs', name: 'Bushes and Shrubs', icon: 'bushes-shrubs', cost: 20, description: "Decorative bushes and shrubs.", type: 'landscape' },
+    { id: 'flowers', name: 'Flowers', icon: 'flowers', cost: 20, description: "A bed of flowers.", type: 'landscape' },
+    { id: 'hedgerow', name: 'Hedgerow', icon: 'hedgerow', cost: 15, description: "A clipped hedge; rows of them join up.", type: 'landscape' },
+    { id: 'shrubs', name: 'Bushes and Shrubs', icon: 'shrubs', cost: 20, description: "Flowering bushes.", type: 'landscape' },
+    { id: 'shade-tree', name: 'Shade Tree', icon: 'shade-tree', cost: 35, description: "A spreading flamboyant tree.", type: 'landscape' },
+    { id: 'palm-tree', name: 'Palm Tree', icon: 'palm-tree', cost: 40, description: "A tall royal palm.", type: 'landscape' },
     { id: 'large-fountain', name: 'Large Fountain', icon: 'large-fountain', cost: 150, description: "A large fountain.", type: 'landscape' },
     { id: 'small-fountain', name: 'Small Fountain', icon: 'small-fountain', cost: 80, description: "A small fountain.", type: 'landscape' },
     { id: 'statue', name: 'Statue', icon: 'statue', cost: 100, description: "A decorative statue.", type: 'landscape' },

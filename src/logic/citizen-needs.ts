@@ -1,9 +1,9 @@
-import { buildingEffects } from "./building-effects";
+import { effectOf } from "./building-form";
 import { farmCropProduction, restaurantQuality, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { currentMonthIndex } from "./edicts";
 import { servicePrice } from "./services";
 import { isPantry } from "./food";
-import { formalWealth, hasPolicy, policyQuality } from "./building-policies";
+import { formalWealth, isExclusive, policyQuality } from "./building-policies";
 
 export const citizenNeedIds = ["food", "health", "religion", "entertainment"] as const;
 export type CitizenNeed = typeof citizenNeedIds[number];
@@ -80,7 +80,7 @@ export function buildingServiceQuality(state: GameSnapshot, buildingIndex: numbe
   const building = state.placed[buildingIndex];
   if (!building) return 0;
   const base = building.type === "restaurant" ? restaurantQuality(building.tableSetting)
-    : buildingEffects[building.type].quality ?? 55;
+    : (effectOf(building).quality ?? 55) * (building.type === "sports-complex" ? state.modifiers.sportsQuality ?? 1 : 1);
   const quality = Math.max(base, minimumQuality);
   return Math.max(0, Math.min(100, quality + policyQuality(building) + state.buildingSkill[buildingIndex]));
 }
@@ -108,7 +108,7 @@ export function citizenServiceQuality(state: GameSnapshot, buildingIndex: number
 export function citizenServiceCapacity(state: GameSnapshot, buildingIndex: number): number {
   const building = state.placed[buildingIndex];
   if (!building || !citizenServiceNeeds(building).length) return 0;
-  const capacity = buildingEffects[building.type].capacity ?? (building.type === "market" ? 40 : 16);
+  const capacity = effectOf(building).capacity ?? (building.type === "market" ? 40 : 16);
   return Math.ceil(capacity * state.buildingOperation[buildingIndex]);
 }
 
@@ -123,7 +123,7 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (need === "food" && state.housingMode === "market" && isPantry(building) && (state.foodStocks[building.id] ?? 0) < 1) return "No food left here.";
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
-  if (hasPolicy(building, "formal") && (state.citizenProfiles[citizenId]?.wealth ?? 0) < formalWealth && state.citizenProfiles[citizenId]?.education !== "college") return "This citizen is turned away at the door.";
+  if (isExclusive(building) && (state.citizenProfiles[citizenId]?.wealth ?? 0) < formalWealth && state.citizenProfiles[citizenId]?.education !== "college") return "This citizen is turned away at the door.";
   const price = servicePrice(state, building);
   if (price > (state.citizenProfiles[citizenId]?.wealth ?? 0)) return `This citizen cannot afford the $${price} visit.`;
   const needs = state.citizenNeeds[citizenId];
@@ -183,7 +183,7 @@ export function serviceNeglect(placed: readonly PlacedBuilding[], operation: rea
   const seats = { health: 0, religion: 0, entertainment: 0 };
   placed.forEach((building, index) => {
     if (building.underConstruction || !(operation[index] > 0)) return;
-    const capacity = (buildingEffects[building.type].capacity ?? (building.type === "market" ? 40 : 16)) * operation[index];
+    const capacity = (effectOf(building).capacity ?? (building.type === "market" ? 40 : 16)) * operation[index];
     for (const need of citizenServiceNeeds(building)) if (need in seats) seats[need as keyof typeof seats] += capacity;
   });
   const penalty = (need: keyof typeof seats) => {

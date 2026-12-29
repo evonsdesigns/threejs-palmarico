@@ -1,10 +1,11 @@
+import { namePlace } from "./PlaceNames";
 import { commodityLabels } from "../logic/inventory";
 import React, { useSyncExternalStore } from "react";
 import { buildings, game } from "../logic/game";
 import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
-import { superpowerNames } from "../logic/diplomacy";
+import { demandText, superpowerNames } from "../logic/diplomacy";
 import { electionDate, electionVote } from "../logic/elections";
 import { electionTally, factionName, personalPolitics } from "../logic/politics";
 import { supportShift } from "../logic/history";
@@ -78,6 +79,7 @@ const Almanac: React.FC = () => {
         <div className="almanac__overlay-buttons">
           <button type="button" aria-pressed={state.overlay === null} onClick={() => game.setOverlay(null)}>Off</button>
           {overlayIds.map((id) => <button key={id} type="button" aria-pressed={state.overlay === id} onClick={() => game.setOverlay(state.overlay === id ? null : id)}>{overlayDetails[id].label}</button>)}
+          <button type="button" title="Names the middle of the view (N)" onClick={namePlace}>Name a place</button>
         </div>
         {state.overlay && <div className="almanac__note">{overlayDetails[state.overlay].legend}{state.overlay === "soil" ? ` (now: ${state.farmCrop})` : ""}</div>}
       </div>
@@ -166,6 +168,11 @@ const Almanac: React.FC = () => {
       <div className="almanac__section">
         <strong>Foreign relations</strong>
         <div>U.S. {Math.round(state.superpowers.us)} ({relationLabel(state.superpowers.us)}) · U.S.S.R. {Math.round(state.superpowers.ussr)} ({relationLabel(state.superpowers.ussr)})</div>
+        {(["us", "ussr"] as const).map((power) => state.gunboats[power] !== null && <div key={power} className="almanac__ledger-warning">{superpowerNames[power]} gunboats offshore since {electionDate(state.gunboats[power]!)}</div>)}
+        {state.demand && <div>{demandText(state.demand)} by {electionDate(state.demand.until)} <button type="button" className="almanac__link" onClick={() => {
+          const error = game.refuseDemand();
+          if (error) game.notify(error);
+        }}>Refuse</button></div>}
       </div>
       <div className="almanac__section">
         <strong>Electricity</strong>

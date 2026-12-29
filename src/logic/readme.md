@@ -62,6 +62,24 @@ default and is not stored in `PlacedBuilding.policy`. `media.ts` works out who e
 program reaches and what it does to respect, liberty, fees and party papers.
 `pollution.ts` combines fuel and upgrades.
 
+## Building forms
+
+`building-form.ts` answers what a building offers once its type alone does not say: a
+Colonial Fort's `development` (museum, dungeon or dig, bought once with `developFort`) and a
+condominium run as time-shares. Use `definitionOf` and `effectOf` for jobs, homes, beds and
+seats rather than looking the type up in `buildings` or `buildingEffects`.
+
+## Landscaping
+
+`landscaping.ts` lists the plants. They are built and removed at once, are skipped by
+`placementConflict` for any building (which uproots them), and are not obstacles for walkers.
+`plantingBeauty` gives diminishing returns, up to 10 island-wide and 5 at one spot.
+
+## Names
+
+`names.ts` cleans typed names. `renameCitizen` changes a profile; `places` holds up to 40 map
+labels, drawn over the scene by `PlaceNames`.
+
 ## Island editor
 
 `?editor` opens `IslandEditor.tsx` over `EditorScene.ts` instead of a game (`?custom=<id>`
@@ -347,7 +365,8 @@ closed when the guest leaves) drives the bottom-panel `TouristDetails`, opened f
 guest lists or by clicking a walking tourist. Version 20 saves visitors, credit and reputation. Estimates throughout.
 `campaignEffects` applies active campaigns: the ad campaign multiplies arrivals by 1.5,
 budgets by 1.5 and shifts the class roll +0.15; Spring Break multiplies arrivals by 1.3,
-shifts it −0.25 and makes stays one month; Mardi Gras allows three visits a month. With
+and makes many arrivals `spring-breaker`s (one month, budget class, riot damage once
+`riotCrowd` are present); the World Geographic Package brings `eco-tourist`s. Each kind has its favourites; Mardi Gras allows three visits a month. With
 individual tourists `tourismIncomeMultiplier` no longer raises prices.
 
 ## Foreign aid and allied bases
@@ -364,6 +383,15 @@ palace and calls `placeAllyBase`, which adds a finished `army-base` with `ally` 
 bases are always fully staffed by foreign troops (15 soldiers), take no islander jobs,
 wages or upkeep, show the ally's flag and cannot be demolished. Version 19 saves aid
 programs, grants and the base's ally. Amounts are estimates.
+
+## Gunboats and demands
+
+`advanceGunboats` keeps the month each power's ships arrived: they come below 20, leave at 25
+and invade below 10 after six months. A rival's base keeps a power away, and the Soviets need a
+base of their own. `scene/gunboats.ts` sails them on a ring outside the outermost land and
+shoals (`patrolRing`), giving way to freighters and to each other. `newDemand` has an ally with
+a base ask for praise, distance from its rival, a garrison or a factory or housing block;
+`settleDemand` rewards it or adds to `rentCuts`, each of which keeps three quarters of the rent.
 
 ## Banks
 
@@ -388,12 +416,13 @@ unsolved one moves the cash to the thief. Unsolved victims lose 6 respect for th
 
 ## Edicts on people
 
-On personal-politics islands, Social Security (`socialSecurityPayments`) pays $5 per
-retiree and $2 per unemployed, unschooled working-age adult each month after rent,
-moving the cash from the treasury (booked as edicts) to their profiles. Conscription
-replaces its flat +5 military bonus with `conscripts`: unemployed, unschooled, free
-working-age adults, at most 10, recalculated monthly through `effectiveModifiers`; draftees
-gain +0.25 militarist belief. Book BBQ halves intellectual belief, the Inquisition adds
+On personal-politics islands, Social Security (`socialSecurityPayments`) pays retirees and
+students `pensionShare` of the average wage each month after rent, moving the cash from the
+treasury (booked as edicts) to their profiles. Conscription (`advanceDraft`) calls up one
+person for each empty post at guard stations and army bases, the jobless first and then the
+worst paid, whatever their schooling, for `draftMonths`; `CitizenProfile.draft` records the
+post and the end of the term. Draftees with respect below 40 may run (`draftDodging`), and
+those serving are 1.5 times as likely to join the rebels. Book BBQ halves intellectual belief, the Inquisition adds
 +0.15 religious and −0.15 intellectual belief, and Prohibition adds +0.1 religious belief.
 Literacy Program and Book BBQ already act on school learning through
 `educationMultiplier`; the Contraception Ban raises births through
@@ -661,8 +690,8 @@ money. Orange map tags distinguish pending orders from completed personal effect
 
 `prisoners` is the authoritative list of detained citizens, their facility and
 release month. `jailUsed` and `jailReleases` are derived compatibility readouts.
-Arrest requires a staffed prison cell; Capture requires a Colonial Fort dungeon
-cell. They cannot borrow capacity from each other or detain the same person twice.
+Arrest requires a staffed prison cell; Capture requires a fort developed as a dungeon,
+which holds `dungeonCells` × staffing. They cannot borrow capacity from each other or detain the same person twice.
 Prisoners are hidden from street routines and interior crowds, cannot emigrate,
 and are removed from available labor. Legacy aggregate educated worker pools scale
 with the available population share. Individual mode keeps actual qualifications

@@ -1,3 +1,4 @@
+import { isPlant } from "./landscaping";
 import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { rotatedTiles } from "./grid";
 import { canWork } from "./households";
@@ -71,7 +72,7 @@ export const preparationPointsPerTile = 15;
 
 /** Buildings that are placed directly rather than raised by construction crews. */
 export function instantConstruction(type: BuildingType): boolean {
-  return type === "road" || type === "shack" || type === "rubble" || type === "palace" || !!buildings.find((item) => item.id === type)!.landmark;
+  return type === "road" || isPlant(type) || type === "shack" || type === "rubble" || type === "palace" || !!buildings.find((item) => item.id === type)!.landmark;
 }
 
 export function isBuilt(building: Pick<PlacedBuilding, "underConstruction">): boolean {

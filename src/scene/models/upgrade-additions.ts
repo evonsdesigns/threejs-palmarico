@@ -52,6 +52,42 @@ function leanTo(group: THREE.Group, color: number, y: number, w: number, d: numb
 }
 
 const parts: Record<string, Part> = {
+  // Ducts rising from a squat fan house, each capped with a cowl.
+  "exhaust-fans": (g, s) => {
+    box(g, colors.blueGray, 0, 0, 0, s * 0.9, s * 0.35, s * 0.6, { metalness: 0.3 });
+    for (const x of [-0.25, 0.25]) {
+      cylinder(g, colors.steel, x * s, s * 0.35, 0, s * 0.1, s * 0.1, s * 0.75, { metalness: 0.6, roughness: 0.4 });
+      cylinder(g, colors.darkSteel, x * s, s * 1.1, 0, s * 0.05, s * 0.18, s * 0.12, { metalness: 0.5 });
+      const fan = cylinder(g, colors.soot, x * s, s * 0.1, s * 0.31, s * 0.13, s * 0.13, 0.05);
+      fan.rotation.x = Math.PI / 2;
+    }
+  },
+  // A tin-roofed machine shop with a lathe under its open front.
+  "machining-center": (g, s) => {
+    box(g, colors.brick, 0, 0, -s * 0.2, s, s * 0.55, s * 0.45);
+    for (const x of [-0.45, 0.45]) box(g, colors.darkWood, x * s, 0, s * 0.35, 0.1, s * 0.5, 0.1);
+    leanTo(g, colors.roofTin, s * 0.52, s, s * 0.95, s * 0.14);
+    box(g, colors.green, 0, 0, s * 0.2, s * 0.6, s * 0.2, s * 0.2);
+    const spindle = cylinder(g, colors.steel, 0, s * 0.1, s * 0.2, s * 0.05, s * 0.05, s * 0.45, { metalness: 0.7, roughness: 0.3 });
+    spindle.rotation.z = Math.PI / 2;
+    spindle.position.y = s * 0.27;
+  },
+  // A glazed arrivals lounge under a broad white roof.
+  "enhanced-terminal": (g, s) => {
+    box(g, colors.stone, 0, 0, 0, s, 0.12, s * 0.8);
+    box(g, colors.glass, 0, 0.12, 0, s * 0.9, s * 0.4, s * 0.68, { opacity: 0.55, roughness: 0.2 });
+    for (const x of [-0.45, 0, 0.45]) box(g, colors.white, x * s, 0.12, s * 0.35, 0.1, s * 0.4, 0.1);
+    box(g, colors.white, 0, s * 0.4 + 0.12, 0, s, s * 0.08, s * 0.8);
+  },
+  // A slim tower with a glazed cab, a mast and a red lamp.
+  "control-tower": (g, s) => {
+    cylinder(g, colors.white, 0, 0, 0, s * 0.18, s * 0.24, s * 1.7);
+    cylinder(g, colors.blueGray, 0, s * 1.7, 0, s * 0.34, s * 0.26, s * 0.1);
+    cylinder(g, colors.glass, 0, s * 1.8, 0, s * 0.38, s * 0.32, s * 0.3, { opacity: 0.6, roughness: 0.2 });
+    cylinder(g, colors.white, 0, s * 2.1, 0, s * 0.3, s * 0.4, s * 0.1);
+    cylinder(g, colors.darkSteel, 0, s * 2.2, 0, 0.03, 0.03, s * 0.4);
+    cylinder(g, 0xc0392b, 0, s * 2.6, 0, 0.07, 0.07, 0.12, { emissive: 0x7a1a12 });
+  },
   // A plank tool shed with a tin lean-to roof and a saw blade hung on the wall.
   toolshop: (g, s) => {
     box(g, colors.plank, 0, 0, 0, s, s * 0.55, s * 0.8);

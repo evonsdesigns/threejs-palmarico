@@ -3,6 +3,7 @@ import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
 import GameScene from "../../scene/GameScene";
 import { game } from "../../logic/game";
+import { isPlant } from "../../logic/landscaping";
 import { cameraGroundOutline, minimapPoint } from "./minimap-math";
 
 const minimapColors = {
@@ -40,6 +41,7 @@ const Minimap: React.FC = () => {
     }
     context.fillStyle = "#f4e3b2";
     for (const building of state.placed) {
+      if (isPlant(building.type)) continue;
       context.fillRect((building.x / island.worldSize + 0.5) * 96 - 1, (building.z / island.worldSize + 0.5) * 96 - 1, 3, 3);
     }
   }, [state.placed]);

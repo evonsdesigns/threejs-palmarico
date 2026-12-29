@@ -6,9 +6,12 @@ import { currentMonthIndex } from "../src/logic/edicts.ts";
 
 function showcase() {
   const game = new GameState();
-  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   return game;
 }
+
+/** Only these stay open, so the few founders can staff the police and the dungeon. */
+const securityOnly = buildings.filter((building) => !["police-station", "colonial-fort", "bank", "palace", "house", "farm"].includes(building.id)).map((building) => building.id);
 
 function arrive(game, citizenId) {
   const order = game.getSnapshot().citizenOrders.find((entry) => entry.citizenId === citizenId);
@@ -277,21 +280,24 @@ test("capture occupies a specific dungeon cell, excludes work, rejects repeat de
   assert.equal(game.getSnapshot().citizenIds.includes(citizenId), true);
 });
 
-test("pending captures reserve the fort's four cells without borrowing prison capacity", () => {
+test("pending captures reserve the dungeon's guarded cells without borrowing prison capacity", () => {
   const game = showcase();
-  const ids = game.getSnapshot().citizenIds;
-  for (const id of ids.slice(0, 4)) assert.equal(game.issueEdict("capture", id), null);
+  game.setSimulationModifiers({ closedBuildingTypes: securityOnly });
+  const { citizenIds: ids, placed, buildingStaffing } = game.getSnapshot();
+  const cells = Math.ceil(9 * buildingStaffing[placed.findIndex((building) => building.development === "dungeon")]);
+  assert.ok(cells > 0 && cells < ids.length);
+  for (const id of ids.slice(0, cells)) assert.equal(game.issueEdict("capture", id), null);
   assert.equal(game.getSnapshot().jailUsed, 0);
-  assert.equal(game.getSnapshot().citizenOrders.length, 4);
+  assert.equal(game.getSnapshot().citizenOrders.length, cells);
   const before = game.getSnapshot();
-  assert.match(game.issueEdict("capture", ids[4]), /free dungeon cell/i);
+  assert.match(game.issueEdict("capture", ids[cells]), /free cell/i);
   assert.equal(game.getSnapshot(), before);
 });
 
 test("arrest uses a staffed prison and the manual's seven-year term", () => {
   const game = new GameState();
   const ordered = [...buildings].sort((a, b) => Number(b.id === "prison") - Number(a.id === "prison"));
-  game.initializeShowcase(ordered.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(ordered.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   game.setSimulationModifiers({
     closedBuildingTypes: buildings.filter((building) => !["prison", "police-station", "palace", "house", "farm"].includes(building.id)).map((building) => building.id),
   });
@@ -323,7 +329,7 @@ test("elimination removes exactly the chosen identity and clears its inspection 
 
 test("Open the Jails exiles only actual detainees and removes their effects", () => {
   const game = showcase();
-  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000, closedBuildingTypes: securityOnly });
   game.advanceMonth();
   const ids = game.getSnapshot().citizenIds;
   const detainees = [ids[1], ids[4]];
@@ -448,7 +454,7 @@ test("a departed target cancels its pending order and refunds reserved money", (
 
 test("additional staffed police stations receive orders instead of leaving all work at the first station", () => {
   const game = showcase();
-  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
+  game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000, closedBuildingTypes: securityOnly });
   game.advanceMonth();
   assert.equal(game.place("police-station", 10000, 0), true);
   const [first, second] = game.getSnapshot().citizenIds;

@@ -1,0 +1,10 @@
+.place-names { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.place-names__place { position: absolute; transform: translate(-50%, -50%); }
+.place-names .editable-name { padding: 2px 8px; border: 0; background: none; pointer-events: auto; cursor: pointer; white-space: nowrap;
+  color: #fff6dc; font: italic bold 17px Georgia, serif; letter-spacing: .06em; text-shadow: 0 1px 2px #241a10, 0 0 6px #241a10, 0 0 10px #241a10; }
+.place-names .editable-name:hover { color: #ffe08a; }
+.place-names .editable-name:focus-visible { outline: 2px solid #fff6dc; }
+.place-names .editable-name__field { width: 200px; pointer-events: auto; text-align: center; font: italic bold 16px Georgia, serif; }
+
+.building-details .editable-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: bold; text-decoration: underline dotted; }
+.editable-name__field { padding: 1px 4px; border: 1px solid #ad9c78; background: #342c28; color: #f0dfb6; font: inherit; }

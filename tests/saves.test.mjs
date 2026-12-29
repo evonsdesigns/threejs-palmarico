@@ -10,7 +10,7 @@ import { Residents } from "../src/scene/residents.ts";
 function island() {
   const game = new GameState();
   game.initializeShowcase(buildings.map((building, index) => ({
-    type: building.id, x: (index % 8) * 50 - 175, z: Math.floor(index / 8) * 50 - 225,
+    type: building.id, x: (index % 10) * 48 - 216, z: Math.floor(index / 10) * 50 - 225, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}),
   })));
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
   return game;
@@ -250,6 +250,7 @@ test("version-2 profile saves retain names, ages and cash while preserving the o
   for (const profile of Object.values(legacy.game.state.citizenProfiles)) {
     delete profile.education;
     delete profile.experience;
+    delete profile.draft;
   }
   const migrated = parseWorldSave(legacy);
   assert.equal(migrated.version, 25);

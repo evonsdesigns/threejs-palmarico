@@ -33,7 +33,7 @@ test("guests pay for rooms and affordable attractions from their own budgets; se
   assert.ok(start.flow.visits.some((visit) => visit.to === pool), "guests visit the pool");
   assert.equal(start.flow.revenue, Object.values(start.receipts).reduce((sum, amount) => sum + amount, 0));
   assert.ok(tourist.spent > 0 && tourist.budget >= 0);
-  const fee = attractionFee("pool", tourist.touristClass);
+  const fee = attractionFee({ type: "pool" }, tourist.touristClass);
   assert.ok(start.receipts[pool] >= fee);
   const broke = advanceTourism(world([{ type: "hotel" }, { type: "spa" }], {
     visitors: [{ id: 9, origin: "Rome", touristClass: "budget", budget: 0, arrivedAt: 99, leavesAt: 105, lodgingId: 1, gateway: "dock", spent: 0, satisfaction: 60 }],
@@ -105,6 +105,9 @@ test("campaigns change who visits: the ad campaign brings more, richer guests; S
   const wealth = (result) => result.visitors.filter((tourist) => tourist.touristClass !== "budget").length / Math.max(1, result.visitors.length);
   assert.ok(wealth(ad) >= wealth(plain));
   const spring = advanceTourism({ ...base, activeEdicts: [{ id: "spring-break-package" }] }, 100, ids());
-  assert.ok(spring.visitors.every((tourist) => tourist.leavesAt === 101), "spring breakers stay one month");
+  assert.ok(spring.visitors.some((tourist) => tourist.kind === "spring-breaker"), "students arrive");
+  assert.ok(spring.visitors.filter((tourist) => tourist.kind === "spring-breaker").every((tourist) => tourist.leavesAt === 101 && tourist.touristClass === "budget"), "spring breakers stay one month");
+  const green = advanceTourism({ ...base, activeEdicts: [{ id: "world-geographic-package" }] }, 100, ids());
+  assert.ok(green.visitors.some((tourist) => tourist.kind === "eco-tourist"));
   assert.equal(campaignEffects([{ id: "mardi-gras" }]).visits, 3);
 });

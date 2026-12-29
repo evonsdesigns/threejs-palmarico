@@ -39,7 +39,7 @@ const TouristDetails: React.FC = () => {
       </header>
       <div className="inspection-body">
         <div className="inspection-column">
-          <p><strong>{touristClassLabel(tourist.touristClass)[0].toUpperCase() + touristClassLabel(tourist.touristClass).slice(1)}</strong> · arrived by {tourist.gateway === "airport" ? "air" : "sea"} {month - tourist.arrivedAt} month(s) ago</p>
+          <p><strong>{touristClassLabel(tourist.touristClass, tourist.kind)[0].toUpperCase() + touristClassLabel(tourist.touristClass, tourist.kind).slice(1)}</strong> · arrived by {tourist.gateway === "airport" ? "air" : "sea"} {month - tourist.arrivedAt} month(s) ago</p>
           <p>Leaves {tourist.leavesAt - month <= 0 ? "this month" : `in ${tourist.leavesAt - month} month(s)`}.</p>
           <div className="citizen-details__needs" aria-label="Holiday">
             <label title="Average of their lodging and the attractions they visited; poor stays and nothing affordable to do lower it.">

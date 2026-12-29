@@ -319,7 +319,10 @@ test("superpowers drift and hostile relations trigger invasion", () => {
   const invaded = new GameState();
   invaded.setSimulationModifiers({ superpowerAdjustments: { us: -50 } });
   invaded.advanceMonth();
-  assert.match(invaded.getSnapshot().gameOver, /invaded/);
+  assert.equal(invaded.getSnapshot().gameOver, null, "gunboats warn before any landing");
+  assert.notEqual(invaded.getSnapshot().gunboats.us, null);
+  for (let month = 0; month < 12 && !invaded.getSnapshot().gameOver; month++) invaded.advanceMonth();
+  assert.match(invaded.getSnapshot().gameOver, /marines have landed/);
   assert.equal(invaded.getSnapshot().paused, true);
 });
 

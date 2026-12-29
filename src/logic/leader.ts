@@ -46,6 +46,10 @@ export interface LeaderEffect {
   church?: number;
   policeLiberty?: number;
   edictCost?: number;
+  /** Sports complex quality multiplier; pull on wealthy tourists; extra share of spring breakers. */
+  sports?: number;
+  wealthyTourists?: number;
+  springBreakers?: number;
   wageCap?: number;
   women?: number;
   unschooled?: number;
@@ -84,6 +88,7 @@ export const backgrounds = {
   botanist: { label: "Botanist", summary: "Pollution −40%, construction costs +10%; environmentalists +15, intellectuals +5.", effect: { pollution: 0.6, cost: 1.1, factions: { environmentalists: 15, intellectuals: 5 } } },
   crooner: { label: "Bolero star", summary: "Entertainment and tourism income +10%.", effect: { entertainment: 10, tourismIncome: 1.1 } },
   professor: { label: "Law professor", summary: "Schools teach 25% faster; intellectuals +10, militarists −5.", effect: { education: 1.25, factions: { intellectuals: 10, militarists: -5 } } },
+  travel: { label: "Budget travel agent", summary: "Tourism rating +20; entertainment +10.", effect: { tourism: 20, entertainment: 10 } },
 } as const satisfies Record<string, LeaderOption>;
 
 export const rises = {
@@ -101,6 +106,7 @@ export const rises = {
   anointed: { label: "Blessed by the bishops", summary: "Churches and cathedrals −25%; religious +15. Few expect elections.", effect: { buildings: { church: 0.75, cathedral: 0.75 }, factions: { religious: 15 }, democracy: 25 } },
   bought: { label: "Bought the election", summary: "Rigging finds 10 more points for half the scandal; intellectuals −5.", effect: { fraud: 10, factions: { intellectuals: -5 }, democracy: 30 } },
   heir: { label: "Inherited the office", summary: "Loyalists +15; approval −5. Few expect elections.", effect: { factions: { loyalists: 15 }, approval: -5, democracy: 30 } },
+  buyout: { label: "Bought in by a hotel chain", summary: "Tourism rating +30; a free Hotel; capitalists +10, environmentalists +5; US +15; liberty +10.", effect: { tourism: 30, liberty: 10, us: 15, factions: { capitalists: 10, environmentalists: 5 }, grants: ["hotel"], democracy: 50 } },
 } as const satisfies Record<string, LeaderOption>;
 
 export const traits = {
@@ -118,6 +124,9 @@ export const traits = {
   warm: { label: "Good listener", summary: "Approval +8; intellectuals −8.", effect: { approval: 8, factions: { intellectuals: -8 } } },
   incorruptible: { label: "Incorruptible", summary: "Crime −30%; religious and intellectuals +10; no Swiss account.", effect: { crimeRate: 0.7, factions: { religious: 10, intellectuals: 10 }, honest: true } },
   bookish: { label: "Bookish", summary: "Schools teach 30% faster.", effect: { education: 1.3 } },
+  athletic: { label: "Athletic", summary: "Sports complexes cost 20% less and please half as much again; militarists +5, intellectuals −5.", effect: { sports: 1.5, buildings: { "sports-complex": 0.8 }, factions: { militarists: 5, intellectuals: -5 } } },
+  traveled: { label: "Well-traveled", summary: "Tourism rating +10 and wealthier tourists; capitalists +10, intellectuals +5.", effect: { tourism: 10, wealthyTourists: 0.1, factions: { capitalists: 10, intellectuals: 5 } } },
+  sociable: { label: "Life of the party", summary: "Tourism rating +10 and more spring breakers; crime +10%; communists +5.", effect: { tourism: 10, springBreakers: 0.15, crimeRate: 1.1, factions: { communists: 5 } } },
 } as const satisfies Record<string, LeaderOption>;
 
 export const flaws = {
@@ -221,6 +230,9 @@ export function applyLeader(base: IslandModifiers, leader: Leader): IslandModifi
     if (effect.church !== undefined) result.churchNeed = (result.churchNeed ?? 1) * effect.church;
     if (effect.policeLiberty !== undefined) result.policeLiberty = (result.policeLiberty ?? 1) * effect.policeLiberty;
     if (effect.edictCost !== undefined) result.edictCostMultiplier = (result.edictCostMultiplier ?? 1) * effect.edictCost;
+    if (effect.sports !== undefined) result.sportsQuality = (result.sportsQuality ?? 1) * effect.sports;
+    if (effect.wealthyTourists !== undefined) result.wealthyTourists = effect.wealthyTourists;
+    if (effect.springBreakers !== undefined) result.springBreakers = effect.springBreakers;
     if (effect.wageCap !== undefined) result.wageCap = effect.wageCap;
     if (effect.women !== undefined) result.womensRespect = effect.women;
     if (effect.unschooled !== undefined) result.unschooledRespect = effect.unschooled;

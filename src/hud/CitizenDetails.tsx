@@ -11,10 +11,13 @@ import { citizenThoughts } from "../logic/thoughts";
 import { citizenBeliefs, factionName, membershipThreshold, personalPolitics, strengthLabel, voterLean } from "../logic/politics";
 import { factionIds } from "../logic/island";
 import { happinessLabels } from "../logic/happiness";
+import EditableName from "./EditableName";
 import "./building-details.css";
+import "./place-names.css";
 
 const CitizenDetails: React.FC = () => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const following = useSyncExternalStore(GameScene.instance.onFollow, () => GameScene.instance.following);
   const id = state.inspectedCitizen;
   if (id === null) return null;
   const status = citizenStatus(state, id);
@@ -56,7 +59,10 @@ const CitizenDetails: React.FC = () => {
       </header>
       <div className="inspection-body">
         <div className="inspection-column">
-          <p><strong>{profile.name}</strong> · Age {citizenAge(profile, currentMonthIndex(state))}{families ? ` (${lifeStageLabels[stage]})` : ""} · Born in {profile.birthplace}</p>
+          <p><EditableName key={`${id}:${profile.name}`} name={profile.name} label="Citizen name" onRename={(name) => {
+            const error = game.renameCitizen(id, name);
+            if (error) game.notify(error);
+          }} /> · Age {citizenAge(profile, currentMonthIndex(state))}{families ? ` (${lifeStageLabels[stage]})` : ""} · Born in {profile.birthplace}</p>
           {families && <div className="citizen-details__family" aria-label="Family">
             <p>Spouse: {profile.spouseId === undefined ? "Unmarried" : person(profile.spouseId)}</p>
             {profile.parentIds?.length ? <p>Parents: {list(profile.parentIds)}</p> : null}
@@ -128,6 +134,7 @@ const CitizenDetails: React.FC = () => {
           <nav className="citizen-details__navigation" aria-label="Browse citizens">
             <button type="button" aria-label="Previous citizen" disabled={state.population < 2} onClick={() => browse(-1)}>Previous</button>
             <button type="button" onClick={() => GameScene.instance.locateCitizen(id)}>Locate</button>
+            <button type="button" aria-pressed={following === id} onClick={() => GameScene.instance.follow(following === id ? null : id)}>{following === id ? "Unfollow" : "Follow"}</button>
             <button type="button" aria-label="Next citizen" disabled={state.population < 2} onClick={() => browse(1)}>Next</button>
           </nav>
           <p>Home: {home === null ? "Homeless" : <button type="button" onClick={() => viewBuilding(home)}>{buildingName(home)}</button>}</p>

@@ -70,7 +70,7 @@ export const buildingEffects: Record<BuildingType, BuildingEffect> = {
   armory: { education: "college" },
   prison: { requires: ["police-station"] },
   "army-base": { education: "college" },
-  "colonial-fort": { capacity: 12, quality: 70, attraction: 8 },
+  "colonial-fort": { capacity: 6, quality: 40, attraction: 5 },
   church: { capacity: 48, quality: 60, education: "high-school" },
   "high-school": { capacity: 12, education: "high-school" },
   hospital: { capacity: 80, quality: 90, education: "college", powerDemand: 15, requires: ["clinic"] },
@@ -102,4 +102,5 @@ export const buildingEffects: Record<BuildingType, BuildingEffect> = {
   "small-fountain": { beauty: 3 },
   "large-fountain": { beauty: 6 },
   statue: { beauty: 4 },
+  flowers: { beauty: 0.5 }, hedgerow: { beauty: 0.4 }, shrubs: { beauty: 0.5 }, "shade-tree": { beauty: 0.8 }, "palm-tree": { beauty: 0.9 },
 };

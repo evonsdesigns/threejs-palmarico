@@ -20,6 +20,8 @@ export interface CitizenProfile {
   parentIds?: number[];
   /** Robberies this citizen was caught committing. */
   crimes?: number;
+  /** The post a conscript must hold, and the month their term ends. */
+  draft?: { buildingId: number; until: number };
   /** Consecutive months with very low food satisfaction. */
   hunger?: number;
 }

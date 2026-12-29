@@ -1,4 +1,5 @@
-import { buildings, type GameSnapshot } from "./game";
+import { definitionOf, effectOf } from "./building-form";
+import { type GameSnapshot } from "./game";
 import { buildingEffects } from "./building-effects";
 import { buildingWage } from "./employment";
 import { currentMonthIndex } from "./edicts";
@@ -35,9 +36,9 @@ export function reconcileSchools(state: GameSnapshot): Record<number, number | n
       if (workplace !== null) employees.set(workplace, (employees.get(workplace) ?? 0) + 1);
     }
     const prospects = state.placed.filter((site) => !site.underConstruction && !state.modifiers.closedBuildingTypes.includes(site.type)
-      && buildingEffects[site.type].education
+      && effectOf(site).education
       && (employees.get(site.id) ?? 0) + state.recruitmentOrders.filter((order) => order.buildingId === site.id).length
-        < (site.workerLimit ?? buildings.find((definition) => definition.id === site.type)!.jobs));
+        < (site.workerLimit ?? definitionOf(site).jobs));
     const counts = new Map<number, number>();
     const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
     const students = state.citizenIds.filter((id) => !detained.has(id) && state.citizenWorkplaces[id] === null
@@ -53,7 +54,7 @@ export function reconcileSchools(state: GameSnapshot): Record<number, number | n
         && (counts.get(site.id) ?? 0) < schoolCapacity(state, index) ? [index] : []);
       const previous = sites.get(state.citizenSchools[id] ?? -1);
       const continuing = previous !== undefined && state.placed[previous].type === course && available.includes(previous);
-      if (!continuing && !prospects.some((site) => buildingEffects[site.type].education === course
+      if (!continuing && !prospects.some((site) => effectOf(site).education === course
         && buildingWage(site) > (education === "none" ? 6 : 9))) continue;
       const index = previous !== undefined && available.includes(previous) ? previous : available[0];
       if (index === undefined) continue;

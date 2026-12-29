@@ -1,3 +1,4 @@
+import PlaceNames, { namePlace } from "./PlaceNames";
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import Minimap from "./minimap/Minimap";
@@ -31,6 +32,7 @@ const HUD: React.FC = () => {
         b: () => { game.inspectBuilding(null); setSelectedMenu("build"); },
         e: () => { game.inspectBuilding(null); setSelectedMenu("edicts"); },
         v: () => { game.inspectBuilding(null); setSelectedMenu("viewMenu"); },
+        n: () => namePlace(),
         o: () => { game.inspectBuilding(null); setGameMenuOpen(true); },
         h: () => setHelpOpen((open) => !open),
         "?": () => setHelpOpen((open) => !open),
@@ -116,6 +118,7 @@ const HUD: React.FC = () => {
     : null;
   return (
     <Box className="hud-interface" sx={{ width: '100vw', height: '100vh', pointerEvents: 'none', position: 'fixed', top: 0, left: 0, zIndex: 10 }}>
+      <PlaceNames />
       <div className="hud-foundation" aria-hidden="true" />
       <Box component="div" className="hud-status" role="status" aria-label="Building selection">
         {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`

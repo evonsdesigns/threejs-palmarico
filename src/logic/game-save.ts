@@ -1,6 +1,11 @@
+import { isPlant } from "./landscaping";
+import { cleanName, maxPlaces } from "./names";
+import { demandKinds } from "./diplomacy";
+import { touristKinds } from "./tourism";
+import { definitionOf, developmentIds } from "./building-form";
 import { workConditions } from "./work-conditions";
 import { upgradeIds, upgradesFor } from "./building-upgrades";
-import { buildingPolicies, policyIds } from "./building-policies";
+import { policyIds, policySetOf } from "./building-policies";
 import { harvestModes } from "./resources";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
@@ -33,13 +38,13 @@ export type SavedGameState = Pick<GameSnapshot,
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
-  "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals"
+  "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals" |
+  "gunboats" | "demand" | "rentCuts" | "places"
 >;
 
 export interface GameSave {
   state: SavedGameState;
   elapsed: number;
-  warnedRelations: boolean;
   nextCitizenId: number;
   nextTouristId: number;
   nextCitizenOrderId: number;
@@ -69,7 +74,8 @@ function modifiersParser(buildingType: Parser<GameSnapshot["placed"][number]["ty
     goodPrices: optional(dictionaryValue(nonnegative, (key) => key in commodityLabels)),
     buildingCosts: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
     wageCap: optional(nonnegative), noColleges: optional(booleanValue), edictCostMultiplier: optional(nonnegative), policeLiberty: optional(nonnegative),
-    churchNeed: optional(nonnegative), pollutionMultiplier: optional(nonnegative), womensRespect: optional(number), unschooledRespect: optional(number),
+    churchNeed: optional(nonnegative), litterMultiplier: optional(nonnegative), monthlyCostPerSoldier: optional(nonnegative),
+    sportsQuality: optional(nonnegative), wealthyTourists: optional(numberValue(0, 1)), springBreakers: optional(numberValue(0, 1)), pollutionMultiplier: optional(nonnegative), womensRespect: optional(number), unschooledRespect: optional(number),
     honest: optional(booleanValue), fraud: optional(nonnegative), democracy: optional(numberValue(0, 100)), cowardly: optional(booleanValue),
     outputMultipliers: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
   });
@@ -87,6 +93,7 @@ export function parseGameSave(value: unknown): GameSave {
     mineResource: optional(enumValue(mineResources)), dressCode: optional(enumValue(pubDressCodes)),
     tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
     policy: optional(enumValue(policyIds)),
+    development: optional(enumValue(developmentIds)),
     workConditions: optional(enumValue(workConditions)),
     upgrades: optional(arrayValue(enumValue(upgradeIds), upgradeIds.length)),
     harvestMode: optional(enumValue(harvestModes)),
@@ -135,6 +142,7 @@ export function parseGameSave(value: unknown): GameSave {
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
         spouseId: optional(idValue),
         crimes: optional(count),
+        draft: optional(objectValue({ buildingId: idValue, until: monthIndex })),
         hunger: optional(count),
         parentIds: optional(arrayValue(idValue, 2)),
       });
@@ -167,7 +175,7 @@ export function parseGameSave(value: unknown): GameSave {
       aidPrograms: arrayValue(objectValue({ donor: enumValue(["us", "ussr"] as const), until: monthIndex, monthly: numberValue(0, 100000) }), 10),
       buildingGrants: arrayValue(buildingType, 20),
       visitors: arrayValue(objectValue({
-        id: idValue, origin: stringValue, touristClass: enumValue(["budget", "middle", "luxury"] as const), budget: numberValue(0, 1e9),
+        id: idValue, origin: stringValue, touristClass: enumValue(["budget", "middle", "luxury"] as const), kind: optional(enumValue(touristKinds)), budget: numberValue(0, 1e9),
         arrivedAt: monthIndex, leavesAt: monthIndex, lodgingId: idValue, gateway: enumValue(["dock", "airport"] as const),
         spent: numberValue(0, 1e9), satisfaction: score, visits: optional(arrayValue(idValue, 10)),
       }), 10000),
@@ -181,6 +189,10 @@ export function parseGameSave(value: unknown): GameSave {
       tradeDeals: withDefault(arrayValue(objectValue({
         power: enumValue(["us", "ussr"] as const), good: nullable(enumValue(Object.keys(commodityLabels) as Commodity[])), factor: numberValue(0, 10), until: monthIndex,
       }), 100), () => []),
+      gunboats: withDefault(objectValue({ us: nullable(monthIndex), ussr: nullable(monthIndex) }), () => ({ us: null, ussr: null })),
+      demand: withDefault(nullable(objectValue({ power: enumValue(["us", "ussr"] as const), kind: enumValue(demandKinds), until: monthIndex, target: numberValue(0, 100000) })), () => null),
+      rentCuts: withDefault(objectValue({ us: count, ussr: count }), () => ({ us: 0, ussr: 0 })),
+      places: withDefault(arrayValue(objectValue({ id: idValue, name: nameValue, x: number, z: number }), maxPlaces), () => []),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
@@ -260,7 +272,7 @@ export function parseGameSave(value: unknown): GameSave {
         wait: optional(numberValue(0, demolitionWait)),
       }), 10000),
     }),
-    elapsed: numberValue(0, 5), warnedRelations: booleanValue, nextCitizenId: idValue,
+    elapsed: numberValue(0, 5), warnedRelations: optional(booleanValue), nextCitizenId: idValue,
     nextTouristId: idValue, nextCitizenOrderId: idValue, nextBuildingId: idValue, baseModifiers: modifiersParser(buildingType),
   });
   const save = parser(value, "game");
@@ -273,6 +285,7 @@ export function parseGameSave(value: unknown): GameSave {
   uniqueIds(state.placed.map((entry) => entry.id), "game.state.placed");
   uniqueIds(state.touristGuests.flat(), "game.state.touristGuests");
   uniqueIds(state.visitors.map((tourist) => tourist.id), "game.state.visitors");
+  uniqueIds(state.places.map((place) => place.id), "game.state.places");
   if (state.visitors.some((tourist) => tourist.id >= save.nextTouristId)) invalidSave("game.state.visitors", "tourist identity allocator would reuse an ID");
   uniqueIds(state.citizenOrders.map((entry) => entry.id), "game.state.citizenOrders");
   uniqueIds(state.citizenOrders.map((entry) => entry.citizenId), "game.state.citizenOrders");
@@ -323,7 +336,7 @@ export function parseGameSave(value: unknown): GameSave {
   for (const building of state.placed) {
     if (building.type === "road" && ((building.x - GRID_TILE_SIZE / 2) % GRID_TILE_SIZE !== 0
       || (building.z - GRID_TILE_SIZE / 2) % GRID_TILE_SIZE !== 0)) invalidSave("game.state.placed", "road tiles must be centered on the grid");
-    if (building.workerLimit !== undefined && building.workerLimit > buildings.find((definition) => definition.id === building.type)!.jobs) invalidSave("game.state.placed", "vacancy limit exceeds job capacity");
+    if (building.workerLimit !== undefined && building.workerLimit > definitionOf(building).jobs) invalidSave("game.state.placed", "vacancy limit exceeds job capacity");
   }
   uniqueIds(state.constructionSites.map((site) => site.buildingId), "game.state.constructionSites");
   if (state.constructionMode === "instant" && state.constructionSites.length) invalidSave("game.state.constructionSites", "instant construction cannot have pending sites");
@@ -332,7 +345,7 @@ export function parseGameSave(value: unknown): GameSave {
     const site = sites.get(building.id);
     if (Boolean(building.underConstruction) !== Boolean(site && !site.demolition)) invalidSave("game.state.constructionSites", "construction sites and unfinished buildings disagree");
     if (Boolean(building.demolishing) !== Boolean(site?.demolition)) invalidSave("game.state.constructionSites", "demolition jobs and buildings being demolished disagree");
-    if (building.demolishing && building.type === "road") invalidSave("game.state.constructionSites", "roads are lifted at once");
+    if (building.demolishing && (building.type === "road" || isPlant(building.type))) invalidSave("game.state.constructionSites", "roads and plants are lifted at once");
     if (building.underConstruction && instantConstruction(building.type)) invalidSave("game.state.constructionSites", "this building type is never a construction site");
   }
   for (const site of state.constructionSites) {
@@ -355,7 +368,7 @@ export function parseGameSave(value: unknown): GameSave {
       || save.baseModifiers.closedBuildingTypes.includes(building.type)
       || state.activeEdicts.some((entry) => edictDefinitions.find((edict) => edict.id === entry.id)!.modifiers?.closedBuildingTypes?.includes(building.type))) invalidSave("game.state.citizenWorkplaces", "invalid or unqualified employee");
     const count = (employees.get(workplace) ?? 0) + 1;
-    if (count > (building.workerLimit ?? buildings.find((definition) => definition.id === building.type)!.jobs)) invalidSave("game.state.citizenWorkplaces", "workplace capacity exceeded");
+    if (count > (building.workerLimit ?? definitionOf(building).jobs)) invalidSave("game.state.citizenWorkplaces", "workplace capacity exceeded");
     employees.set(workplace, count);
   }
   if (students.size) {
@@ -407,7 +420,8 @@ export function parseGameSave(value: unknown): GameSave {
   }
   for (const building of state.placed) {
     if (building.importInputs !== undefined && !isFactory(building.type)) invalidSave("game.state.placed", "only factories import inputs");
-    if (building.policy !== undefined && !buildingPolicies[building.type]?.options.some((option) => option.id === building.policy)) invalidSave("game.state.placed", "policies must fit their building");
+    if (building.policy !== undefined && !policySetOf(building)?.options.some((option) => option.id === building.policy)) invalidSave("game.state.placed", "policies must fit their building");
+    if (building.development && building.type !== "colonial-fort") invalidSave("game.state.placed", "only the fort has developments");
     if (building.upgrades && (new Set(building.upgrades).size !== building.upgrades.length
       || building.upgrades.some((id) => !upgradesFor(building.type).some((upgrade) => upgrade.id === id)))) invalidSave("game.state.placed", "upgrades must fit their building, once each");
     if ((building.rent !== undefined || building.maintenance !== undefined || building.amenities !== undefined)
@@ -455,6 +469,7 @@ export function parseGameSave(value: unknown): GameSave {
   return save;
 }
 
+const nameValue: Parser<string> = (value, path) => typeof value === "string" && cleanName(value) === value && value ? value : invalidSave(path, "expected a name");
 const trueValue: Parser<true> = (value, path) => value === true ? true : invalidSave(path, "expected true");
 
 export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
@@ -469,4 +484,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader", "wind", "rules", "tradeDeals",
+  "gunboats", "demand", "rentCuts", "places",
 ];

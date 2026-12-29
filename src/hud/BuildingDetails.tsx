@@ -1,11 +1,11 @@
+import { definitionOf, developmentIds, developments, effectOf } from "../logic/building-form";
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptionDetails, immigrationOptions } from "../logic/game";
-import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
 import { upgradesFor } from "../logic/building-upgrades";
-import { buildingPolicies, policyOf } from "../logic/building-policies";
+import { policyOf, policySetOf } from "../logic/building-policies";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
@@ -38,8 +38,9 @@ const BuildingDetails: React.FC = () => {
   const index = state.inspectedBuilding;
   if (index === null) return null;
   const building = state.placed[index];
-  const definition = buildings.find((item) => item.id === building.type)!;
-  const effect = buildingEffects[building.type];
+  const definition = definitionOf(building);
+  const effect = effectOf(building);
+  const policies = policySetOf(building);
   const producedGood = buildingProducedGood(building);
   const educationName = effect.education === "high-school" ? "High school" : effect.education === "college" ? "College" : "None";
   const recruitment = effect.education ? {
@@ -108,6 +109,20 @@ const BuildingDetails: React.FC = () => {
               <strong>{issue.label}.</strong> {issue.detail}{issue.fix && <> <em>{issue.fix}</em></>}
             </li>)}
           </ul>}
+          {building.type === "colonial-fort" && !building.development && <section className="inspection-upgrades" aria-label="Develop the fort">
+            <h3 className="inspection-people-heading">Turn it into one of</h3>
+            {developmentIds.map((id) => {
+              const { name, summary } = developments[id];
+              const cost = Math.ceil(developments[id].cost * state.modifiers.costMultiplier);
+              return <div key={id} className="inspection-upgrade">
+                <span><b>{name}</b> {summary}</span>
+                <button type="button" disabled={state.money < cost} onClick={() => {
+                  const error = game.developFort(building.id, id);
+                  if (error) game.notify(error);
+                }}>${cost.toLocaleString()}</button>
+              </div>;
+            })}
+          </section>}
           {site && crews && (() => {
             const fraction = constructionFraction(site);
             const phase = constructionPhase(site);
@@ -336,6 +351,14 @@ const BuildingDetails: React.FC = () => {
                   const error = game.setBuildingWage(building.id, wage);
                   if (error) game.notify(error);
                 }} />
+                {!building.ally && <div className="inspection-demolition__actions">
+                  {([[`Same at every ${definition.name}`, { type: building.type }],
+                    [`Same for every ${effect.education === "college" ? "college" : effect.education === "high-school" ? "high school" : "unschooled"} job`, { education: effect.education ?? "none" }]] as const).map(([label, scope]) =>
+                    <button key={label} type="button" onClick={() => {
+                      const error = game.setWages(scope, buildingWage(building));
+                      if (error) game.notify(error);
+                    }}>{label}</button>)}
+                </div>}
                 {hasWorkConditions(building.type) && <label title={workConditionDetails[workConditionOf(building)].description}>Working conditions
                   <select value={workConditionOf(building)} onChange={(event) => {
                     const error = game.setWorkConditions(building.id, event.target.value as WorkCondition);
@@ -412,14 +435,14 @@ const BuildingDetails: React.FC = () => {
             return <section className="inspection-guests" aria-label="Tourists staying">
               <h3 className="inspection-people-heading">Tourists <span>{staying.length} / {Math.floor((effect.beds ?? 0) * operation)} rooms in use</span></h3>
               {staying.length ? <ul className="inspection-tourists">
-                {staying.map((tourist) => <li key={tourist.id}><button type="button" className="inspection-link" title="Inspect this tourist" onClick={() => game.inspectTourist(tourist.id)}>{tourist.origin}</button> · {touristClassLabel(tourist.touristClass)} · ${tourist.budget} left · {tourist.satisfaction}% happy · leaves in {Math.max(0, tourist.leavesAt - currentMonthIndex(state))} month(s)</li>)}
+                {staying.map((tourist) => <li key={tourist.id}><button type="button" className="inspection-link" title="Inspect this tourist" onClick={() => game.inspectTourist(tourist.id)}>{tourist.origin}</button> · {touristClassLabel(tourist.touristClass, tourist.kind)} · ${tourist.budget} left · {tourist.satisfaction}% happy · leaves in {Math.max(0, tourist.leavesAt - currentMonthIndex(state))} month(s)</li>)}
               </ul> : <p className="inspection-note">No tourists staying. Guests arrive through a staffed Dock or Airport when a room of their class is free.</p>}
               <p className="inspection-note">Room receipts last month: ${(state.tourismReceipts[building.id] ?? 0).toLocaleString()}. Rooms are charged monthly from each guest's own budget.</p>
             </section>;
           })()}
           {personalTourism(state) && attractionTypes.includes(building.type) && !building.underConstruction && <p className="inspection-note">
             Tourists last month: {state.tourismFlow.visits.filter((visit) => visit.to === building.id).length} visit(s), ${(state.tourismReceipts[building.id] ?? 0).toLocaleString()} in fees
-            (${attractionFee(building.type, "middle")} for a middle-class tourist; budget travelers pay less, wealthy ones more).
+            (${attractionFee(building, "middle")} for a middle-class tourist; budget travelers pay less, wealthy ones more).
           </p>}
           {showGuests && !(personalTourism(state) && effect.beds !== undefined) && (
             <section className="inspection-guests" aria-label="Building guests">
@@ -493,13 +516,13 @@ const BuildingDetails: React.FC = () => {
           {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.{building.pasture !== undefined && ` Pasture: ${Math.round(building.pasture * 100)}%.`}</p>}
-          {buildingPolicies[building.type] && !building.underConstruction && !building.ally && <>
-            <label>{buildingPolicies[building.type]!.label}
+          {policies && !building.underConstruction && !building.ally && <>
+            <label>{policies.label}
               <select value={policyOf(building)!.id} onChange={(event) => {
                 const error = game.setBuildingPolicy(building.id, event.target.value);
                 if (error) game.notify(error);
               }}>
-                {buildingPolicies[building.type]!.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                {policies.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
               </select>
             </label>
             <p className="inspection-note">{policyOf(building)!.summary}.</p>

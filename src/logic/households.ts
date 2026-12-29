@@ -125,7 +125,7 @@ export interface LifeMonth {
  * by free housing. `nextId` allocates newborn identities.
  */
 export function advanceLife(state: LifeState & Pick<GameSnapshot, "prisoners" | "citizenNeeds">, month: number,
-  options: { freeHousing: number; birthMultiplier: number; nextId: () => number; createChild: (id: number, parents: [number, number]) => CitizenProfile }): LifeMonth {
+  options: { deathMultiplier?: number; freeHousing: number; birthMultiplier: number; nextId: () => number; createChild: (id: number, parents: [number, number]) => CitizenProfile }): LifeMonth {
   const profiles = { ...state.citizenProfiles };
   const detained = new Set(state.prisoners.map((entry) => entry.citizenId));
   const died: number[] = [];
@@ -133,7 +133,7 @@ export function advanceLife(state: LifeState & Pick<GameSnapshot, "prisoners" | 
     const age = citizenAge(profiles[id], month);
     const frail = (state.citizenNeeds[id]?.levels.health ?? 80) < 20 ? 0.003 : 0;
     const risk = Math.max(0, age - mortalityStartAge) * mortalityPerYearOver + (age >= mortalityStartAge ? frail : 0);
-    if (risk > 0 && !detained.has(id) && lifeRoll(month, id, 1) < risk) died.push(id);
+    if (risk > 0 && !detained.has(id) && lifeRoll(month, id, 1) < risk * (options.deathMultiplier ?? 1)) died.push(id);
   }
   const dead = new Set(died);
   let citizenIds = state.citizenIds.filter((id) => !dead.has(id));

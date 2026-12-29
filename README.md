@@ -82,7 +82,7 @@ placing to rotate the building 90 degrees, which swaps its width and length.
 Move the cursor over dry land and click to mark a construction site; the price is charged once at placement. Green previews indicate valid sites; red previews
 indicate an obstruction (another building or a resident), terrain too steep to grade, rock, water, or insufficient funds. Press
 Escape or click the selected building again to cancel. Buildings need **one clear tile on
-every side** (diagonals included) so they never touch; roads, fountains, statues and
+every side** (diagonals included) so they never touch; roads, plants, fountains, statues and
 substations are exempt and may stand right beside anything.
 
 On a normal island each new building (except roads and automatic shacks) starts
@@ -182,9 +182,9 @@ months' change (which factions moved and which decisions came before it), lists 
 elections and recent decisions such as edicts issued or cancelled, refused petitions
 and rigged ballots.
 
-**Edicts reach people.** Social Security pays each retiree $5 and each unemployed
-adult $2 a month into their own cash; Conscription drafts up to 10 unemployed adults
-as soldiers, who start to lean militarist; Book BBQ halves intellectual beliefs;
+**Edicts reach people.** Social Security pays retirees and students two thirds of the
+average wage; Conscription fills empty posts at guard stations and army bases with draftees
+for five years, some of whom flee abroad or to the rebels; Book BBQ halves intellectual beliefs;
 the Inquisition strengthens religious and weakens intellectual beliefs; Prohibition
 nudges people toward the religious. Literacy programs speed schooling and the
 Contraception Ban raises births. Bribe and Tax Cut already pay real cash.
@@ -201,9 +201,32 @@ ore. Profit colours only the ground under each building by its monthly income mi
 upkeep and wages. They update as you build.
 
 **Keyboard shortcuts.** Press **H** or **?** for the list. Space pauses, 1–5 set the
-speed, B/E/V open the Build, Edicts and View panels, O opens Options, the arrow keys or
+speed, B/E/V open the Build, Edicts and View panels, O opens Options, N names a place, the arrow keys or
 WASD pan, comma and period rotate, + and − zoom, [ and ] rotate a building before placing,
 and G and C toggle the grids. Shortcuts are ignored while typing or while a popup is open.
+
+**Landscaping.** Flowers, hedges, shrubs, shade trees and palms sit in the Landscape menu.
+They cost little, go in at once, need no upkeep, let people walk through and give way to any
+building placed over them. Each adds a little beauty, less and less as planting spreads.
+
+**Names.** Click a citizen's name to change it. Press **N** (or **Name a place** in the View
+panel) to name the spot in the middle of the view; click a place name to change it, or clear
+it to remove it. **Follow** in a citizen's panel keeps the camera with them until you move the view.
+
+**Pay in bulk.** Under the wage coins, one click gives the same wage to every building of that
+type, or to every job that needs the same schooling.
+
+**Colonial Fort.** The old San Juan and St. Thomas maps have forts, and so do about half of all
+generated islands. A fort can become a museum, a dungeon (the only place for Capture) or an
+artifact dig, once and for good.
+
+**Gunboats and allies.** A superpower whose relations fall below 20 sends gunboats to circle the
+island (the Soviets only if they have a base there). They leave at 25; below 10 for six months
+they land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
+months for better relations, or refuse or miss it and lose standing and a quarter of the rent.
+
+**Spring breakers and eco-tourists.** The Spring Break Package brings students who fly in, spend
+little and riot in crowds; the World Geographic Package brings guests who seek out nature and ruins.
 
 **Notice history.** The notice box keeps the last 40 notices; click **History** under the
 current notice to read them, newest first, with their dates. Placement prompts are left

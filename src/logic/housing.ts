@@ -1,3 +1,4 @@
+import { definitionOf } from "./building-form";
 import { buildings, planCitizenAssignments, type BuildingDefinition, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { buildingWage } from "./employment";
 import { households } from "./households";
@@ -137,7 +138,7 @@ export function settleHomes(state: MarketState & Partial<Pick<GameSnapshot, "cit
   const market = housingMarket(state);
   const result: Record<number, number | null> = Object.fromEntries(state.citizenIds.map((id) => [id, null]));
   if (!market) return result;
-  const defs = state.placed.map((building) => buildings.find((item) => item.id === building.type)!);
+  const defs = state.placed.map(definitionOf);
   const indexById = new Map(state.placed.map((building, index) => [building.id, index]));
   const appeal = (index: number) => market.desirability[index] ?? homeQuality(state.placed[index]);
   const free = new Map<number, number>();

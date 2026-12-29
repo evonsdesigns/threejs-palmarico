@@ -10,7 +10,7 @@ import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
 
 test("indoor citizens and unfinished visits follow building identities and safely leave demolished buildings", () => {
   const game = new GameState();
-  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   const models = new Map();
   const modelAt = (index) => {
     const building = game.getSnapshot().placed[index];
@@ -163,7 +163,7 @@ test("citizen picking returns the nearest visible person's stable identity, neve
 
 test("detention and release hide and restore the same citizen model, and elimination preserves everyone else's identity", () => {
   const game = new GameState();
-  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0 })));
+  game.initializeShowcase(buildings.map((building, index) => ({ type: building.id, x: index * 40, z: 0, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) })));
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 5000 });
   const scene = new THREE.Scene();
   const buildingModels = game.getSnapshot().placed.map((building) => {
@@ -230,7 +230,7 @@ function dispatchFixture(heightAt = () => 2) {
   };
   game.initializeShowcase(buildings.map((building, index) => {
     const [x, z] = locations[building.id] ?? [400 + index * 40, 0];
-    return { type: building.id, x, z };
+    return { type: building.id, x, z, ...(building.id === "colonial-fort" ? { development: "dungeon" } : {}) };
   }));
   const scene = new THREE.Scene();
   const models = game.getSnapshot().placed.map((building) => {
@@ -620,6 +620,8 @@ for (const action of ["capture", "eliminate"]) {
 
 test("one officer serves each station's queue; cancellation removes the officer and releases the next order", () => {
   const { game, scene, residents, tick } = dispatchFixture();
+  const open = ["police-station", "guard-station", "colonial-fort", "palace", "house", "farm"];
+  game.setSimulationModifiers({ closedBuildingTypes: buildings.filter((building) => !open.includes(building.id)).map((building) => building.id) });
   const [first, second] = game.getSnapshot().citizenIds;
   assert.equal(game.issueEdict("capture", first), null);
   assert.equal(game.issueEdict("capture", second), null);

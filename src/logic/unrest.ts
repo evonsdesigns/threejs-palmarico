@@ -3,7 +3,7 @@ import type { CitizenProfile } from "./citizen-profiles";
 import { citizenStatus } from "./citizens";
 import { factionIds } from "./island";
 import { childrenOf, isAdult, lifeRoll } from "./households";
-import { citizenBeliefs, membershipThreshold } from "./politics";
+import { conscriptFlight, citizenBeliefs, membershipThreshold } from "./politics";
 import { citizenAge } from "./citizen-profiles";
 
 /**
@@ -70,7 +70,7 @@ export function rebelRecruits(state: GameSnapshot, month: number, rate = recruit
     if (!status || status.heretic || status.respect >= 20) return false;
     const beliefs = citizenBeliefs(state, id);
     if (!factionIds.some((faction) => beliefs[faction] >= membershipThreshold && state.factions[faction].respect < 40)) return false;
-    return lifeRoll(month, id, 11) < rate;
+    return lifeRoll(month, id, 11) < rate * (state.citizenProfiles[id].draft ? conscriptFlight : 1);
   }).slice(0, maxRecruitsPerMonth);
 }
 

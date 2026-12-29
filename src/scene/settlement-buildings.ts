@@ -73,6 +73,7 @@ import { buildMiniatureGolf } from "./models/miniature-golf";
 import { buildNaturePreserve } from "./models/nature-preserve";
 import { buildHotel } from "./models/hotel";
 import { buildLuxuryHotel } from "./models/luxury-hotel";
+import { buildFlowers, buildHedgerow, buildPalmTree, buildShadeTree, buildShrubs } from "./models/landscaping";
 import { buildSmallFountain } from "./models/small-fountain";
 import { buildLargeFountain } from "./models/large-fountain";
 import { buildStatue } from "./models/statue";
@@ -156,6 +157,11 @@ const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => voi
   "small-fountain": buildSmallFountain,
   "large-fountain": buildLargeFountain,
   "statue": buildStatue,
+  "flowers": buildFlowers,
+  "hedgerow": buildHedgerow,
+  "shrubs": buildShrubs,
+  "shade-tree": buildShadeTree,
+  "palm-tree": buildPalmTree,
 };
 
 /** Shacks come in four designs so a cluster of them never looks stamped out. */

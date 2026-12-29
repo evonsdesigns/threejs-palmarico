@@ -32,6 +32,8 @@ import { BuildingLights } from "./building-lights";
 import { buildingOccupants } from "../logic/building-occupants";
 import type { WorldBuilding } from "../logic/game";
 import { parseWorldSave, type WorldSave } from "../logic/world-save";
+import { Gunboats } from "./gunboats";
+import { isPlant } from "../logic/landscaping";
 import { clearable, shacksMakingWay, constructionPhase, structureFraction } from "../logic/construction";
 import { createCondemnedMark, animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { WorkLights } from "./work-lights";
@@ -147,6 +149,7 @@ class GameScene {
   private readonly dockStock = new DockStock(this.scene);
   // Ships keep to water deep enough for their hull; beyond the map edge it is all open sea.
   private readonly freighters = new Freighters(this.scene, (x, z) => this.terrain.heightAt(x, z) ?? -10, this.terrain.worldSize / 2);
+  private readonly gunboats = new Gunboats(this.scene, (x, z) => this.terrain.heightAt(x, z) ?? -10, this.terrain.worldSize / 2, (ahead) => this.freighters.positionsAt(ahead));
   private readonly shipLoading = new ShipLoading(this.scene, {
     ground: (x, z) => this.terrainHeight(x, z),
     route: (from, to) => this.residents.routeBetween(from, to),
@@ -400,12 +403,14 @@ class GameScene {
       const snapshot = game.getSnapshot();
       this.carts.sync(snapshot);
       this.freighters.sync(snapshot);
+      this.gunboats.sync(snapshot);
       this.cargoPlanes.sync(snapshot, this.placedModels);
       this.touristWalkers.sync(snapshot);
     }
     if (this.ready) this.rebelCamp.sync(game.getSnapshot().rebels);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
+    this.gunboats.update(simulationDelta);
     if (this.ready && this.dockStock.update(game.getSnapshot(), (index) => this.placedModels[index], (id) => this.freighters.callersAt(id),
       { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z })) this.renderer.shadowMap.needsUpdate = true;
     if (this.ready) this.shipLoading.update(simulationDelta, game.getSnapshot());
@@ -415,6 +420,7 @@ class GameScene {
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
+    this.updateFollow(delta);
     this.controls.update();
     this.updateDaylight(simulationDelta);
     this.shadowElapsed += delta;
@@ -504,6 +510,45 @@ class GameScene {
       return;
     }
     this.moveCameraTo(position.x, position.z);
+  }
+
+  private followed: number | null = null;
+  private followedTo: THREE.Vector3 | null = null;
+  private readonly followListeners = new Set<() => void>();
+
+  /** The citizen the camera stays with, until the view is moved by hand. */
+  public get following() {
+    return this.followed;
+  }
+
+  public follow(citizenId: number | null) {
+    this.followed = citizenId;
+    this.followedTo = null;
+    if (citizenId !== null) this.locateCitizen(citizenId);
+    for (const listener of this.followListeners) listener();
+  }
+
+  public onFollow = (listener: () => void) => {
+    this.followListeners.add(listener);
+    return () => { this.followListeners.delete(listener); };
+  };
+
+  private updateFollow(delta: number) {
+    if (this.followed === null) return;
+    const moved = this.followedTo && this.followedTo.distanceToSquared(this.controls.target) > 0.01;
+    const position = moved ? null : this.residents.positionOf(this.followed);
+    if (!position) { this.follow(null); return; }
+    const target = this.controls.target.clone().lerp(position, 1 - Math.exp(-delta * 5));
+    this.moveCameraTo(target.x, target.z);
+    this.followedTo = this.controls.target.clone();
+  }
+
+  /** Where a spot on the ground appears on screen, in pixels; null when out of view. */
+  public screenPoint(x: number, z: number): { x: number; y: number } | null {
+    this.camera.updateMatrixWorld();
+    const point = new THREE.Vector3(x, Math.max(0, this.terrain.heightAt(x, z) ?? 0), z).project(this.camera);
+    return Math.abs(point.x) > 1.1 || Math.abs(point.y) > 1.1 ? null
+      : { x: (point.x + 1) / 2 * window.innerWidth, y: (1 - point.y) / 2 * window.innerHeight };
   }
 
   public get cameraView() {
@@ -782,6 +827,20 @@ class GameScene {
     this.roadSurface.computeBoundingSphere();
   }
 
+  /** About half of all generated islands keep a Spanish fort, on a stretch of coast picked by the seed. */
+  private oldFort(from: GridTile): { type: BuildingType; tx: number; tz: number }[] {
+    const random = seededRandom(this.setup.seed * 53 + 11);
+    if (random() < 0.5) return [];
+    const angle = random() * Math.PI * 2;
+    let shore = 0;
+    for (let step = 1; step < this.terrain.half * 1.5; step++) {
+      if ((this.terrain.heightAt((from.x + Math.sin(angle) * step) * GRID_TILE_SIZE, (from.z + Math.cos(angle) * step) * GRID_TILE_SIZE) ?? -1) <= 0) break;
+      shore = step;
+    }
+    const back = Math.max(0, shore - 6);
+    return [{ type: "colonial-fort", tx: Math.round(from.x + Math.sin(angle) * back), tz: Math.round(from.z + Math.cos(angle) * back) }];
+  }
+
   private createStartingSettlement() {
     // The developer showcase is an explicit option: add ?showcase in development builds.
     if (launch.showcase) {
@@ -795,7 +854,8 @@ class GameScene {
     const real = start !== null;
     const anchor = start ? { x: start.tx, z: start.tz } : landAnchor(this.terrain) ?? { x: 0, z: 0 };
     const landmarks: { building: PlacedBuilding; site: THREE.Vector3 }[] = [];
-    for (const landmark of this.map.landmarks) {
+    const oldForts = launch.map === "palmarico" && !this.custom ? this.oldFort(anchor) : [];
+    for (const landmark of [...this.map.landmarks, ...oldForts]) {
       try {
         const site = this.findSite(buildings.find((item) => item.id === landmark.type)!, landmarks.map((entry) => entry.building), landmark.tx, landmark.tz, 16);
         landmarks.push({ building: { type: landmark.type, x: site.x, z: site.z }, site });
@@ -1352,7 +1412,7 @@ class GameScene {
     // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
     if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
     // Passers-by step off a construction site by themselves.
-    if (definition.id !== "road" && (free || game.getSnapshot().constructionMode === "instant") && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
+    if (definition.id !== "road" && !isPlant(definition.id) && (free || game.getSnapshot().constructionMode === "instant") && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
     const conflict = placementConflict(definition.id, footprint,
       // The player may plot over shacks: the crew clears them first.
       free || definition.id === "road" ? placedBuildings : placedBuildings.filter((building) => !clearable(building.type)));
