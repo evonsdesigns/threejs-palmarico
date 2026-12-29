@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import { roadMovementMultiplier, type GameSnapshot } from "../logic/game";
+import { roadMovementMultiplier, type BuildingType, type GameSnapshot } from "../logic/game";
 import { teamsterJobs, type Commodity } from "../logic/inventory";
-import { citizenAppearance, teamsterCap } from "../logic/citizen-appearance";
 import { createCartLoad } from "./cart-loads";
 
 type Point = { x: number; z: number };
@@ -16,7 +15,7 @@ interface Cart {
   delay: number;
   loadedLeg: number;
   load: THREE.Object3D;
-  legsPivot: THREE.Object3D[];
+  limbs: THREE.Object3D[];
   stride: number;
   /** Teamster's Office the hauler belongs to, or null when a producer's worker hauls. */
   office: number | null;
@@ -28,6 +27,8 @@ interface Cart {
 }
 
 /** Tells the residents that a teamster is out on a trip for `seconds` and should wait in their office. */
+/** Builds the citizen who pushes a cart, looking just as they do in the street. */
+export type HaulerFigure = (citizenId: number, profession: BuildingType) => { model: THREE.Object3D; limbs: THREE.Object3D[] };
 export type DispatchTeamster = (citizenId: number, officeIndex: number, seconds: number) => void;
 
 /** Walking speed of a teamster pushing a handcart, in world units per simulated second. */
@@ -43,8 +44,8 @@ const MAX_CARTS = 40;
  * Teamsters hauling last month's goods: as in the original, workers from a Teamster's
  * Office walk out pushing handcarts, load up at the producer, deliver to the factory or
  * Dock and walk back to their office. Every cart is pushed by someone who really works
- * there, one cart each; when they are all out, further loads simply go unseen. Only where
- * no office is working does one of the producer's own employees haul the load.
+ * there, one cart each; when they are all out, further loads simply go unseen. A producer
+ * whose storage filled up before teamsters came sends one of its own employees.
  * Visual only: goods already moved in the monthly inventory step.
  */
 export class Carts {
@@ -57,21 +58,10 @@ export class Carts {
     side: new THREE.BoxGeometry(0.06, 0.22, 1.1),
     wheel: new THREE.CylinderGeometry(0.34, 0.34, 0.08, 12),
     handle: new THREE.BoxGeometry(0.05, 0.05, 0.9),
-    torso: new THREE.BoxGeometry(0.42, 0.55, 0.26),
-    head: new THREE.BoxGeometry(0.26, 0.28, 0.26),
-    cap: new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-    peak: new THREE.BoxGeometry(0.24, 0.03, 0.2),
-    brim: new THREE.CylinderGeometry(0.32, 0.34, 0.04, 12),
-    crown: new THREE.CylinderGeometry(0.13, 0.16, 0.14, 10),
-    leg: new THREE.BoxGeometry(0.13, 0.5, 0.14),
-    arm: new THREE.BoxGeometry(0.1, 0.1, 0.48),
   };
   private readonly materials = {
     wood: new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.9 }),
     wheel: new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 }),
-    skin: new THREE.MeshStandardMaterial({ color: 0xa8774f, roughness: 0.8 }),
-    straw: new THREE.MeshStandardMaterial({ color: 0xcbb475, roughness: 0.9 }),
-    cap: new THREE.MeshStandardMaterial({ color: teamsterCap, roughness: 0.85 }),
   };
 
   private readonly scene: THREE.Scene;
@@ -79,9 +69,11 @@ export class Carts {
   private readonly route: (from: number, to: number) => Point[] | null;
   private readonly dispatch: DispatchTeamster | null;
   private readonly onRoad: OnRoad;
+  private readonly figure: HaulerFigure | null;
 
   constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null,
-    dispatch: DispatchTeamster | null = null, onRoad: OnRoad = () => false) {
+    dispatch: DispatchTeamster | null = null, onRoad: OnRoad = () => false, figure: HaulerFigure | null = null) {
+    this.figure = figure;
     this.scene = scene;
     this.ground = ground;
     this.route = route;
@@ -138,9 +130,10 @@ export class Carts {
       const near = (index: number) => Math.hypot(state.placed[index].x - state.placed[from].x, state.placed[index].z - state.placed[from].z);
       const trips = Math.min(MAX_TRIPS_PER_ROUTE, Math.max(1, Math.round(haul.loads)));
       for (let trip = 0; trip < trips && this.carts.length < MAX_CARTS; trip++) {
-        const office = offices.filter((index) => free(index, teamsterJobs) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
-        // A producer hauls for itself only where there are no teamsters, one worker at a time.
-        if (office === null && (offices.length || free(from, 1) <= 0 || this.carts.some((cart) => cart.base === from))) break;
+        const office = haul.self ? null : offices.filter((index) => free(index, teamsterJobs) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
+        if (!haul.self && office === null) break;
+        // A full producer spares one worker at a time.
+        if (haul.self && (free(from, 1) <= 0 || this.carts.some((cart) => cart.base === from))) break;
         const base = office ?? from;
         const citizenId = take(base, office === null ? 1 : teamsterJobs);
         const legs = office === null
@@ -230,9 +223,9 @@ export class Carts {
       cart.model.position.set(x, this.ground(x, z) ?? 0, z);
       if (b.x !== a.x || b.z !== a.z) cart.model.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       cart.load.visible = cart.leg === cart.loadedLeg;
-      // Legs swing as the teamster walks.
+      // Legs swing with the walk; arms reach down to the handles.
       cart.stride += delta * WALK_SPEED * 2.2;
-      cart.legsPivot.forEach((leg, side) => { leg.rotation.x = Math.sin(cart.stride + side * Math.PI) * 0.5; });
+      cart.limbs.forEach((limb, i) => { limb.rotation.x = i < 2 ? Math.sin(cart.stride + i * Math.PI) * 0.5 : -0.5; });
     }
   }
 
@@ -287,24 +280,22 @@ export class Carts {
     return this.routes.get(key)!;
   }
 
-  /** Someone in their work clothes pushing a two-wheeled handcart (cart ahead, along +z). */
+  /** A citizen pushing a two-wheeled handcart (cart ahead, along +z). */
   private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
     if (citizenId !== null) model.userData.citizenId = citizenId;
-    // They keep their own face and wear the clothes of their trade.
-    const look = citizenAppearance(citizenId ?? 1, workplace.type);
-    const skin = citizenId === null ? m.skin : this.cloth(look.skin);
-    const shirt = this.cloth(look.shirt);
-    const trousers = this.cloth(look.trousers);
-    const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = model) => {
+    const barrow = new THREE.Group();
+    barrow.scale.setScalar(1.3);
+    model.add(barrow);
+    const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = barrow) => {
       const part = new THREE.Mesh(geometry, material);
       part.position.set(x, y, z);
       part.castShadow = true;
       parent.add(part);
       return part;
     };
-    // Handcart in front of the teamster.
+    // The handcart, in front.
     mesh(g.bed, m.wood, 0, 0.5, 0.95);
     for (const side of [-1, 1]) {
       mesh(g.side, m.wood, side * 0.42, 0.66, 0.95);
@@ -316,41 +307,18 @@ export class Carts {
     // The load looks like the good itself: logs, planks, sacks, fruit, ore, barrels...
     const load = createCartLoad(good);
     load.position.set(0, 0.56, 0.95);
-    model.add(load);
+    barrow.add(load);
     load.visible = loadedLeg === 0;
-    // The teamster, leaning into the handles.
-    const legsPivot: THREE.Object3D[] = [];
-    for (const side of [-1, 1]) {
-      const hip = new THREE.Group();
-      hip.position.set(side * 0.1, 0.62, -0.3);
-      model.add(hip);
-      mesh(g.leg, trousers, 0, -0.25, 0, hip);
-      legsPivot.push(hip);
-      const arm = mesh(g.arm, shirt, side * 0.24, 0.98, -0.08);
-      arm.rotation.x = 0.35;
+    // Whoever pushes it is the same person seen in the street.
+    const hauler = this.figure?.(citizenId ?? workplace.id, workplace.type);
+    if (hauler) {
+      hauler.model.position.set(0, 0, -0.36);
+      model.add(hauler.model);
     }
-    const torso = mesh(g.torso, shirt, 0, 0.98, -0.3);
-    torso.rotation.x = 0.18;
-    mesh(g.head, skin, 0, 1.42, -0.24);
-    if (look.cap) {
-      mesh(g.cap, m.cap, 0, 1.52, -0.24);
-      mesh(g.peak, m.cap, 0, 1.55, -0.02);
-    } else if (look.hat) {
-      mesh(g.brim, m.straw, 0, 1.57, -0.24);
-      mesh(g.crown, m.straw, 0, 1.65, -0.24);
-    }
-    model.scale.setScalar(1.3);
     model.visible = delay <= 0;
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, legsPivot, stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
-  }
-
-  private readonly cloths = new Map<number, THREE.MeshStandardMaterial>();
-  private cloth(color: number) {
-    let material = this.cloths.get(color);
-    if (!material) this.cloths.set(color, material = new THREE.MeshStandardMaterial({ color, roughness: 0.8 }));
-    return material;
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
   }
 }

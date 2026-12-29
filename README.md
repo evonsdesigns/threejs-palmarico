@@ -362,8 +362,8 @@ Twelve months are kept. Anything the ledger cannot explain shows as "Unexplained
 Normal islands also use an **inventory economy with imports and exports**. Farms,
 mines, logging camps and wharves harvest into their own stockpile (8 loads); food
 crops feed islanders first and only the surplus is stocked. Full storage pauses
-production. Each producer carries 1 load a month itself, and Teamster's Offices
-carry many more (fewer over long trips). Loads go first to factories that use
+production. Teamster's Offices carry the goods (fewer over long trips); a producer whose
+storage is still full sends one of its own workers with a single load a month. Loads go first to factories that use
 them, which turn inputs into rum, cigars, jewelry, furniture, lumber or canned goods
 one load for one load. Light valuables (jewelry, cigars) go to the **Airport**,
 whose monthly air cargo sells them for a 10% freight fee; everything else waits at
@@ -377,7 +377,8 @@ month's trade. Storage, hauling, freighter timing and prices are Palmarico estim
 Teamsters walk out from their Teamster's Office pushing handcarts, load up at the
 producer, deliver along walkable, road-aware routes and walk back. Every cart is pushed by
 one of the office's own employees, so there are never more carts out than teamsters: click
-one to open their details. Without an office, one of the producer's own workers hauls.
+one to open their details. A producer whose storage fills up before
+teamsters come sends one of its own workers off with a load.
 Goods waiting at a Dock stand on its loading yards in labelled crates, one per load, the front
 crate of each good open to show what it is, and go aboard when a ship ties up;
 freighters visibly sail in to each staffed Dock, moor while loading and sail away.

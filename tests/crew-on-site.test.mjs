@@ -102,3 +102,41 @@ test("laborers on site swing a hammer and are reported to the game; it is put aw
   assert.equal(laborer.hammer.visible, false);
   assert.deepEqual(reports.at(-1), [], "the game hears that nobody is on site any more");
 });
+
+test("laborers go on from site to site; standing against one never makes the next unreachable", () => {
+  const { game, index, id } = island();
+  assert.ok(game.place("house", 16, 60), "a second site beside the first");
+  const second = game.getSnapshot().placed.length - 1;
+  const models = game.getSnapshot().placed.map((building) => {
+    const model = new THREE.Mesh(new THREE.BoxGeometry(building.type === "shack" ? 3 : 10, 3, building.type === "shack" ? 3 : 10));
+    model.position.set(building.x, 2, building.z);
+    return model;
+  });
+  // The island, with an islet across the water to the east.
+  const land = (x, z) => z > -80 && z < 180 && ((x > -220 && x < 120) || (x > 280 && x < 320 && z < 40)) ? 2 : null;
+  const residents = new Residents(new THREE.Scene(), land, [], (i) => models[i]);
+  const reports = [];
+  residents.onUnreachable = (building) => { if (building !== null) reports.push(building); };
+  residents.sync(game.getSnapshot());
+  const laborer = residents.people.find((person) => person.plan.site === index);
+  for (const person of residents.people) if (person !== laborer) person.wait = 1e6;
+  // Hard up against the first site, where hammering leaves them, bound for the second.
+  const box = new THREE.Box3().setFromObject(models[index]);
+  laborer.model.position.set(box.min.x - 0.4, 2, models[index].position.z);
+  laborer.inside = null;
+  laborer.model.visible = true;
+  laborer.plan.site = second;
+  laborer.step = 1;
+  laborer.wait = 0;
+  laborer.path = null;
+  for (let i = 0; i < 1200 && laborer.working === null; i++) residents.update(0.05, game.getSnapshot());
+  assert.equal(laborer.working, second, "they walk over and start work");
+  assert.deepEqual(reports, []);
+  // Someone marooned across the water is brought home; the site is not to blame.
+  laborer.working = null; laborer.wait = 0; laborer.step = 1; laborer.path = null; laborer.unreachable.clear();
+  laborer.model.position.set(300, 2, 0);
+  for (let i = 0; i < 3000 && laborer.working === null; i++) residents.update(0.05, game.getSnapshot());
+  assert.deepEqual(reports, []);
+  assert.equal(laborer.working, second);
+  assert.ok(id);
+});

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { buildings, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
+import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
@@ -90,6 +90,8 @@ interface Resident {
   protesting: boolean;
   /** Homes (building indices) a policeman still has to walk past before going home. */
   beat: number[];
+  /** Open ground to step onto first, when standing too close to something to plan a walk. */
+  stepOut: { x: number; z: number } | null;
 }
 
 export class Residents {
@@ -335,6 +337,7 @@ export class Residents {
         }
       }
       this.reportedUnreachable.clear();
+      this.townRoutes.clear();
       this.onUnreachable?.(null);
       this.walkTiles.clear();
       this.obstacles.clear();
@@ -431,23 +434,14 @@ export class Residents {
       person.tag.visible = ordered || heretic || effects.some((entry) => entry.id === "bribe");
       person.tag.material = ordered ? this.orderTag : heretic ? this.hereticTag : this.bribeTag;
       person.plan = { ...plan, service: person.plan.service };
-      const appearance = citizenAppearance(citizenId, plan.work === null ? undefined : state.placed[plan.work].type);
-      const clothing = this.clothes.get(appearance.shirt)!;
-      if (person.clothing[0].material !== clothing) {
-        for (const mesh of person.clothing) mesh.material = clothing;
-      }
-      person.hat.visible = appearance.hat;
-      person.cap.visible = appearance.cap;
-      if (person.skirt) person.skirt.visible = appearance.wearsSkirt;
-      const trousers = this.clothes.get(appearance.trousers)!;
-      for (const leg of person.legs) leg.material = appearance.wearsSkirt && appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : trousers;
-      for (const foot of person.feet) foot.material = appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : this.trousers;
+      this.dress(person, citizenId, plan.work === null ? undefined : state.placed[plan.work].type);
       // Life stage: children are smaller and retirees gray-haired, without rebuilding the body.
       const stage = state.lifeMode === "families" ? lifeStage(state.citizenProfiles[citizenId], currentMonthIndex(state)) : "adult";
       person.model.scale.setScalar(stage === "child" ? 0.85 : 1.3);
       const hair = person.model.userData.hair as THREE.Mesh | undefined;
       if (hair) hair.material = stage === "elder" ? this.grayHairMaterial : this.hairMaterial;
       if (routeChanged) {
+        person.stepOut = null;
         person.beat = [];
         person.path = null;
         person.avoiding = false;
@@ -717,6 +711,7 @@ export class Residents {
         return;
       }
       if (person.working !== null) this.stopWorking(person);
+      if (person.stepOut) { this.stepIntoOpen(person, delta); return; }
       if (person.protesting) person.protesting = false;
       // The placard goes everywhere with a marcher until the unrest is over.
       person.placard.visible = (person.plan.march ?? null) !== null;
@@ -797,6 +792,12 @@ export class Residents {
           return Math.hypot(pa.x - person.model.position.x, pa.z - person.model.position.z)
             - Math.hypot(pb.x - person.model.position.x, pb.z - person.model.position.z);
         });
+        if (!starts.length && !person.avoiding) {
+          // Hemmed in where they stand (hard up against a site they were building, or with a
+          // new building set down beside them): that says nothing about where they are going.
+          const open = this.nearestOpen(person.model.position);
+          if (open) { person.stepOut = open; return; }
+        }
         const available = goals.filter((tile) => walkable(tile) && (!roaming || tile.x !== current.x || tile.z !== current.z));
         if (available.length) {
           const nearest = Math.min(...available.map((tile) => Math.hypot(tile.x - current.x, tile.z - current.z)));
@@ -826,7 +827,15 @@ export class Residents {
               return;
             }
           } else {
-            if (!roaming && !this.reportedUnreachable.has(buildingIndex)) {
+            if (!roaming && this.reachableFromTown(state, buildingIndex)) {
+              // Others can get there, so it is this person who is cut off: bring them back to town.
+              if (this.reachableFromTown(state, home)) {
+                const point = this.spawnPoint(state, home);
+                person.model.position.set(point.x, this.ground(point.x, point.z), point.z);
+                person.wait = 1;
+                return;
+              }
+            } else if (!roaming && !this.reportedUnreachable.has(buildingIndex)) {
               console.warn(`Residents cannot reach ${definition.name} at (${building.x}, ${building.z}).`);
               this.reportedUnreachable.add(buildingIndex);
               if (building.id !== undefined) this.onUnreachable?.(building.id);
@@ -1015,6 +1024,52 @@ export class Residents {
     leftArm.rotation.x = -2.5 - 0.35 * Math.max(0, beat);
     rightArm.rotation.x = beat > 0.2 ? -2.9 : -0.4;
     person.model.position.y = this.ground(person.model.position.x, person.model.position.z) + Math.max(0, beat) * 0.06;
+  }
+
+  private stepIntoOpen(person: Resident, delta: number) {
+    const target = person.stepOut!;
+    const position = person.model.position;
+    const distance = Math.hypot(target.x - position.x, target.z - position.z);
+    const step = Math.min(distance, person.speed * delta);
+    if (distance > 0.001) {
+      const [dx, dz] = [(target.x - position.x) / distance, (target.z - position.z) / distance];
+      position.set(position.x + dx * step, 0, position.z + dz * step);
+      position.y = this.ground(position.x, position.z);
+      person.model.rotation.y = Math.atan2(dx, dz);
+      person.stride += step * 3;
+      person.limbs.forEach((limb, i) => { limb.rotation.x = Math.sin(person.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1); });
+      this.indexPerson(person);
+    }
+    if (distance - step <= 0.001) person.stepOut = null;
+  }
+
+  /** The nearest spot a walk can start from, or null with none for some way round. */
+  private nearestOpen(from: { x: number; z: number }): { x: number; z: number } | null {
+    const tile = this.tileAt(from.x, from.z);
+    let best: { x: number; z: number; distance: number } | null = null;
+    for (let ring = 0; ring <= 12 && !best; ring++) {
+      for (let x = -ring; x <= ring; x++) for (let z = -ring; z <= ring; z++) {
+        if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
+        const candidate = { x: tile.x + x, z: tile.z + z };
+        if (!this.walkable(candidate)) continue;
+        const center = this.center(candidate);
+        const distance = Math.hypot(center.x - from.x, center.z - from.z);
+        if (!best || distance < best.distance) best = { ...center, distance };
+      }
+    }
+    return best && { x: best.x, z: best.z };
+  }
+
+  private readonly townRoutes = new Map<number, boolean>();
+  /** Whether a building can be walked to from the palace, remembered until the map changes. */
+  private reachableFromTown(state: GameSnapshot, buildingIndex: number): boolean {
+    let reachable = this.townRoutes.get(buildingIndex);
+    if (reachable === undefined) {
+      const palace = state.placed.findIndex((building) => building.type === "palace");
+      reachable = palace >= 0 && palace !== buildingIndex && this.routeBetween(palace, buildingIndex) !== null;
+      this.townRoutes.set(buildingIndex, reachable);
+    }
+    return reachable;
   }
 
   private stopWorking(person: Resident) {
@@ -1413,6 +1468,7 @@ export class Residents {
 
   /** Forget cached walkability after the ground under some tiles was graded. */
   invalidateTerrain() {
+    this.townRoutes.clear();
     this.terrain.clear();
     this.walkTiles.clear();
   }
@@ -1480,6 +1536,39 @@ export class Residents {
       }
     }
     return null;
+  }
+
+  /** Puts a citizen in the clothes of their trade, or their own. */
+  private dress(person: Resident, citizenId: number, profession?: BuildingType) {
+    const appearance = citizenAppearance(citizenId, profession);
+    const clothing = this.clothes.get(appearance.shirt)!;
+    if (person.clothing[0].material !== clothing) {
+      for (const mesh of person.clothing) mesh.material = clothing;
+    }
+    person.hat.visible = appearance.hat;
+    person.cap.visible = appearance.cap;
+    if (person.skirt) person.skirt.visible = appearance.wearsSkirt;
+    const trousers = this.clothes.get(appearance.trousers)!;
+    for (const leg of person.legs) leg.material = appearance.wearsSkirt && appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : trousers;
+    for (const foot of person.feet) foot.material = appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : this.trousers;
+  }
+
+  /** The very figure a citizen is in the street, for when they are drawn doing something else (pushing a cart). */
+  createHauler(citizenId: number, profession: BuildingType): { model: THREE.Group; limbs: THREE.Group[] } {
+    // Building a body draws on the walkers' random sequence, which this must not disturb.
+    const seed = this.randomSeed;
+    const figure = this.createPerson(citizenId - 1, { home: null, work: null, service: null });
+    this.randomSeed = seed;
+    this.dress(figure, citizenId, profession);
+    const self = this.people.find((person) => person.model.userData.citizenId === citizenId);
+    if (self) {
+      figure.model.scale.copy(self.model.scale);
+      (figure.model.userData.hair as THREE.Mesh).material = (self.model.userData.hair as THREE.Mesh).material;
+    }
+    figure.model.remove(figure.tag, figure.arrow);
+    figure.model.visible = true;
+    figure.model.traverse((part) => { part.castShadow = true; });
+    return { model: figure.model, limbs: figure.limbs };
   }
 
   private createPerson(index: number, plan: ResidentPlan, uniform?: THREE.Material): Resident {
@@ -1610,6 +1699,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [] };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null };
   }
 }

@@ -21,7 +21,7 @@ export const producerStorage = 8;
 export const factoryInputStorage = 8;
 export const factoryOutputStorage = 8;
 export const dockStorage = 60;
-/** Loads a producing building carries itself each month when no teamster helps. */
+/** Loads a producer's own worker carries in a month, only once its storage is full and teamsters have not come. */
 export const selfHaulLoads = 1;
 /** Loads one teamster carries per month over a short trip, before work-mode scaling. */
 export const teamsterLoads = 3;
@@ -87,7 +87,7 @@ const add = (stock: Stock, good: Commodity, amount: number) => { stock[good] = (
 const clean = (stock: Stock): Stock => Object.fromEntries(Object.entries(stock).filter(([, amount]) => (amount ?? 0) > 1e-9)) as Stock;
 
 /** One month's deliveries along a route, by building ID, for cart animation and inspection. */
-export interface HaulRoute { from: number; to: number; good: Commodity; loads: number }
+export interface HaulRoute { from: number; to: number; good: Commodity; loads: number; /** Carried by the source's own worker rather than teamsters. */ self?: true }
 
 export interface InventoryMonth {
   inventories: Inventories;
@@ -179,43 +179,41 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
     .reduce((sum, input) => sum + (stockOf(state.placed[index].id)[input] ?? 0), 0);
   const roomAt = (index: number) => state.placed[index].type === "dock" ? dockStorage - total(stockOf(state.placed[index].id))
     : state.placed[index].type === "airport" ? airportStorage - total(stockOf(state.placed[index].id)) : inputRoom(index);
-  /** Moves up to `available` loads from source to target, spending self-haul effort first. */
-  const carry = (source: number, target: number, good: Commodity, available: number, selfBudget: { loads: number }) => {
+  /** Moves up to `available` loads from source to target, by teamsters or, given `own` effort, by the source's own worker. */
+  const carry = (source: number, target: number, good: Commodity, available: number, own?: { loads: number }) => {
     const room = roomAt(target);
     if (room <= 1e-9 || available <= 1e-9) return 0;
     const effort = 1 + distance(source, target) / haulDistanceScale;
-    const loads = Math.min(available, room, (selfBudget.loads + teamsterBudget) / effort);
+    const loads = Math.min(available, room, (own ? own.loads : teamsterBudget) / effort);
     if (loads <= 1e-9) return 0;
-    const spent = loads * effort;
-    const fromSelf = Math.min(selfBudget.loads, spent);
-    selfBudget.loads -= fromSelf;
-    teamsterBudget -= spent - fromSelf;
+    if (own) own.loads -= loads * effort;
+    else teamsterBudget -= loads * effort;
     add(stockOf(state.placed[target].id), good, loads);
     hauled += loads;
     const from = state.placed[source].id;
     const to = state.placed[target].id;
-    const route = routes.find((entry) => entry.from === from && entry.to === to && entry.good === good);
+    const route = routes.find((entry) => entry.from === from && entry.to === to && entry.good === good && Boolean(entry.self) === Boolean(own));
     if (route) route.loads += loads;
-    else routes.push({ from, to, good, loads });
+    else routes.push({ from, to, good, loads, ...(own ? { self: true as const } : {}) });
     return loads;
   };
-  // Gateway crews carry 1 load a month themselves; teamsters carry the rest.
+  // Teamsters clear the gateways' yards first; a gateway's own crew carries one more load.
   for (const gateway of [...docks, ...airports]) {
     const yard = inboundOf(state.placed[gateway].id);
     const crew = { loads: state.buildingOperation[gateway] > 0 ? selfHaulLoads : 0 };
     for (const good of Object.keys(yard) as Commodity[]) {
       for (const target of factoriesUsing(good, gateway).sort((a, b) => distance(gateway, a) - distance(gateway, b))) {
+        yard[good] = (yard[good] ?? 0) - carry(gateway, target, good, yard[good] ?? 0);
         yard[good] = (yard[good] ?? 0) - carry(gateway, target, good, yard[good] ?? 0, crew);
       }
     }
   }
   const sources = state.placed.flatMap((building, index) => built[index] && (harvestedGood(building) || isFactory(building.type)) ? [index] : []);
-  for (const source of sources) {
+  const sendOut = (source: number, own?: { loads: number }) => {
     const building = state.placed[source];
     const stock = stockOf(building.id);
     const product = factoryProducts[building.type];
     const inputs = new Set<Commodity>(buildingEffects[building.type].consumes ?? []);
-    const selfBudget = { loads: state.buildingOperation[source] > 0 ? selfHaulLoads : 0 };
     for (const good of Object.keys(stock) as Commodity[]) {
       if (isFactory(building.type) && good !== product) continue;
       if (inputs.has(good)) continue;
@@ -227,9 +225,18 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
       ];
       for (const target of destinations) {
         if ((stock[good] ?? 0) <= 1e-9) break;
-        stock[good] = (stock[good] ?? 0) - carry(source, target, good, stock[good] ?? 0, selfBudget);
+        stock[good] = (stock[good] ?? 0) - carry(source, target, good, stock[good] ?? 0, own);
       }
     }
+  };
+  for (const source of sources) sendOut(source);
+  // As a last resort, somewhere still full sends one of its own workers off with a load.
+  for (const source of sources) {
+    const building = state.placed[source];
+    const product = factoryProducts[building.type];
+    const stock = stockOf(building.id);
+    const full = product && isFactory(building.type) ? (stock[product] ?? 0) >= factoryOutputStorage - 1e-6 : total(stock) >= producerStorage - 1e-6;
+    if (full && state.buildingOperation[source] > 0) sendOut(source, { loads: selfHaulLoads });
   }
 
   // 4. Trade. The Airport flies light valuables every month; Dock freighters call

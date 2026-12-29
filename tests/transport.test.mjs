@@ -6,6 +6,7 @@ import { defaultIslandModifiers } from "../src/logic/island.ts";
 import { advanceInventory, total } from "../src/logic/inventory.ts";
 import { Carts } from "../src/scene/carts.ts";
 import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
+import { Residents } from "../src/scene/residents.ts";
 import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
 
 test("islands may start with a Dock after the palace and farm, and nothing else", () => {
@@ -68,15 +69,15 @@ test("teamsters walk out from their office with handcarts, haul the load and wal
   assert.equal(carts.count, 0, "a loaded month is not replayed");
 });
 
-test("without a staffed Teamster's Office the producer's own worker hauls and returns", () => {
-  const scene = new THREE.Scene();
-  const state = world();
-  const result = advanceInventory(state, 100);
-  const carts = new Carts(scene, () => 2, () => null);
-  carts.sync({ placed: state.placed, buildingOperation: [1, 1, 0], goodsFlow: { harvested: 0, processed: 0, hauled: result.hauled, fullStorage: [], routes: result.routes } });
-  assert.ok(carts.count >= 1);
-  assert.equal(carts.teamsterCount, 0);
-  assert.ok(carts.origins.every((point) => point.x === 0 && point.z === 0), "the farm worker sets out from the farm");
+test("a full producer sends its own worker, whether or not there are teamsters", () => {
+  const routes = [{ from: 1, to: 2, good: "coffee", loads: 1, self: true }];
+  for (const operation of [[1, 1, 0], [1, 1, 1]]) {
+    const carts = new Carts(new THREE.Scene(), () => 2, () => null);
+    carts.sync({ placed: world().placed, buildingOperation: operation, goodsFlow: { harvested: 0, processed: 0, hauled: 1, fullStorage: [1], routes } });
+    assert.equal(carts.count, 1);
+    assert.equal(carts.teamsterCount, 0);
+    assert.ok(carts.origins.every((point) => point.x === 0 && point.z === 0), "the farm worker sets out from the farm");
+  }
 });
 
 test("each trip is pushed by one of the office's own teamsters, who leaves the street crowd meanwhile", () => {
@@ -155,19 +156,23 @@ test("teamsters push their carts faster along roads", () => {
   assert.ok(finish(onRoad) < finish(offRoad), "the trip by road ends sooner");
 });
 
-test("without teamsters one of the producer's own employees hauls, dressed for their own trade; sacked haulers stop", () => {
+test("whoever pushes a cart is the same figure as in the street, in the same clothes; sacked haulers stop", () => {
   const state = world();
   const scene = new THREE.Scene();
-  const carts = new Carts(scene, () => 2, () => null);
+  const residents = new Residents(new THREE.Scene(), () => 2, [], () => new THREE.Object3D());
+  const carts = new Carts(scene, () => 2, () => null, null, () => false, (id, profession) => residents.createHauler(id, profession));
   const snapshot = {
     placed: state.placed, buildingOperation: [1, 1, 0], employmentMode: "individual", prisoners: [],
     citizenIds: [11, 12], citizenWorkplaces: { 11: 1, 12: 1 },
-    goodsFlow: { harvested: 0, processed: 0, hauled: 3, fullStorage: [], routes: [{ from: 1, to: 2, good: "coffee", loads: 3 }] },
+    goodsFlow: { harvested: 0, processed: 0, hauled: 1, fullStorage: [1], routes: [{ from: 1, to: 2, good: "coffee", loads: 3, self: true }] },
   };
   carts.sync(snapshot);
   assert.deepEqual(carts.haulers, [11], "one real farmer, not three strangers");
+  const shape = (root) => { const parts = []; root.traverse((part) => { if (part.isMesh && part.visible) parts.push(`${part.geometry.type}:${part.material.color.getHexString()}`); }); return parts.sort().join(); };
+  const pushing = scene.children[0].children.at(-1);
+  assert.equal(shape(pushing), shape(residents.createHauler(11, "farm").model));
   const colors = new Set();
-  scene.children[0].traverse((part) => { if (part.isMesh) colors.add(part.material.color.getHex()); });
+  pushing.traverse((part) => { if (part.isMesh) colors.add(part.material.color.getHex()); });
   assert.ok(colors.has(citizenAppearance(11, "farm").shirt) && !colors.has(citizenAppearance(11, "teamsters-office").shirt));
   carts.sync({ ...snapshot, citizenWorkplaces: { 11: null, 12: 1 } });
   assert.equal(carts.count, 0);

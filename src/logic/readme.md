@@ -455,10 +455,10 @@ balance and are paid only by actual sales, so revenue is credited exactly once.
 3. **Haul:** gateway yards first send imported inputs to factories; then producer and
    factory stock goes to the nearest factory that uses it, light valuables
    (jewelry, cigars, gold) to an operating Airport (12 loads), and everything else to
-   a Dock (60 loads). Each producer and gateway carries 1 load a month; Teamster's
-   Offices add `8 × 3` loads per full crew (×1.5 sweatshop, ×0.8 easy-does-it). A trip
+   a Dock (60 loads). Teamster's Offices carry `8 × 3` loads per full crew (×1.5 sweatshop, ×0.8 easy-does-it). A trip
    costs `1 + distance/150` load-efforts. The monthly allocator moves each load once,
-   so goods cannot be collected or delivered twice.
+   so goods cannot be collected or delivered twice. A producer still full afterwards sends
+   one of its own workers with up to 1 load-effort (`route.self`); a gateway's crew does too.
 4. **Trade:** each operating Airport sells up to `6 × staffing` loads a month at a 10%
    freight fee and flies in gold for factories set to `importInputs`. Every 3 months a
    freighter calls at each operating Dock, buys up to `24 × staffing` loads and
@@ -468,8 +468,8 @@ balance and are paid only by actual sales, so revenue is credited exactly once.
 Each month also records `goodsFlow.routes` (source, destination, good, loads). The
 scene's `Carts` sends up to three teamster trips per route: from the nearest staffed
 Teamster's Office (capped by its teamsters) to the source, loaded to the destination and
-back, along the residents' road-aware path (straight line if none); without an office the
-producer's worker makes a round trip. `initializeIsland` accepts the starting
+back, along the residents' road-aware path (straight line if none). A `self` route is a
+round trip by one of the producer's own workers. `initializeIsland` accepts the starting
 `starterOffices` (Construction Office, Teamster's Office) after the dock and opens them
 with `starterOfficeSlots` (4) jobs each, and one or more farms after the palace:
 `starterFarmCount(population)` gives one farm per 20 founders (founders are 20, 30 or 40,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { GameState } from "../src/logic/game.ts";
 import { parseGameSave } from "../src/logic/game-save.ts";
 import { defaultIslandModifiers } from "../src/logic/island.ts";
-import {
+import { selfHaulLoads,
   advanceInventory, airFreightFee, commodityPrice, dockStorage, freighterInterval, importMarkup, producerStorage, total,
 } from "../src/logic/inventory.ts";
 
@@ -55,8 +55,28 @@ test("haulers carry inputs to factories, which process them one-for-one; stock i
   assert.ok(Math.abs(stockTotal(state) - totals.harvested) < 1e-9, "every harvested load is still somewhere");
 });
 
+test("a producer's own worker hauls only once storage is full, and carries little", () => {
+  const start = world([{ type: "farm", crop: "coffee" }, { type: "dock" }]);
+  let state = start;
+  for (let month = 0; month < 40; month++) {
+    const before = state.inventories[1]?.coffee ?? 0;
+    const result = advanceInventory(state, 100 + month);
+    const kept = result.inventories[1].coffee;
+    if (result.routes.length) {
+      assert.ok(result.routes.every((route) => route.self));
+      assert.ok(before + 1 >= producerStorage - 1, "nothing leaves until the store is full");
+      assert.ok(result.hauled <= selfHaulLoads);
+    } else assert.ok(kept < producerStorage);
+    state = { ...state, inventories: result.inventories };
+  }
+  assert.ok(state.inventories[2].coffee > 0, "goods do reach the dock in the end");
+  // With teamsters about, nobody leaves the fields.
+  const helped = advanceInventory(world([{ type: "farm", crop: "coffee" }, { type: "dock" }, { type: "teamsters-office" }], { inventories: { 1: { coffee: producerStorage } } }), 100);
+  assert.ok(helped.hauled > selfHaulLoads && helped.routes.every((route) => !route.self));
+});
+
 test("freighters buy dock stock on schedule and pay exactly once", () => {
-  const start = world([{ type: "farm", crop: "coffee" }, { type: "dock" }], { nextFreighterAt: 103 });
+  const start = world([{ type: "farm", crop: "coffee" }, { type: "dock" }, { type: "teamsters-office" }], { nextFreighterAt: 103 });
   const before = run(start, 3);
   assert.equal(before.totals.revenue, 0, "goods earn nothing while waiting");
   const docked = before.state.inventories[2].coffee;

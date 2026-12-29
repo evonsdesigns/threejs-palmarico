@@ -137,7 +137,8 @@ class GameScene {
   private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
-    (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds), (x, z) => this.residents.isRoad(x, z));
+    (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds), (x, z) => this.residents.isRoad(x, z),
+    (citizenId, profession) => this.residents.createHauler(citizenId, profession));
   private readonly dockStock = new DockStock(this.scene);
   // Ships keep to water deep enough for their hull; beyond the map edge it is all open sea.
   private readonly freighters = new Freighters(this.scene, (x, z) => this.terrain.heightAt(x, z) ?? -10, this.terrain.worldSize / 2);
