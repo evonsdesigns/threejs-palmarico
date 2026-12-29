@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
+import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptionDetails, immigrationOptions } from "../logic/game";
 import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
 import { upgradesFor } from "../logic/building-upgrades";
+import { buildingPolicies, policyOf } from "../logic/building-policies";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
@@ -491,6 +492,17 @@ const BuildingDetails: React.FC = () => {
           {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.</p>}
+          {buildingPolicies[building.type] && !building.underConstruction && !building.ally && <>
+            <label>{buildingPolicies[building.type]!.label}
+              <select value={policyOf(building)!.id} onChange={(event) => {
+                const error = game.setBuildingPolicy(building.id, event.target.value);
+                if (error) game.notify(error);
+              }}>
+                {buildingPolicies[building.type]!.options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+              </select>
+            </label>
+            <p className="inspection-note">{policyOf(building)!.summary}.</p>
+          </>}
           {building.type === "bank" && !building.underConstruction && (() => {
             const mode = building.bankMode ?? "interest";
             return <>
@@ -522,13 +534,12 @@ const BuildingDetails: React.FC = () => {
           {building.type === "immigration-office" && (
             <label>
               Immigration policy
-              <select value={building.immigrationOption ?? "open"} onChange={(event) => {
+              <select value={building.immigrationOption ?? "open"} title={immigrationOptionDetails[building.immigrationOption ?? "open"].summary} onChange={(event) => {
                 const option = immigrationOptions.find((item) => item === event.target.value);
                 if (!option) throw new Error("Invalid immigration option.");
                 game.setBuildingImmigrationOption(index, option);
               }}>
-                <option value="open">Open (+1 immigrant/month)</option>
-                <option value="closed">Closed (no immigration)</option>
+                {immigrationOptions.map((option) => <option key={option} value={option}>{immigrationOptionDetails[option].name}</option>)}
               </select>
             </label>
           )}

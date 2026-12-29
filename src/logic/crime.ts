@@ -4,6 +4,7 @@ import { citizenStatus } from "./citizens";
 import { canWork, lifeRoll } from "./households";
 import { citizenHome, isHome } from "./housing";
 import { neighborhoodOf, policingRadius } from "./neighborhood";
+import { trainingFactor } from "./building-policies";
 
 /**
  * Street crime. Residents of high-crime neighborhoods may be robbed, usually by a
@@ -28,7 +29,7 @@ export function policeCoverage(state: Pick<GameSnapshot, "placed" | "buildingOpe
   let coverage = 0;
   state.placed.forEach((building, index) => {
     if (building.underConstruction) return;
-    const weight = building.type === "police-station" ? 0.6 : building.type === "guard-station" ? 0.15 : 0;
+    const weight = (building.type === "police-station" ? 0.6 : building.type === "guard-station" ? 0.15 : 0) * trainingFactor(building);
     if (!weight) return;
     const near = Math.max(0, 1 - Math.hypot(building.x - x, building.z - z) / policingRadius);
     coverage += weight * near * (state.buildingOperation[index] ?? 0);

@@ -18,6 +18,8 @@ export interface UpgradeDefinition {
   resources?: MineResource[];
   /** Job satisfaction added for the building's workers. */
   satisfaction?: number;
+  /** Share of its pollution the building still makes. */
+  pollution?: number;
   /** Logging camps: forest regrowth multiplier. */
   regrowth?: number;
   description: string;
@@ -66,6 +68,11 @@ export function upgradeOutput(building: Pick<PlacedBuilding, "upgrades" | "mineR
 
 export function upgradeSatisfaction(building: Pick<PlacedBuilding, "upgrades">): number {
   return installed(building).reduce((sum, upgrade) => sum + (upgrade.satisfaction ?? 0), 0);
+}
+
+/** Share of the usual pollution left after filters. */
+export function upgradePollution(building: Pick<PlacedBuilding, "upgrades">): number {
+  return installed(building).reduce((product, upgrade) => product * (upgrade.pollution ?? 1), 1);
 }
 
 export function upgradeRegrowth(building: Pick<PlacedBuilding, "upgrades">): number {

@@ -8,6 +8,7 @@ import { citizenHome, isHome } from "./housing";
 import { GRID_TILE_SIZE } from "./grid";
 import { workConditionSatisfaction } from "./work-conditions";
 import { upgradeSatisfaction } from "./building-upgrades";
+import { policyOf } from "./building-policies";
 
 export type CitizenWorkplaces = Record<number, number | null>;
 export interface CitizenWorkEvent {
@@ -80,6 +81,12 @@ export function commutePenalty(tiles: number | null): number {
   return Math.min(maxCommutePenalty, Math.max(0, Math.round((tiles - freeCommuteTiles) / 2)));
 }
 
+/** Job satisfaction lost by a graduate doing work that needs no schooling at all. */
+export const mismatchLoss = 20;
+export function mismatchPenalty(education: CitizenEducation, building: PlacedBuilding): number {
+  return educationRank[education] - educationRank[buildingEffects[building.type].education ?? "none"] >= 2 ? mismatchLoss : 0;
+}
+
 export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
   if (state.employmentMode === "pooled" || state.citizenSchools[citizenId] !== null
     || state.prisoners.some((entry) => entry.citizenId === citizenId) || !canWork(state, citizenId)) return null;
@@ -88,7 +95,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * buildingWage(building) / educationWages[state.citizenProfiles[citizenId].education];
-  return Math.max(0, Math.min(100, Math.round(pay + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
+  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {

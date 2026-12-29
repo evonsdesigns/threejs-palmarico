@@ -1,6 +1,7 @@
 import { buildingEffects } from "./building-effects";
 import type { BuildingType, GameSnapshot } from "./game";
 import { lifeRoll } from "./households";
+import { firstClassFee, hasPolicy, policyQuality } from "./building-policies";
 
 /**
  * Individual tourists. Each visitor has an origin, a wealth class, a budget and a length
@@ -122,8 +123,8 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   let visitors = state.visitors.filter((tourist) => !leaving.includes(tourist));
 
   // 2. Arrivals through staffed gateways, only when a room of their class is free.
-  const gateways = state.placed.flatMap((building, index) => (building.type === "dock" || building.type === "airport") && operating(index) ? [index] : []);
-  const capacity = gateways.reduce((sum, index) => sum + gatewayTourists[state.placed[index].type as "dock" | "airport"] * state.buildingOperation[index], 0);
+  const gateways = state.placed.flatMap((building, index) => (building.type === "dock" || building.type === "airport") && operating(index) && !hasPolicy(building, "freight") ? [index] : []);
+  const capacity = gateways.reduce((sum, index) => sum + gatewayTourists[state.placed[index].type as "dock" | "airport"] * state.buildingOperation[index] * (hasPolicy(state.placed[index], "first-class") ? 0.6 : 1), 0);
   let credit = state.tourismCredit + capacity * (state.ratings.tourism / 100) * Math.max(0.3, reputation / startingReputation) * campaign.arrivals;
   const occupancy = new Map<number, number>();
   for (const tourist of visitors) occupancy.set(tourist.lodgingId, (occupancy.get(tourist.lodgingId) ?? 0) + 1);
@@ -131,8 +132,9 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
   while (credit >= 1 && gateways.length) {
     credit -= 1;
     const id = nextId();
-    const roll = Math.max(0, Math.min(0.999, lifeRoll(month, id, 31) + campaign.wealth));
     const gateway = gateways[Math.floor(lifeRoll(month, id, 32) * gateways.length)];
+    const firstClass = hasPolicy(state.placed[gateway], "first-class");
+    const roll = Math.max(0, Math.min(0.999, lifeRoll(month, id, 31) + campaign.wealth + (firstClass ? 0.35 : 0)));
     const viaAirport = state.placed[gateway].type === "airport";
     const touristClass: TouristClass = roll < (viaAirport ? 0.25 : 0.5) ? "budget" : roll < (viaAirport ? 0.75 : 0.9) ? "middle" : "luxury";
     const lodging = lodgingChoices[touristClass].flatMap((type) => state.placed.flatMap((building, index) => building.type === type && operating(index) && rooms(index) > 0 ? [index] : []))[0];
@@ -145,6 +147,11 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
       gateway: viaAirport ? "airport" : "dock", spent: 0, satisfaction: buildingEffects[state.placed[lodging].type].quality ?? 50,
     };
     occupancy.set(tourist.lodgingId, (occupancy.get(tourist.lodgingId) ?? 0) + 1);
+    if (firstClass) {
+      tourist.budget -= firstClassFee;
+      tourist.spent += firstClassFee;
+      earn(state.placed[gateway].id, firstClassFee);
+    }
     visitors.push(tourist);
     flow.arrivals.push({ touristId: id, from: state.placed[gateway].id, to: tourist.lodgingId });
   }
@@ -167,7 +174,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
       spent += rate;
       earn(lodging.id, rate);
     }
-    const options = state.placed.flatMap((building) => (seats.get(building.id) ?? 0) > 0 && attractionFee(building.type, tourist.touristClass) <= budget ? [building] : [])
+    const options = state.placed.flatMap((building) => (seats.get(building.id) ?? 0) > 0 && !(tourist.touristClass === "budget" && hasPolicy(building, "formal")) && attractionFee(building.type, tourist.touristClass) <= budget ? [building] : [])
       .sort((a, b) => (buildingEffects[b.type].quality ?? 50) - (buildingEffects[a.type].quality ?? 50)
         || Math.hypot(a.x - lodging.x, a.z - lodging.z) - Math.hypot(b.x - lodging.x, b.z - lodging.z));
     let visited = 0;
@@ -179,7 +186,7 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
       spent += fee;
       earn(attraction.id, fee);
       seats.set(attraction.id, seats.get(attraction.id)! - 1);
-      scores.push(buildingEffects[attraction.type].quality ?? 50);
+      scores.push(Math.min(100, (buildingEffects[attraction.type].quality ?? 50) + policyQuality(attraction)));
       flow.visits.push({ touristId: tourist.id, from: lodging.id, to: attraction.id });
       visits.push(attraction.id);
       visited++;

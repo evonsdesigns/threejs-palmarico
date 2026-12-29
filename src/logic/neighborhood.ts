@@ -1,6 +1,8 @@
 import { buildingEffects } from "./building-effects";
 import type { BuildingType, GameSnapshot, PlacedBuilding } from "./game";
 import { homeQuality } from "./housing";
+import { trainingFactor } from "./building-policies";
+import { basePollution, pollutionFactor } from "./pollution";
 
 /**
  * What a home's surroundings feel like: crime from rowdy or crowded buildings minus
@@ -57,11 +59,11 @@ export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude =
     const operating = state.buildingOperation[other] ?? 0;
     if (near > 0) {
       crime += (crimeSources[building.type] ?? 0) * near;
-      pollution += ((buildingEffects[building.type].pollution ?? 0) + (factoryPollution[building.type] ?? 0) * operating) * near;
+      pollution += (basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating) * near;
       beauty += (buildingEffects[building.type].beauty ?? 0) * near;
-      pressure += (securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating);
+      pressure += (securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating * trainingFactor(building));
     }
-    police += (policing[building.type] ?? 0) * falloff(distance, policingRadius) * operating;
+    police += (policing[building.type] ?? 0) * trainingFactor(building) * falloff(distance, policingRadius) * operating;
   });
   crime = Math.max(0, crime - police);
   const round = (value: number) => Math.round(value * 10) / 10;

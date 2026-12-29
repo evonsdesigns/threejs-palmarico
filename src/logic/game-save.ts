@@ -1,5 +1,6 @@
 import { workConditions } from "./work-conditions";
 import { upgradeIds, upgradesFor } from "./building-upgrades";
+import { buildingPolicies, policyIds } from "./building-policies";
 import { harvestModes } from "./resources";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
@@ -79,6 +80,7 @@ export function parseGameSave(value: unknown): GameSave {
     rotation: optional(enumValue([0, 1, 2, 3] as const)), crop: optional(enumValue(farmCrops)),
     mineResource: optional(enumValue(mineResources)), dressCode: optional(enumValue(pubDressCodes)),
     tableSetting: optional(enumValue(restaurantTableSettings)), workMode: optional(enumValue(teamsterWorkModes)),
+    policy: optional(enumValue(policyIds)),
     workConditions: optional(enumValue(workConditions)),
     upgrades: optional(arrayValue(enumValue(upgradeIds), upgradeIds.length)),
     harvestMode: optional(enumValue(harvestModes)),
@@ -389,6 +391,7 @@ export function parseGameSave(value: unknown): GameSave {
   }
   for (const building of state.placed) {
     if (building.importInputs !== undefined && !isFactory(building.type)) invalidSave("game.state.placed", "only factories import inputs");
+    if (building.policy !== undefined && !buildingPolicies[building.type]?.options.some((option) => option.id === building.policy)) invalidSave("game.state.placed", "policies must fit their building");
     if (building.upgrades && (new Set(building.upgrades).size !== building.upgrades.length
       || building.upgrades.some((id) => !upgradesFor(building.type).some((upgrade) => upgrade.id === id)))) invalidSave("game.state.placed", "upgrades must fit their building, once each");
     if ((building.rent !== undefined || building.maintenance !== undefined || building.amenities !== undefined)

@@ -6,6 +6,8 @@ import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
 import { expectations, categorySatisfaction, citizenGrievances, citizenPriorities, grievanceCap, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
 import { robberyOf, robberyRespect } from "./crime";
 import { outrageLeft, outrageMonths } from "./arrests";
+import { hasPolicy } from "./building-policies";
+import { mediaLiberty, mediaRespect, programsFor } from "./media";
 
 export interface Prisoner {
   citizenId: number;
@@ -69,8 +71,9 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
   const order = state.citizenOrders.find((entry) => entry.citizenId === citizenId);
   const arrested = prisoner && state.placed[prisoner.buildingIndex].type === "prison";
+  const prisonResentment = arrested && hasPolicy(state.placed[prisoner.buildingIndex], "rehabilitation") ? 15 : 35;
   // Temporary policy effects and events sit apart from personal happiness.
-  const respectAdjustment = 25 * Math.min(1, bribeMonths / 36) - (heretic ? 25 : 0) - (arrested ? 35 : 0);
+  const respectAdjustment = 25 * Math.min(1, bribeMonths / 36) - (heretic ? 25 : 0) - (arrested ? prisonResentment : 0);
   const needs = state.citizenNeeds[citizenId];
   // Happiness: each part counts by how much this citizen cares about it.
   const priorities = citizenPriorities(state, citizenId);
@@ -87,7 +90,12 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const neighborhoodChange = neighborhood ? neighborhoodAdjustment(neighborhood, priorities) : 0;
   const robbery = robberyOf(state, citizenId);
   const crimeChange = robbery && !robbery.solved ? -robberyRespect : 0;
+  const programs = programsFor(state, citizenId);
+  const broadcast = mediaRespect(programs);
+  const openness = mediaLiberty(programs);
+  const libertyNews = Math.round(openness / 8 * priorities.liberty);
   const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
+  if (satisfaction.liberty !== undefined) satisfaction.liberty = Math.min(100, satisfaction.liberty + openness);
   // Unmet needs (no church, no clinic, nothing to do, a shack, an ugly or dangerous
   // neighbourhood) sour the citizen on El Presidente, more so the more they care.
   const grievances = citizenGrievances(satisfaction, priorities)
@@ -101,9 +109,11 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const temporaryEffects = [
     ...(bribeMonths > 0 ? [{ label: "Bribed", respect: Math.round(25 * Math.min(1, bribeMonths / 36)), months: bribeMonths }] : []),
     ...(heretic ? [{ label: "Branded a heretic", respect: -25, months: null }] : []),
-    ...(arrested ? [{ label: "In prison", respect: -35, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
+    ...(arrested ? [{ label: "In prison", respect: -prisonResentment, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
     ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
     ...(outrage && outrageChange ? [{ label: outrage.cause === "relative" ? "Security came for a relative" : "Saw security take someone", respect: outrageChange, months: outrage.month + outrageMonths - month }] : []),
+    ...(broadcast ? [{ label: "State broadcasts", respect: broadcast, months: null }] : []),
+    ...(libertyNews ? [{ label: "Free news", respect: libertyNews, months: null }] : []),
     ...(evictionChange ? [{ label: "Evicted from home", respect: evictionChange, months: evictionLeft }] : []),
   ];
   return {
@@ -122,6 +132,6 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery, evictionAdjustment: evictionChange,
     grievances, grievanceAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment))),
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment + broadcast + libertyNews))),
   };
 }

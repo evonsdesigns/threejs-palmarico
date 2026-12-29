@@ -6,6 +6,7 @@ import { canWork, isAdult, lifeRoll } from "./households";
 import { buildingWage } from "./employment";
 import { citizenHome, isHome } from "./housing";
 import { neighborhoodOf } from "./neighborhood";
+import { paperBelief, paperPull, paperRespect, partyPapers, programsFor } from "./media";
 
 /**
  * Factions made of people. Each adult's beliefs follow their situation: poverty and
@@ -50,6 +51,8 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
     nationalists: clamp01((profile.birthplace === "Palmarico" ? 0.3 : 0) + disposition(7) * 0.4),
     loyalists: clamp01((respect >= 70 ? 0.35 : respect < 35 ? -0.2 : 0.1) + disposition(8) * 0.35),
   };
+  const programs = programsFor(state, citizenId);
+  for (const faction of Object.values(partyPapers)) beliefs[faction] = clamp01(beliefs[faction] + paperBelief * paperPull(programs, faction));
   if (active("book-bbq")) beliefs.intellectuals *= 0.5;
   if (active("inquisition")) {
     beliefs.religious = clamp01(beliefs.religious + 0.15);
@@ -108,7 +111,7 @@ export function deriveFactions(state: GameSnapshot, base: FactionStateMap): Fact
   return Object.fromEntries(factionIds.map((id) => {
     const list = members[id];
     const weight = list.reduce((sum, member) => sum + member.strength, 0);
-    const personal = weight ? list.reduce((sum, member) => sum + (citizenStatus(state, member.citizenId)?.respect ?? 50) * member.strength, 0) / weight : base[id].respect;
+    const personal = weight ? list.reduce((sum, member) => sum + Math.min(100, (citizenStatus(state, member.citizenId)?.respect ?? 50) + paperRespect * paperPull(programsFor(state, member.citizenId), id)) * member.strength, 0) / weight : base[id].respect;
     const leader = list[0];
     return [id, {
       respect: Math.round((base[id].respect * 0.5 + personal * 0.5) * 10) / 10,

@@ -1,5 +1,8 @@
 import { buildingEffects } from "./building-effects";
 import type { BuildingType, PlacedBuilding } from "./game";
+import { policyStrength, trainingFactor } from "./building-policies";
+import { freeMedia } from "./media";
+import { basePollution } from "./pollution";
 
 export const factionIds = ["communists", "capitalists", "religious", "intellectuals", "militarists", "environmentalists", "nationalists", "loyalists"] as const;
 export type FactionId = typeof factionIds[number];
@@ -152,7 +155,7 @@ export function calculateIsland(input: IslandInput): IslandResult {
   const modifiers = input.modifiers ?? defaultIslandModifiers;
   const staff = (i: number) => buildingStaffing[i] ?? 0;
   const countStaff = (types: BuildingType[]) => placed.reduce((sum, item, i) => sum + (types.includes(item.type) ? staff(i) : 0), 0);
-  const sumField = (field: "capacity" | "attraction" | "beauty" | "pollution", poweredBonus = false) => placed.reduce((sum, item, i) => {
+  const sumField = (field: "capacity" | "attraction" | "beauty", poweredBonus = false) => placed.reduce((sum, item, i) => {
     const effect = buildingEffects[item.type];
     const value = effect[field] ?? 0;
     const power = poweredBonus && (item.type === "hotel" || item.type === "luxury-hotel" || item.type === "casino" || item.type === "nightclub" || item.type === "movie-theater" || item.type === "airport" || item.type === "hospital" || item.type === "college") && input.powered?.[i] ? 1.1 : 1;
@@ -163,17 +166,23 @@ export function calculateIsland(input: IslandInput): IslandResult {
   const religionCapacity = placed.reduce((sum, item, i) => item.type === "church" || item.type === "cathedral" ? sum + (buildingEffects[item.type].capacity ?? 0) * staff(i) : sum, 0);
   const healthCapacity = placed.reduce((sum, item, i) => item.type === "clinic" || item.type === "hospital" ? sum + (buildingEffects[item.type].capacity ?? 0) * staff(i) * (buildingEffects[item.type].quality ?? 50) / 50 * (item.type === "hospital" && input.powered?.[i] ? 1.1 : 1) : sum, 0);
   const schoolCapacity = placed.reduce((sum, item, i) => item.type === "high-school" || item.type === "college" ? sum + (buildingEffects[item.type].capacity ?? 0) * staff(i) * (item.type === "college" && input.powered?.[i] ? 1.1 : 1) : sum, 0);
-  const police = countStaff(["police-station"]);
-  const soldiers = countStaff(["guard-station"]) * 3 + countStaff(["army-base"]) * 15;
+  const trained = (types: BuildingType[]) => placed.reduce((sum, item, i) => sum + (types.includes(item.type) ? staff(i) * trainingFactor(item) : 0), 0);
+  const running = (types: BuildingType[], id: string) => policyStrength({ placed, buildingOperation: buildingStaffing }, types, id);
+  const freeNews = placed.reduce((sum, item, i) => sum + (freeMedia(item) ? staff(i) : 0), 0);
+  const parochial = running(["high-school", "college"], "parochial");
+  const police = trained(["police-station"]);
+  const soldiers = trained(["guard-station"]) * 3 + countStaff(["army-base"]) * 15;
   const generals = countStaff(["armory"]) * 3;
   const military = (soldiers + generals + modifiers.militaryBonus) * modifiers.militaryMultiplier;
   const media = placed.reduce((sum, item, i) => sum + (["newspaper", "radio-station", "tv-station"].includes(item.type) ? staff(i) * (item.type === "tv-station" && input.powered?.[i] ? 1.1 : 1) : 0), 0);
   const populationSafe = Math.max(1, population);
   const unemploymentShare = population ? clamp((population - input.jobs) / population, 0, 1) : 0;
   const crime = clamp((10 + 30 * unemploymentShare - police * 8 - counts(placed, ["prison"]) * 4) * modifiers.crimeMultiplier + modifiers.crimeModifier);
-  const liberty = clamp(70 - counts(placed, ["police-station"]) * 6 - counts(placed, ["army-base", "guard-station", "armory"]) * 3 - counts(placed, ["prison"]) * 8 + media * 5 + modifiers.libertyModifier);
+  const liberty = clamp(70 - counts(placed, ["police-station"]) * 6 - counts(placed, ["army-base", "guard-station", "armory"]) * 3 - counts(placed, ["prison"]) * 8 + freeNews * 5
+    - running(["police-station", "guard-station"], "elite") * 2 - running(["prison"], "labor") * 4
+    - (placed.some((item, i) => item.type === "immigration-office" && item.immigrationOption === "sealed" && staff(i) > 0) ? 10 : 0) + modifiers.libertyModifier);
   const beauty = sumField("beauty");
-  let pollution = sumField("pollution") + counts(placed, ["cigar-factory", "rum-distillery", "lumber-mill", "cannery", "jewelry-factory", "furniture-factory"]) * 4 + counts(placed, ["dock"]) * 2;
+  let pollution = placed.reduce((sum, item, i) => sum + basePollution(item) * staff(i), 0) + counts(placed, ["cigar-factory", "rum-distillery", "lumber-mill", "cannery", "jewelry-factory", "furniture-factory"]) * 4 + counts(placed, ["dock"]) * 2;
   if (modifiers.airPollutionStandards) pollution *= 0.5;
   const environment = clamp(60 + beauty - pollution + modifiers.environmentModifier);
   const attraction = sumField("attraction") + counts(placed, ["beach-site", "pool", "spa", "tennis-court", "miniature-golf", "marina", "duty-free-shop", "souvenir-shop", "scenic-outlook"]) * 2;
@@ -203,8 +212,8 @@ export function calculateIsland(input: IslandInput): IslandResult {
   const respect: Record<FactionId, number> = {
     communists: clamp(35 + (population ? Math.min(20, placed.reduce((sum, item) => sum + (item.type === "house" || item.type === "apartment" || item.type === "tenement" || item.type === "bunkhouse" || item.type === "country-house" ? 8 : 0), 0) / population * 20) : 0) + (population ? Math.min(20, input.jobs / population * 20) : 0) + (population ? Math.min(20, input.food / population * 20) : 0) + (input.superpowers.ussr - 50) * 0.1),
     capitalists: clamp(40 + Math.min(15, input.money / 10000 * 15) + counts(placed, ["luxury-house", "bank"]) * 7 + (input.superpowers.us - 50) * 0.1),
-    religious: clamp(25 + ratings.religion * 0.65),
-    intellectuals: clamp(30 + ratings.education * 0.45 + ratings.liberty * 0.2),
+    religious: clamp(25 + ratings.religion * 0.65 + Math.min(10, parochial * 5)),
+    intellectuals: clamp(30 + ratings.education * 0.45 + ratings.liberty * 0.2 - Math.min(8, parochial * 4)),
     militarists: clamp(25 + ratings.military * 0.65),
     environmentalists: clamp(30 + ratings.environment * 0.55),
     nationalists: clamp(65 - counts(placed, ["airport", "dock", "hotel", "cheap-motel", "luxury-hotel", "beach-villa"]) * 2),

@@ -1,6 +1,7 @@
 import { buildingEffects, type Good } from "./building-effects";
 import { buildingProducedGood, farmCropProduction, mineResourcePrices, teamsterWorkModeDetails, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { isBuilt } from "./construction";
+import { hasPolicy } from "./building-policies";
 
 /**
  * Persistent goods: producers stock their own output, factories process stocked
@@ -289,7 +290,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   if (month >= state.nextFreighterAt) {
     nextFreighterAt = month + freighterInterval;
     for (const dock of docks) {
-      const capacity = freighterLoading * state.buildingOperation[dock];
+      const capacity = freighterLoading * state.buildingOperation[dock] * (hasPolicy(state.placed[dock], "freight") ? 1.25 : 1);
       if (capacity <= 0) continue;
       freighterArrived = true;
       sell(dock, capacity, 1);

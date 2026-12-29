@@ -1,9 +1,11 @@
-import { buildings, planCitizenAssignments, type GameSnapshot } from "./game";
+import { buildings, planCitizenAssignments, type GameSnapshot, type ImmigrationOption } from "./game";
 import { citizenStatus } from "./citizens";
 import { buildingWage } from "./employment";
 import { canWork, households, lifeRoll } from "./households";
 import { isHome } from "./housing";
 import { isBuilt } from "./construction";
+import { buildingEffects } from "./building-effects";
+import type { CitizenEducation } from "./citizen-profiles";
 
 /**
  * Who comes and who goes. Prospective immigrants judge the island on open jobs, pay,
@@ -58,12 +60,25 @@ export function islandAttractiveness(state: GameSnapshot): Attractiveness {
 /** Immigrants per month the open gateways can bring at full attractiveness. */
 export function gatewayCapacity(state: Pick<GameSnapshot, "placed" | "buildingOperation">): number {
   const offices = state.placed.filter((building) => building.type === "immigration-office" && isBuilt(building));
-  if (offices.some((building) => (building.immigrationOption ?? "open") === "closed")) return 0;
+  if (offices.some((building) => building.immigrationOption === "closed" || building.immigrationOption === "sealed")) return 0;
+  const picky = offices.some((building) => building.immigrationOption === "skilled");
   const operating = (type: string) => state.placed.some((building, index) => building.type === type && isBuilt(building) && state.buildingOperation[index] > 0);
   const built = (type: string) => state.placed.some((building) => building.type === type && isBuilt(building));
   // An unstaffed dock still lands passengers slowly, so a labor shortage cannot block all immigration.
   const dock = operating("dock") ? 2 : built("dock") ? 1 : 0;
-  return dock + (operating("airport") ? 3 : 0) + (operating("immigration-office") ? 1 : 0) || (built("dock") || built("airport") ? 0 : 1);
+  return (dock + (operating("airport") ? 3 : 0) + (operating("immigration-office") && !picky ? 1 : 0) || (built("dock") || built("airport") ? 0 : 1)) * (picky ? 0.7 : 1);
+}
+
+/** Whether a staffed office is running under this immigration policy. */
+export function immigrationPolicy(state: Pick<GameSnapshot, "placed" | "buildingOperation">, option: ImmigrationOption): boolean {
+  return state.placed.some((building, index) => building.type === "immigration-office" && isBuilt(building) && building.immigrationOption === option && (state.buildingOperation[index] ?? 0) > 0);
+}
+
+/** Schooling of someone let in under "skilled workers first": mostly what the island has jobs for. */
+export function skilledEducation(state: Pick<GameSnapshot, "placed">, roll: number): CitizenEducation {
+  const wanted = (level: CitizenEducation) => state.placed.some((building) => isBuilt(building) && buildingEffects[building.type].education === level);
+  if (roll < 0.25 && wanted("college")) return "college";
+  return roll < 0.75 && wanted("high-school") ? "high-school" : "none";
 }
 
 /** Expected arrivals this month: none below 40 attractiveness, full gateway capacity at 80. */
@@ -80,6 +95,7 @@ export const emigrationChance = 0.25;
  * a household on the island.
  */
 export function emigratingHouseholds(state: GameSnapshot, month: number): number[][] {
+  if (immigrationPolicy(state, "sealed")) return [];
   const plans = planCitizenAssignments(state);
   const index = new Map(state.citizenIds.map((id, position) => [id, position]));
   const detained = new Set(state.prisoners.map((entry) => entry.citizenId));

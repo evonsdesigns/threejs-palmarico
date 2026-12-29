@@ -3,6 +3,7 @@ import { farmCropProduction, restaurantQuality, type BuildingType, type GameSnap
 import { currentMonthIndex } from "./edicts";
 import { servicePrice } from "./services";
 import { isPantry } from "./food";
+import { formalWealth, hasPolicy, policyQuality } from "./building-policies";
 
 export const citizenNeedIds = ["food", "health", "religion", "entertainment"] as const;
 export type CitizenNeed = typeof citizenNeedIds[number];
@@ -54,12 +55,12 @@ export function createCitizenNeeds(): CitizenNeeds {
   return { levels: { food: 80, health: 80, religion: 80, entertainment: 80 }, lastVisits: {} };
 }
 
-export function decayCitizenNeeds(needs: CitizenNeeds, foodConsumptionMultiplier: number): CitizenNeeds {
+export function decayCitizenNeeds(needs: CitizenNeeds, foodConsumptionMultiplier: number, healthMultiplier = 1): CitizenNeeds {
   return {
     ...needs,
     levels: {
       food: Math.max(0, needs.levels.food - decay.food * foodConsumptionMultiplier),
-      health: Math.max(0, needs.levels.health - decay.health),
+      health: Math.max(0, needs.levels.health - decay.health * healthMultiplier),
       religion: Math.max(0, needs.levels.religion - decay.religion),
       entertainment: Math.max(0, needs.levels.entertainment - decay.entertainment),
     },
@@ -81,7 +82,7 @@ export function buildingServiceQuality(state: GameSnapshot, buildingIndex: numbe
   const base = building.type === "restaurant" ? restaurantQuality(building.tableSetting)
     : buildingEffects[building.type].quality ?? 55;
   const quality = Math.max(base, minimumQuality);
-  return Math.max(0, Math.min(100, quality + state.buildingSkill[buildingIndex]));
+  return Math.max(0, Math.min(100, quality + policyQuality(building) + state.buildingSkill[buildingIndex]));
 }
 
 export function citizenServiceQuality(state: GameSnapshot, buildingIndex: number, need: CitizenNeed): number {
@@ -112,6 +113,7 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (need === "food" && state.housingMode === "market" && isPantry(building) && (state.foodStocks[building.id] ?? 0) < 1) return "No food left here.";
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
+  if (hasPolicy(building, "formal") && (state.citizenProfiles[citizenId]?.wealth ?? 0) < formalWealth && state.citizenProfiles[citizenId]?.education !== "college") return "This citizen is turned away at the door.";
   const price = servicePrice(state, building);
   if (price > (state.citizenProfiles[citizenId]?.wealth ?? 0)) return `This citizen cannot afford the $${price} visit.`;
   const needs = state.citizenNeeds[citizenId];
