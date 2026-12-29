@@ -216,7 +216,8 @@ carry straight on out; with only one side open they back out and turn round in o
 water; at a Dock tucked into a notch they come straight in, turn to line up and ease
 sideways onto the berth as if pushed by tugs. No part of a hull ever crosses land, the
 Dock or another ship: a ship waits out at sea until its whole visit is clear, and a Dock
-no ship can reach gets none. They rock gently while loading and trail foam that stays
+no ship can reach gets none. Ships are as big as the water allows: tight inlets get a
+smaller one. They rock gently while loading and trail foam that stays
 small near shore.
 When valuables fly out as air cargo, a twin-prop cargo plane glides down onto each staffed
 Airport's runway, stops, turns round and takes off. Both show navigation lights at night.
@@ -381,8 +382,9 @@ one of the office's own employees, so there are never more carts out than teamst
 one to open their details. A producer whose storage fills up before
 teamsters come sends one of its own workers off with a load.
 Goods waiting at a Dock stand on its loading yards in labelled crates, one per load, the front
-crate of each good open to show what it is, and go aboard when a ship ties up;
-freighters visibly sail in to each staffed Dock, moor while loading and sail away.
+crate of each good open to show what it is. Teamsters set off from their office in time to
+meet the ship and carry the crates up its gangway, and carts arriving meanwhile go straight
+aboard; if no teamster is free, dockworkers load it. Freighters visibly sail in to each staffed Dock, moor while loading and sail away.
 Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**
 is chosen in the Game menu.

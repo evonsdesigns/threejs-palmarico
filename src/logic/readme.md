@@ -476,7 +476,8 @@ with `starterOfficeSlots` (4) jobs each, and one or more farms after the palace:
 `starterFarmCount(population)` gives one farm per 20 founders (founders are 20, 30 or 40,
 default 30, as `setup.ts` `startingPopulations`). And `Freighters` sends a ship to each staffed
 Dock when `lastTrade.freighter` is set. Both are visual only, cleared on load, and never
-replay the loaded month. New islands start with a finished, free Dock on the nearest
+replay the loaded month. `ShipLoading` walks up to four free teamsters (else two
+dockworkers) from yard to deck while `Freighters.visit(dockId)` says a ship is in, also visual only. New islands start with a finished, free Dock on the nearest
 shore (east, south, west, then north); `initializeIsland` accepts it as an optional
 third starting building so islands without a usable shore still start.
 

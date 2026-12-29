@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { DockStock, buildCrates, crateSize, planStacks, stackHeight, DockLedger, yardSpots } from "../src/scene/dock-stock.ts";
 import { commodityLabels, dockStorage } from "../src/logic/inventory.ts";
+import { ShipLoading } from "../src/scene/ship-loading.ts";
 import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
 
 const crates = (stacks) => stacks.reduce((sum, stack) => sum + stack.crates, 0);
@@ -71,4 +72,40 @@ test("sold goods wait on the dock until the freighter ties up, then go aboard", 
   while (freighters.callersAt(9).length && waited < 300) { freighters.update(0.1); waited += 0.1; seen.add(show({ 9: {} })); }
   assert.ok(waited > MOOR_TIME && seen.size > 5, `crates go aboard a few at a time (${[...seen].join(", ")})`);
   assert.equal(show({ 9: {} }), 0, "the ship leaves with everything");
+});
+
+test("teamsters meet the ship, carry crates up the gangway and are all ashore before it sails", () => {
+  const scene = new THREE.Scene();
+  const freighters = new Freighters(scene, (x) => x > 42 ? -10 : 2, 300);
+  const dock = { id: 9, type: "dock", x: 34, z: 0, rotation: 1 };
+  const office = { id: 5, type: "teamsters-office", x: -30, z: 0 };
+  const model = new THREE.Group();
+  model.position.set(34, 2, 0);
+  model.rotation.y = Math.PI / 2;
+  const state = { placed: [office, dock], buildingOperation: [1, 1], employmentMode: "individual", prisoners: [], citizenOrders: [],
+    citizenIds: [1, 2, 3], citizenWorkplaces: { 1: 5, 2: 5, 3: 9 }, lastTrade: { month: 1, exports: 1, imports: 0, airCargo: false, freighter: true } };
+  const people = [];
+  const loading = new ShipLoading(scene, {
+    ground: () => 2, route: () => [{ x: -26, z: 0 }, { x: 20, z: 14 }, { x: 31, z: 14 }], dispatch: () => {},
+    figure: (id) => { const figure = { model: new THREE.Group(), limbs: [] }; figure.model.name = `person-${id}`; people.push(figure.model); return figure; },
+    modelAt: () => model, visit: (id) => freighters.visit(id), cargo: () => "coffee", busy: () => [],
+  });
+  freighters.sync(state);
+  const ship = scene.children[0];
+  assert.ok(ship.scale.x > 1.5, "a big ship calls where there is room");
+  let boarded = 0;
+  const crew = new Set();
+  for (let i = 0; i < 3000 && freighters.count; i++) {
+    freighters.update(0.1);
+    loading.update(0.1, state);
+    for (const id of loading.crew) crew.add(id);
+    const visit = freighters.visit(9);
+    const side = 34 + 9;
+    const beyond = people.filter((person) => person.parent && person.position.x > side);
+    if (!visit || visit.due > 0) assert.equal(beyond.length, 0, "nobody is on the gangway without a ship alongside");
+    if (beyond.some((person) => person.position.y > 2.5 && person.position.x > 44)) boarded++;
+  }
+  assert.deepEqual([...crew].sort(), [1, 2], "the office's own teamsters, not the dockworker");
+  assert.ok(boarded > 10, "they go up onto the deck");
+  assert.equal(loading.crew.length, 0, "and walk home afterwards");
 });

@@ -9,15 +9,15 @@ import * as THREE from "three";
  * lights and deck floodlights. The bow points along +z so `lookAt` aims it at its
  * destination.
  */
-const LENGTH = 24;
-const BEAM = 5;
-const DECK = 1.7;
+export const LENGTH = 24;
+export const BEAM = 5;
+export const DECK = 1.7;
 /** Full length of the foam trail behind the stern at sea speed. */
 const WAKE_LENGTH = 30;
-/** Containers: width across the ship, height and length (feeder-ship scale). */
-const BOX_W = 0.66;
-const BOX_H = 0.6;
-const BOX_L = 1.5;
+/** Containers: width across the ship, height and length; at a ship's usual scale they stand as tall as a person. */
+const BOX_W = 1.32;
+const BOX_H = 1.2;
+const BOX_L = 1.7;
 
 /** Top-view hull outline, bow at +z, scaled toward the centre by `inset`. */
 function hullShape(inset = 0) {
@@ -103,7 +103,8 @@ function seeded(seed: number) {
   };
 }
 
-export function createFreighter(seed = 1): THREE.Group {
+/** `scale` sizes the whole ship: 1 is a 24 × 5 hull. */
+export function createFreighter(seed = 1, scale = 1): THREE.Group {
   const ship = new THREE.Group();
   const random = seeded(seed * 7919 + 17);
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, shadow = true) => {
@@ -137,21 +138,25 @@ export function createFreighter(seed = 1): THREE.Group {
 
   // Container bays forward of the accommodation, separated by red lashing bridges.
   const containers: { x: number; y: number; z: number; colour: number }[] = [];
-  const rows = 6;
-  const bays = [-3.6, -2.0, -0.4, 1.2, 2.8, 4.4, 6.0, 7.6];
+  // Amidships the deck is left clear for the gangway and the hatch.
+  const rows = 3;
+  const bays = [-4.6, 3.2, 5.0, 6.75];
   for (const [bayIndex, z] of bays.entries()) {
     box(materials.lashing, 0, DECK + 0.35, z - BOX_L / 2 - 0.06, BEAM - 0.5, 0.7, 0.1);
     for (const x of [-BEAM / 2 + 0.35, BEAM / 2 - 0.35]) box(materials.lashing, x, DECK + 0.45, z - BOX_L / 2 - 0.06, 0.12, 0.9, 0.12);
     // The forward bays narrow with the bow.
-    const across = bayIndex >= bays.length - 1 ? rows - 2 : rows;
+    const across = bayIndex >= bays.length - 1 ? rows - 1 : rows;
     for (let row = 0; row < across; row++) {
       const x = (row - (across - 1) / 2) * (BOX_W + 0.04);
-      const tiers = 2 + Math.floor(random() * 1.8) - (bayIndex >= bays.length - 1 ? 1 : 0);
-      for (let tier = 0; tier < Math.max(1, Math.min(3, tiers)); tier++) {
+      const tiers = 1 + Math.floor(random() * 1.9);
+      for (let tier = 0; tier < tiers; tier++) {
         containers.push({ x, y: DECK + 0.08 + BOX_H / 2 + tier * (BOX_H + 0.02), z, colour: containerColours[Math.floor(random() * containerColours.length)] });
       }
     }
   }
+  // The open hatch, with a dark hold below.
+  box(materials.lashing, 0, DECK + 0.14, -0.6, 2.3, 0.28, 3.6);
+  box(materials.black, 0, DECK + 0.285, -0.6, 2.0, 0.02, 3.3, false);
   containerMaterial ??= new THREE.MeshStandardMaterial({ map: corrugatedTexture(), roughness: 0.75 });
   const stack = new THREE.InstancedMesh(new THREE.BoxGeometry(BOX_W, BOX_H, BOX_L), containerMaterial, containers.length);
   const matrix = new THREE.Matrix4();
@@ -165,25 +170,25 @@ export function createFreighter(seed = 1): THREE.Group {
   stack.receiveShadow = true;
   ship.add(stack);
 
-  // Accommodation block aft: five stepped decks with grey galleries and window rows.
+  // Accommodation block aft: three stepped decks with grey galleries and window rows.
   const blockZ = -7.6;
   const levels = [
-    { w: 4.4, d: 3.4 }, { w: 4.0, d: 3.2 }, { w: 3.8, d: 3.0 }, { w: 3.6, d: 2.9 }, { w: 3.4, d: 2.7 },
+    { w: 4.4, d: 3.4 }, { w: 4.0, d: 3.2 }, { w: 3.7, d: 2.9 },
   ];
-  const windowGeometry = new THREE.BoxGeometry(0.22, 0.2, 0.04);
-  const sideWindowGeometry = new THREE.BoxGeometry(0.04, 0.2, 0.22);
+  const windowGeometry = new THREE.BoxGeometry(0.34, 0.4, 0.04);
+  const sideWindowGeometry = new THREE.BoxGeometry(0.04, 0.4, 0.34);
   const windows: THREE.Matrix4[] = [];
   const sideWindows: THREE.Matrix4[] = [];
   let y = DECK;
   for (const [level, { w, d }] of levels.entries()) {
-    const height = 0.62;
+    const height = 1.15;
     box(materials.white, 0, y + height / 2, blockZ, w, height, d);
     box(materials.gallery, 0, y + height + 0.03, blockZ, w + 0.3, 0.06, d + 0.3, false);
-    for (let x = -w / 2 + 0.4; x <= w / 2 - 0.35; x += 0.5) {
-      if (random() < 0.85) windows.push(new THREE.Matrix4().makeTranslation(x, y + 0.36, blockZ + d / 2 + 0.02));
+    for (let x = -w / 2 + 0.4; x <= w / 2 - 0.35; x += 0.72) {
+      if (random() < 0.85) windows.push(new THREE.Matrix4().makeTranslation(x, y + 0.68, blockZ + d / 2 + 0.02));
     }
-    for (let z = -d / 2 + 0.4; z <= d / 2 - 0.35; z += 0.55) {
-      for (const side of [-1, 1]) if (random() < 0.8) sideWindows.push(new THREE.Matrix4().makeTranslation(side * (w / 2 + 0.02), y + 0.36, blockZ + z));
+    for (let z = -d / 2 + 0.4; z <= d / 2 - 0.35; z += 0.72) {
+      for (const side of [-1, 1]) if (random() < 0.8) sideWindows.push(new THREE.Matrix4().makeTranslation(side * (w / 2 + 0.02), y + 0.68, blockZ + z));
     }
     y += height + 0.06;
     if (level === levels.length - 1) break;
@@ -225,11 +230,11 @@ export function createFreighter(seed = 1): THREE.Group {
   lamp(materials.white_light, 0, DECK + 2.35, LENGTH / 2 - 2.0);
   lamp(materials.white_light, 0, DECK + 0.5, -LENGTH / 2 - 0.05, 0.1);
   for (const x of [-1.2, 1.2]) lamp(materials.flood, x, bridgeY + 0.15, blockZ + 1.75, 0.1);
-  const deckLight = new THREE.PointLight(0xffe2b0, 0, 16, 2);
+  const deckLight = new THREE.PointLight(0xffe2b0, 0, 16 * scale, 2);
   deckLight.position.set(0, bridgeY + 1.2, blockZ + 5);
   deckLight.name = "deck-light";
   ship.add(deckLight);
-  const cabinLight = new THREE.PointLight(0xffc580, 0, 9, 2);
+  const cabinLight = new THREE.PointLight(0xffc580, 0, 9 * scale, 2);
   cabinLight.position.set(0, bridgeY - 1, blockZ + 2.6);
   cabinLight.name = "cabin-light";
   ship.add(cabinLight);
@@ -249,6 +254,7 @@ export function createFreighter(seed = 1): THREE.Group {
   bowWave.name = "bow-wave";
   bowWave.renderOrder = 1;
   ship.add(bowWave);
+  ship.scale.setScalar(scale);
   return ship;
 }
 
@@ -405,6 +411,6 @@ export function setShipLights(ship: THREE.Object3D, night: number) {
   for (const [material, strength] of nightMaterials) material.emissiveIntensity = night * strength;
   const deck = ship.getObjectByName("deck-light") as THREE.PointLight | undefined;
   const cabin = ship.getObjectByName("cabin-light") as THREE.PointLight | undefined;
-  if (deck) deck.intensity = night * 14;
-  if (cabin) cabin.intensity = night * 6;
+  if (deck) deck.intensity = night * 14 * ship.scale.x ** 2;
+  if (cabin) cabin.intensity = night * 6 * ship.scale.x ** 2;
 }

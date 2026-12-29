@@ -33,6 +33,7 @@ import { clearable, shacksMakingWay, constructionPhase, structureFraction } from
 import { createCondemnedMark, animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { WorkLights } from "./work-lights";
 import { GroundTiles } from "./ground-tiles";
+import { ShipLoading } from "./ship-loading";
 import { DockStock } from "./dock-stock";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
@@ -142,6 +143,16 @@ class GameScene {
   private readonly dockStock = new DockStock(this.scene);
   // Ships keep to water deep enough for their hull; beyond the map edge it is all open sea.
   private readonly freighters = new Freighters(this.scene, (x, z) => this.terrain.heightAt(x, z) ?? -10, this.terrain.worldSize / 2);
+  private readonly shipLoading = new ShipLoading(this.scene, {
+    ground: (x, z) => this.terrainHeight(x, z),
+    route: (from, to) => this.residents.routeBetween(from, to),
+    dispatch: (citizenId, office, seconds) => this.residents.holdInside(citizenId, office, seconds),
+    figure: (citizenId, profession) => this.residents.createHauler(citizenId, profession),
+    modelAt: (index) => this.placedModels[index],
+    visit: (dockId) => this.freighters.visit(dockId),
+    cargo: (dockId, ship) => this.dockStock.cargoFor(dockId, ship, this.freighters.callersAt(dockId).find((caller) => caller.ship === ship)?.loaded ?? 1),
+    busy: () => this.carts.haulers,
+  });
   private readonly smoke = new Smoke(this.scene);
   private readonly cargoPlanes = new CargoPlanes(this.scene);
   private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
@@ -266,6 +277,7 @@ class GameScene {
       this.rebelCamp.reset();
       this.freighters.clear(game.getSnapshot());
       this.dockStock.clear();
+      this.shipLoading.clear();
       this.cargoPlanes.clear(game.getSnapshot());
       this.touristWalkers.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
@@ -303,6 +315,8 @@ class GameScene {
     this.controls = createMapControls(this.camera, this.renderer);
     this.sky = new SkySunController(this.scene);
     this.applyGraphics(loadGraphicsQuality());
+    this.carts.away = () => this.shipLoading.crew;
+    this.carts.aboard = (dockId, from) => this.shipLoading.aboard(dockId, from);
     // Deferred so the game never updates in the middle of the residents' own sync.
     this.residents.onUnreachable = (buildingId) => queueMicrotask(() => buildingId === null ? game.clearUnreachable() : game.reportUnreachable(buildingId));
     this.residents.onPatrol = (buildingId) => queueMicrotask(() => game.recordPatrol(buildingId));
@@ -389,6 +403,7 @@ class GameScene {
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     if (this.ready && this.dockStock.update(game.getSnapshot(), (index) => this.placedModels[index], (id) => this.freighters.callersAt(id),
       { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z })) this.renderer.shadowMap.needsUpdate = true;
+    if (this.ready) this.shipLoading.update(simulationDelta, game.getSnapshot());
     this.cargoPlanes.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
@@ -1586,7 +1601,7 @@ class GameScene {
       this.raycaster.setFromCamera(mouse, this.camera);
       // A teamster pushing a handcart is the same citizen, so clicking the cart inspects them.
       const walker = this.residents.pick(this.raycaster);
-      const hauler = this.carts.pick(this.raycaster);
+      const hauler = [this.carts.pick(this.raycaster), this.shipLoading.pick(this.raycaster)].flatMap((hit) => hit ? [hit] : []).sort((a, b) => a.distance - b.distance)[0];
       const person = hauler && (!walker || hauler.distance < walker.distance) ? hauler : walker;
       const building = this.raycaster.intersectObjects(this.placedModels, true)[0];
       const ground = this.groundHit(this.raycaster.ray);

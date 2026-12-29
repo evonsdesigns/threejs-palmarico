@@ -60,6 +60,11 @@ export class DockLedger {
   private stock: Stock | null = null;
   private readonly bought = new Map<number, Stock>();
 
+  /** What a ship has bought here, as booked. */
+  boughtBy(ship: number): Stock {
+    return this.bought.get(ship) ?? {};
+  }
+
   /** `callers` are the ships yet to finish loading, latest last. */
   standing(stock: Stock, callers: readonly Caller[]): Stock {
     const latest = callers[callers.length - 1];
@@ -177,6 +182,19 @@ function openCrate(good: Commodity) {
   return crate;
 }
 
+/** One closed, labelled crate standing on y = 0. */
+export function createCrate(good: Commodity): THREE.Object3D {
+  if (!lid.map) lid.map = crateTexture(null);
+  if (!lid.map) lid.color.setHex(0xa97f4e);
+  const side = sideMaterial(good);
+  const crate = new THREE.Group();
+  const mesh = new THREE.Mesh(box, [side, side, lid, lid, side, side]);
+  mesh.position.y = crateSize / 2;
+  mesh.castShadow = true;
+  crate.add(mesh);
+  return crate;
+}
+
 /** The crates for one stock of goods, in the dock's own frame. */
 export function buildCrates(stock: Stock, toward?: { x: number; z: number }): THREE.Group {
   const group = new THREE.Group();
@@ -250,6 +268,13 @@ export class DockStock {
     });
     for (const [id, dock] of this.docks) if (!present.has(id)) { this.discard(dock.group); this.docks.delete(id); changed = true; }
     return changed;
+  }
+
+  /** The good with most of it still to go aboard a ship at this dock, or null when nothing is left. */
+  cargoFor(dockId: number, ship: number, loaded: number): Commodity | null {
+    const cargo = Object.entries(this.docks.get(dockId)?.ledger.boughtBy(ship) ?? {}) as [Commodity, number][];
+    const [good, loads] = cargo.sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+    return good && loads * (1 - loaded) > 0.05 ? good : null;
   }
 
   /** Forgets everything, for a newly loaded island. */

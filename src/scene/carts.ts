@@ -3,7 +3,8 @@ import { roadMovementMultiplier, type BuildingType, type GameSnapshot } from "..
 import { teamsterJobs, type Commodity } from "../logic/inventory";
 import { createCartLoad } from "./cart-loads";
 
-type Point = { x: number; z: number };
+/** A step of a path; `y` where it leaves the ground (a pier, a gangway). */
+export type Point = { x: number; z: number; y?: number };
 
 interface Cart {
   model: THREE.Group;
@@ -14,6 +15,8 @@ interface Cart {
   progress: number;
   delay: number;
   loadedLeg: number;
+  /** The dock it delivers to, until it has gone aboard a ship there or found none. */
+  dockId: number | null;
   load: THREE.Object3D;
   limbs: THREE.Object3D[];
   stride: number;
@@ -70,6 +73,10 @@ export class Carts {
   private readonly dispatch: DispatchTeamster | null;
   private readonly onRoad: OnRoad;
   private readonly figure: HaulerFigure | null;
+  /** Citizens out on other errands, who cannot take a cart. */
+  away: () => number[] = () => [];
+  /** The way up to the deck of a ship moored at a dock, if one is there. */
+  aboard: (dockId: number, from: Point) => Point[] | null = () => null;
 
   constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null,
     dispatch: DispatchTeamster | null = null, onRoad: OnRoad = () => false, figure: HaulerFigure | null = null) {
@@ -106,7 +113,7 @@ export class Carts {
       && (state.buildingOperation[index] ?? 0) > 0 ? [index] : []);
     // Hands free at a workplace: its own employees (individual employment) who are not out
     // with a cart already, or else its share of filled jobs.
-    const busy = new Set(this.haulers);
+    const busy = new Set([...this.haulers, ...this.away()]);
     const crews = new Map<number, number[] | number>();
     const crewAt = (index: number, jobs: number) => {
       if (!crews.has(index)) crews.set(index, state.employmentMode === "individual"
@@ -139,7 +146,7 @@ export class Carts {
         const legs = office === null
           ? [this.pathFor(from, to, state), this.pathFor(to, from, state)]
           : [this.pathFor(office, from, state), this.pathFor(from, to, state), this.pathFor(to, office, state)];
-        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId);
+        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId, state.placed[to].type === "dock" ? haul.to : null);
         // The hauler leaves the street crowd for the whole trip and reappears at work.
         if (citizenId !== null && this.dispatch) this.dispatch(citizenId, base, stagger + this.tripSeconds(legs));
         stagger += 1.1 + Math.random() * 0.6;
@@ -191,6 +198,12 @@ export class Carts {
       while (time > 0 && cart.leg < cart.legs.length) {
         const path = cart.legs[cart.leg];
         if (cart.segment >= path.length - 1) {
+          if (cart.leg === cart.loadedLeg && cart.dockId !== null) {
+            // With a ship in, the goods go straight aboard.
+            const up = this.aboard(cart.dockId, path[path.length - 1]);
+            cart.dockId = null;
+            if (up) { cart.legs.splice(cart.leg + 1, 0, up, [...up].reverse()); cart.loadedLeg++; }
+          }
           cart.leg++;
           cart.segment = 0;
           cart.progress = 0;
@@ -220,7 +233,7 @@ export class Carts {
       const b = path[Math.min(cart.segment + 1, path.length - 1)];
       const x = a.x + (b.x - a.x) * cart.progress;
       const z = a.z + (b.z - a.z) * cart.progress;
-      cart.model.position.set(x, this.ground(x, z) ?? 0, z);
+      cart.model.position.set(x, a.y !== undefined && b.y !== undefined ? a.y + (b.y - a.y) * cart.progress : this.ground(x, z) ?? 0, z);
       if (b.x !== a.x || b.z !== a.z) cart.model.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       cart.load.visible = cart.leg === cart.loadedLeg;
       // Legs swing with the walk; arms reach down to the handles.
@@ -281,7 +294,7 @@ export class Carts {
   }
 
   /** A citizen pushing a two-wheeled handcart (cart ahead, along +z). */
-  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null) {
+  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null, dockId: number | null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
     if (citizenId !== null) model.userData.citizenId = citizenId;
@@ -319,6 +332,6 @@ export class Carts {
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, dockId, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
   }
 }

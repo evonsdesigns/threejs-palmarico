@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
-import { createFreighter, setShipLights, setWake } from "./freighter-model";
+import { BEAM, createFreighter, DECK, LENGTH, setShipLights, setWake } from "./freighter-model";
 import { chartSea, corridor, routeToOpenSea, type SeaChart, type SeaPoint } from "./sea-routes";
 
 interface Ship {
@@ -19,21 +19,25 @@ interface Ship {
   age: number;
   /** Per-ship offset so several ships do not rock in step. */
   sway: number;
+  hull: Hull;
 }
+
+/** The size of a ship: its scale, and half its beam and length with a little water to spare. */
+interface Hull { scale: number; halfWidth: number; halfLength: number }
+const hullOf = (scale: number): Hull => ({ scale, halfWidth: BEAM / 2 * scale + 1, halfLength: LENGTH / 2 * scale + 1 });
+/** Docks get the biggest ship that can reach them; tight inlets get a smaller one. */
+const hulls = [1.75, 1.35, 1].map(hullOf);
 
 /** One timed step of a visit and where the ship is `t` seconds into it. */
 interface Segment { time: number; at: (t: number) => Pose; moored?: true }
 
 /** Simulated seconds a freighter stays at the berth. */
-export const MOOR_TIME = 4;
+export const MOOR_TIME = 16;
 /** Cruising speed at sea (world units per simulated second) and the distance over which ships slow to moor or get under way. */
 export const CRUISE_SPEED = 45;
 const HARBOUR_DISTANCE = 80;
 /** Straight run alongside the dock before mooring and after casting off. */
 const LEAD_IN = 45;
-/** Half the freighter's beam plus a little water, and half its length. */
-const HULL_HALF_WIDTH = 3.5;
-const HULL_HALF_LENGTH = 13;
 /** Sea bed depth for open-sea lanes, and the most the hull may draw alongside the dock. */
 const DEEP_WATER = -1.5;
 const AFLOAT = -0.4;
@@ -83,7 +87,7 @@ interface Pose { position: THREE.Vector3; heading: THREE.Vector3; speed: number 
 
 /** Two hulls are kept at least this far apart, measured between the circles that cover them. */
 const SHIP_SEPARATION = 3;
-/** Circles along the keel (offset, radius) that together cover a hull. */
+/** Circles along the keel (offset, radius) that together cover a hull of scale 1. */
 const hullCircles = [-8.5, 0, 8.5];
 const HULL_CIRCLE_RADIUS = 4.6;
 
@@ -124,11 +128,12 @@ export class Freighters {
     if (!state.lastTrade?.freighter) return;
     // Chart the sea afresh for each call (the coast changes as the island is built on); the
     // fine chart for narrow inlets is only drawn if some dock needs it.
-    const charted = new Map<boolean, SeaChart>();
-    const chartAt = (fine: boolean) => {
+    const charted = new Map<string, SeaChart>();
+    const chartFor = (hull: Hull) => (fine: boolean) => {
       const deep = (x: number, z: number) => this.groundAt(x, z) < DEEP_WATER;
-      if (!charted.has(fine)) charted.set(fine, fine ? chartSea(deep, this.extent + 96, 4, 3) : chartSea(deep, this.extent + 96));
-      return charted.get(fine)!;
+      const key = `${fine}:${hull.scale}`;
+      if (!charted.has(key)) charted.set(key, fine ? chartSea(deep, this.extent + 96, 4, hull.halfWidth - 0.5) : chartSea(deep, this.extent + 96, 8, hull.halfWidth * 2));
+      return charted.get(key)!;
     };
     state.placed.forEach((building, index) => {
       if (building.type !== "dock" || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
@@ -140,23 +145,28 @@ export class Freighters {
       const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
       // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
       // edge and carry on the same way, so the hull never runs into the pier.
-      // Moor 6 units off the dock's sea edge, or a little further out where the shore is
+      // Moor right off the dock's sea edge, or a little further out where the shore is
       // too close for the whole hull to lie alongside in deep water.
+      let hull = hulls[0];
       let routes: ReturnType<Freighters["routes"]> = null;
       let berth = new THREE.Vector3();
       const width = buildings.find((item) => item.id === "dock")!.tiles[0] * GRID_TILE_SIZE;
       // The dock (warehouse and pier) is an obstacle the hull must keep clear of, with a little water to spare.
       const dock: Obstacle = { x: building.x, z: building.z, front, side, halfDepth: depth / 2 + 0.8, halfWidth: width / 2 + 0.8 };
-      for (let gap = 6; gap <= 18 && !routes; gap += 3) {
-        berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
-        routes = this.routes(chartAt, berth, front, side, dock);
+      for (const size of hulls) {
+        hull = size;
+        for (let gap = Math.max(6, size.halfWidth + 1.4); gap <= 19 && !routes; gap += 2.5) {
+          berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
+          routes = this.routes(chartFor(size), berth, front, side, dock, size);
+        }
+        if (routes) break;
       }
       if (!routes) return;
-      const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0) };
+      const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0), hull };
       // Hold the ship out at sea until its whole visit, in and out, keeps clear of every other ship.
       const delay = this.clearDelay(plan);
       if (delay === null) return;
-      const model = this.createShip();
+      const model = this.createShip(hull);
       const ship: Ship = { model, ...plan, berth, dockId: building.id, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
       this.show(ship);
       setShipLights(model, this.night);
@@ -213,7 +223,7 @@ export class Freighters {
           const theirs = ship.clock + delay + time;
           if (theirs < 0 || theirs > end) continue;
           const pose = poseAt(ship, theirs);
-          if (pose && hullsMeet(mine, pose)) { clear = false; break; }
+          if (pose && hullsMeet(mine, plan.hull, pose, ship.hull)) { clear = false; break; }
         }
       }
       if (clear) return delay;
@@ -235,11 +245,11 @@ export class Freighters {
    * land or the dock. A dock no course reaches gets no ship rather than one that runs into
    * something.
    */
-  private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle): Segment[] | null {
+  private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle, hull: Hull): Segment[] | null {
     const point = (vector: THREE.Vector3): SeaPoint => ({ x: vector.x, z: vector.z });
     const toVector = (p: SeaPoint) => new THREE.Vector3(p.x, 0, p.z);
     const afloat = (x: number, z: number) => this.groundAt(x, z) < AFLOAT;
-    const fits = (position: THREE.Vector3, heading: THREE.Vector3) => this.hullFits(position, heading, afloat, dock);
+    const fits = (position: THREE.Vector3, heading: THREE.Vector3) => this.hullFits(position, heading, afloat, dock, hull);
     const clear = (course: THREE.Curve<THREE.Vector3>) => this.hullClear(course, fits);
     // Ships approach along the dock from either side (arriving heading +side or -side).
     const approaches = [side.clone().negate(), side.clone()];
@@ -248,11 +258,12 @@ export class Freighters {
     let chart = chartAt(false);
     for (const fine of [false, true]) {
       chart = chartAt(fine);
-      // Runs may angle in from offshore (`offset`) so the ship straightens out gradually.
-      for (const [run, offset] of [[LEAD_IN, 2], [LEAD_IN, 14], [60, 26], [30, 2], [30, 12], [18, 2]]) {
+      // Runs may angle in from offshore (`offset`) so the ship straightens out gradually; longer ships need longer ones.
+      for (const [length, offset] of [[LEAD_IN, 2], [LEAD_IN, 14], [60, 26], [30, 2], [30, 12], [18, 2]]) {
+        const run = length * hull.scale;
         approaches.forEach((direction, approach) => {
           const end = berth.clone().addScaledVector(direction, run).addScaledVector(front, offset);
-          if (!corridor(afloat, point(berth), point(berth.clone().addScaledVector(direction, run)), HULL_HALF_WIDTH, HULL_HALF_LENGTH)) return;
+          if (!corridor(afloat, point(berth), point(berth.clone().addScaledVector(direction, run)), hull.halfWidth, hull.halfLength)) return;
           const lane = routeToOpenSea(chart, point(end));
           if (!lane) return;
           // Where the lane joins right beside the run's end, skip that point so the course has no jog.
@@ -282,7 +293,7 @@ export class Freighters {
     for (const { leg: inbound, arrival } of arrivals) {
       for (const outbound of legs.filter((leg) => leg.approach === inbound.approach)) {
         const pivotAt = berth.clone().addScaledVector(approaches[outbound.approach], outbound.run).addScaledVector(front, outbound.offset);
-        if (!this.turningRoom(pivotAt, afloat, dock)) continue;
+        if (!this.turningRoom(pivotAt, afloat, dock, hull)) continue;
         const backing = curve([berth.clone(), ...run(outbound).reverse(), pivotAt.clone()]);
         if (!clear(backing)) continue;
         const departure = curve([pivotAt.clone(), ...outbound.lane.map(toVector).filter((p, i) => i > 0 || p.distanceTo(pivotAt) > 1)]);
@@ -296,7 +307,7 @@ export class Freighters {
       chart = chartAt(fine);
       for (const out of [20, 26, 32, 40, 50, 62]) {
         const stop = berth.clone().addScaledVector(front, out);
-        if (!this.turningRoom(stop, afloat, dock)) continue;
+        if (!this.turningRoom(stop, afloat, dock, hull)) continue;
         const lane = routeToOpenSea(chart, point(stop));
         if (!lane || lane.length < 2) continue;
         const inbound = curve([...[...lane].reverse().map(toVector).slice(0, -1), stop.clone()]);
@@ -322,9 +333,11 @@ export class Freighters {
   }
 
   /** Whether every part of the hull at this pose is afloat and off the dock. */
-  private hullFits(position: THREE.Vector3, heading: THREE.Vector3, afloat: (x: number, z: number) => boolean, dock: Obstacle) {
-    for (let along = -HULL_HALF_LENGTH; along <= HULL_HALF_LENGTH + 0.01; along += 2.6) {
-      for (const across of [-HULL_HALF_WIDTH, 0, HULL_HALF_WIDTH]) {
+  private hullFits(position: THREE.Vector3, heading: THREE.Vector3, afloat: (x: number, z: number) => boolean, dock: Obstacle, hull: Hull) {
+    const steps = Math.ceil(hull.halfLength * 2 / 2.6);
+    for (let i = 0; i <= steps; i++) {
+      const along = (i / steps * 2 - 1) * hull.halfLength;
+      for (const across of [-hull.halfWidth, -hull.halfWidth / 2, 0, hull.halfWidth / 2, hull.halfWidth]) {
         const x = position.x + heading.x * along + heading.z * across;
         const z = position.z + heading.z * along - heading.x * across;
         if (!afloat(x, z) || insideObstacle(dock, x, z)) return false;
@@ -334,9 +347,11 @@ export class Freighters {
   }
 
   /** Whether a hull can swing right round at `pivot`: water all within its length, clear of the dock. */
-  private turningRoom(pivot: THREE.Vector3, afloat: (x: number, z: number) => boolean, dock: Obstacle) {
-    const reach = HULL_HALF_LENGTH + 1;
-    for (let r = 0; r <= reach; r += reach / 4) {
+  private turningRoom(pivot: THREE.Vector3, afloat: (x: number, z: number) => boolean, dock: Obstacle, hull: Hull) {
+    const reach = hull.halfLength + 1;
+    const rings = Math.ceil(reach / 3.5);
+    for (let ring = 0; ring <= rings; ring++) {
+      const r = reach * ring / rings;
       for (let i = 0; i < 24; i++) {
         const x = pivot.x + Math.cos(i * Math.PI / 12) * r;
         const z = pivot.z + Math.sin(i * Math.PI / 12) * r;
@@ -374,17 +389,30 @@ export class Freighters {
     });
   }
 
+  /** The next ship to load at a dock: seconds until it ties up (0 once it has) and until it casts off, and its near side. */
+  visit(dockId: number): { ship: number; due: number; left: number; berth: THREE.Vector3; halfBeam: number; deck: number } | null {
+    for (const ship of this.ships) {
+      if (ship.dockId !== dockId) continue;
+      const berthed = ship.segments.findIndex((segment) => segment.moored);
+      const due = ship.segments.slice(0, berthed).reduce((sum, segment) => sum + segment.time, 0) - ship.clock;
+      const left = due + ship.segments[berthed].time;
+      if (left <= 0) continue;
+      return { ship: ship.model.id, due: Math.max(0, due), left, berth: ship.berth, halfBeam: BEAM / 2 * ship.hull.scale, deck: (DECK + 0.05) * ship.hull.scale };
+    }
+    return null;
+  }
+
   get count() {
     return this.ships.length;
   }
 
   /** An original container feeder (see freighter-model.ts); each ship's cargo differs. */
-  private createShip() {
-    return createFreighter(++this.shipCount);
+  private createShip(hull: Hull) {
+    return createFreighter(++this.shipCount, hull.scale);
   }
 }
 
-type Visit = Pick<Ship, "segments" | "length">;
+type Visit = Pick<Ship, "segments" | "length" | "hull">;
 
 /** Where a ship is `clock` seconds into its visit, or null before it sets off or after it has gone. */
 function poseAt(ship: Visit, clock: number): Pose | null {
@@ -448,15 +476,16 @@ function slide(from: THREE.Vector3, to: THREE.Vector3, heading: THREE.Vector3): 
 }
 
 /** Whether two hulls (each covered by circles along its keel) come closer than SHIP_SEPARATION. */
-function hullsMeet(a: Pose, b: Pose) {
-  if (a.position.distanceToSquared(b.position) > (HULL_HALF_LENGTH * 2 + SHIP_SEPARATION) ** 2) return false;
+function hullsMeet(a: Pose, aHull: Hull, b: Pose, bHull: Hull) {
+  if (a.position.distanceToSquared(b.position) > (aHull.halfLength + bHull.halfLength + SHIP_SEPARATION) ** 2) return false;
+  const apart = HULL_CIRCLE_RADIUS * (aHull.scale + bHull.scale) + SHIP_SEPARATION;
   for (const i of hullCircles) {
-    const ax = a.position.x + a.heading.x * i;
-    const az = a.position.z + a.heading.z * i;
+    const ax = a.position.x + a.heading.x * i * aHull.scale;
+    const az = a.position.z + a.heading.z * i * aHull.scale;
     for (const j of hullCircles) {
-      const bx = b.position.x + b.heading.x * j;
-      const bz = b.position.z + b.heading.z * j;
-      if (Math.hypot(ax - bx, az - bz) < HULL_CIRCLE_RADIUS * 2 + SHIP_SEPARATION) return true;
+      const bx = b.position.x + b.heading.x * j * bHull.scale;
+      const bz = b.position.z + b.heading.z * j * bHull.scale;
+      if (Math.hypot(ax - bx, az - bz) < apart) return true;
     }
   }
   return false;
