@@ -63,7 +63,7 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
       fix: "Clear buildings or trees around it, or lay a road to it." });
   }
   if (building.demolishing) {
-    issues.push({ label: "Being demolished", tone: "warning", detail: "Construction workers are taking it down; it keeps working until they finish.", fix: "Call off demolition to keep it." });
+    issues.push({ label: "Being demolished", tone: "warning", detail: "" });
   }
   if (building.ally) return finish("Allied base");
 

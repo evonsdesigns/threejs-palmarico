@@ -13,7 +13,7 @@ import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildingGap, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
-import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
+import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
 import { WaterScene } from "./water";
@@ -29,8 +29,8 @@ import { BuildingLights } from "./building-lights";
 import { buildingOccupants } from "../logic/building-occupants";
 import type { WorldBuilding } from "../logic/game";
 import { parseWorldSave, type WorldSave } from "../logic/world-save";
-import { constructionPhase, structureFraction } from "../logic/construction";
-import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
+import { clearable, shacksMakingWay, constructionPhase, structureFraction } from "../logic/construction";
+import { createCondemnedMark, animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { WorkLights } from "./work-lights";
 import { GroundTiles } from "./ground-tiles";
 import { DockStock } from "./dock-stock";
@@ -603,7 +603,7 @@ class GameScene {
 
   private makePlacedModel(index: number, building: PlacedBuilding, site: THREE.Vector3) {
     const definition = buildings.find((item) => item.id === building.type)!;
-    const finished = createBuilding(building.type, false, building.crop);
+    const finished = createBuilding(building.type, false, building.crop, "id" in building ? building.id as number : 0);
     setUpgradeAdditions(finished, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
     const model = building.underConstruction || building.demolishing ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
@@ -644,11 +644,16 @@ class GameScene {
     });
     const living = new Set(placed.map((building) => building.id));
     let removedPad = false;
+    const releveled = new Set<number>();
     for (const [id, model] of models) {
       if (living.has(id)) continue;
       const removed = this.lastModelPlaced?.find((building) => building.id === id);
       if (removed) {
-        this.terrain.releaseBuildingPad(buildingFootprint(removed), placed.map(buildingFootprint));
+        // A shack cleared from a building site leaves its patch to be leveled with the rest of the lot.
+        const lot = buildingFootprint(removed);
+        const over = placed.findIndex((building) => building.underConstruction && footprintsOverlap(lot, buildingFootprint(building)));
+        this.terrain.releaseBuildingPad(lot, placed.filter((_, index) => index !== over).map(buildingFootprint));
+        if (over >= 0) releveled.add(over);
         removedPad = true;
       }
       this.scene.remove(model);
@@ -688,6 +693,7 @@ class GameScene {
       this.placedModels[index].userData.buildingId = building.id;
       this.placedModels[index].userData.buildingIndex = index;
     });
+    for (const index of releveled) this.gradeSite(placed[index], this.placedModels[index].position.y);
     this.lastModelPlaced = placed;
     this.syncRoadSurface();
     this.syncConstruction(true);
@@ -697,6 +703,13 @@ class GameScene {
   private syncConstruction = (immediate: boolean | unknown = false) => {
     if (this.restoring || !this.ready) return;
     const { placed, constructionSites } = game.getSnapshot();
+    const doomed = shacksMakingWay(constructionSites);
+    for (const model of this.placedModels) {
+      const id = model.userData.buildingId as number;
+      const mark = model.getObjectByName("condemned");
+      if (doomed.has(id) && !mark) model.add(createCondemnedMark());
+      else if (mark && !doomed.has(id)) model.remove(mark);
+    }
     if (!constructionSites.length) {
       this.clearedSites.clear();
       return;
@@ -1327,8 +1340,11 @@ class GameScene {
     if (site.error) return site.error;
     // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
     if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
-    if (definition.id !== "road" && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
-    const conflict = placementConflict(definition.id, footprint, placedBuildings);
+    // Passers-by step off a construction site by themselves.
+    if (definition.id !== "road" && (free || game.getSnapshot().constructionMode === "instant") && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
+    const conflict = placementConflict(definition.id, footprint,
+      // The player may plot over shacks: the crew clears them first.
+      free || definition.id === "road" ? placedBuildings : placedBuildings.filter((building) => !clearable(building.type)));
     if (conflict) return conflict;
     if (avoidFields) {
       for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {

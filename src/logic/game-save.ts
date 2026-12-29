@@ -11,7 +11,7 @@ import { buildingEffects } from "./building-effects";
 import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
-import { constructionModes, constructionTotal, instantConstruction } from "./construction";
+import { clearable, demolitionWait, constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
 import { housingModes, isHome, maintenanceModes } from "./housing";
 import { chargesForVisits, maxServicePrice } from "./services";
@@ -238,6 +238,8 @@ export function parseGameSave(value: unknown): GameSave {
         buildingId: idValue, cost: numberValue(0, Number.MAX_SAFE_INTEGER, true),
         clearing: numberValue(0, 1e9), preparation: numberValue(0, 1e9), structure: numberValue(1, 1e9),
         progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex, demolition: optional(trueValue),
+        shacks: optional(arrayValue(objectValue({ buildingId: idValue, until: numberValue(0, 1e9) }), 1000)),
+        wait: optional(numberValue(0, demolitionWait)),
       }), 10000),
     }),
     elapsed: numberValue(0, 5), warnedRelations: booleanValue, nextCitizenId: idValue,
@@ -317,7 +319,9 @@ export function parseGameSave(value: unknown): GameSave {
   }
   for (const site of state.constructionSites) {
     if (!workplaces.has(site.buildingId) || site.progress >= constructionTotal(site) || site.placedAt > currentMonth) invalidSave("game.state.constructionSites", "invalid construction site or progress");
+    if (site.shacks?.some((shack) => !clearable(workplaces.get(shack.buildingId)?.type ?? "palace") || shack.until > site.clearing)) invalidSave("game.state.constructionSites", "invalid shack to clear");
   }
+  uniqueIds(state.constructionSites.flatMap((site) => (site.shacks ?? []).map((shack) => shack.buildingId)), "game.state.constructionSites");
   const unfinished = (index: number) => Boolean(buildingAt(index).underConstruction);
   if (state.prisoners.some((entry) => unfinished(entry.buildingIndex))
     || state.citizenOrders.some((order) => unfinished(order.source) || (order.destination !== null && unfinished(order.destination)))

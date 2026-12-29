@@ -32,7 +32,7 @@ import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./educati
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeOutput } from "./building-upgrades";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
-import { advanceSite, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
+import { advanceSite, clearable, demolitionWait, shacksMakingWay, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
 export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "market" | "clinic"
   | "apartment" | "condominium" | "luxury-house" | "bunkhouse" | "country-house"
@@ -998,6 +998,7 @@ export class GameState {
   private openingBooks = false;
   /** Fraction of the current month whose construction labor has already been applied. */
   private constructionApplied = 0;
+  private waited = 0;
   private baseModifiers: IslandModifiers = { ...defaultIslandModifiers, superpowerAdjustments: { ...defaultIslandModifiers.superpowerAdjustments }, factionAdjustments: {}, factionShareMultipliers: {} };
   private state: GameSnapshot = {
     touristGuests: [],
@@ -1894,10 +1895,17 @@ export class GameState {
     if (!(months > 0) || !this.state.constructionSites.length || this.state.gameOver) return;
     const crews = constructionCrews(this.state);
     if (!crews.rates.size) return;
-    const sites = this.state.constructionSites.map((site) => {
+    let sites = this.state.constructionSites.map((site) => {
       const rate = crews.rates.get(site.buildingId);
       return rate === undefined ? site : advanceSite(site, rate, crews.baseRates.get(site.buildingId)!, months);
     });
+    const cleared = sites.flatMap((site) => (site.shacks ?? []).filter((shack) => site.progress >= shack.until).map((shack) => shack.buildingId));
+    if (cleared.length) {
+      // Shacks on the lot come down one by one before the ground is leveled.
+      this.update({ constructionSites: sites });
+      this.removeDemolished(cleared);
+      sites = this.state.constructionSites;
+    }
     const done = sites.filter((site) => site.progress >= constructionTotal(site));
     const finished = new Set(done.filter((site) => !site.demolition).map((site) => site.buildingId));
     const razed = done.filter((site) => site.demolition).map((site) => site.buildingId);
@@ -2093,6 +2101,8 @@ export class GameState {
     if (this.state.gameOver) return this.state.gameOver;
     if (building.ally) return `The ${superpowerNames[building.ally]} base is foreign territory under the alliance.`;
     if (building.type === "palace") return "The palace cannot be demolished.";
+    const successor = shacksMakingWay(this.state.constructionSites).get(buildingId);
+    if (successor !== undefined) return `Making way for the new ${this.buildingName(successor)}.`;
     const definition = buildings.find((item) => item.id === building.type)!;
     return definition.landmark ? `The ${definition.name} is a protected historic landmark.` : null;
   }
@@ -2108,13 +2118,12 @@ export class GameState {
       const name = buildings.find((item) => item.id === building.type)!.name;
       const site: ConstructionSite = {
         buildingId, cost: 0, clearing: 0, preparation: 0, structure: demolitionPoints(building.type, building.rotation),
-        progress: 0, priority: false, placedAt: currentMonthIndex(this.state), demolition: true,
+        progress: 0, priority: false, placedAt: currentMonthIndex(this.state), demolition: true, wait: demolitionWait,
       };
-      const residents = this.residentsOf(buildingId).length;
       this.update({
         placed: this.state.placed.map((item) => item.id === buildingId ? { ...item, demolishing: true } : item),
         constructionSites: [...this.state.constructionSites, site],
-        notice: `${name} marked for demolition. Construction workers will come and take it down${residents ? "; its residents stay until then" : ""}.`,
+        notice: `${name} marked for demolition.`,
       });
       return null;
     }
@@ -2122,11 +2131,12 @@ export class GameState {
     return null;
   }
 
-  /** Stops a demolition that has not finished; the building stays as it is. */
+  /** Stops a demolition the crew has not started; the building stays as it is. */
   cancelDemolition(buildingId: number): string | null {
     if (this.state.gameOver) return this.state.gameOver;
     const site = this.state.constructionSites.find((entry) => entry.buildingId === buildingId);
     if (!site?.demolition) return "This building is not being demolished.";
+    if (site.progress > 0) return "Builders have already started taking it down.";
     this.update({
       placed: this.state.placed.map((item) => {
         if (item.id !== buildingId) return item;
@@ -2200,7 +2210,12 @@ export class GameState {
 
   private removeBuildings(ids: ReadonlySet<number>, notice: string, constructionRefund = 0) {
     const placed = this.state.placed.filter((item) => !ids.has(item.id));
-    const constructionSites = this.state.constructionSites.filter((site) => !ids.has(site.buildingId));
+    const constructionSites = this.state.constructionSites.filter((site) => !ids.has(site.buildingId)).map((site) => {
+      if (!site.shacks?.some((shack) => ids.has(shack.buildingId))) return site;
+      const { shacks, ...rest } = site;
+      const left = shacks.filter((shack) => !ids.has(shack.buildingId));
+      return left.length ? { ...rest, shacks: left } : rest;
+    });
     // Goods stocked in a removed building are lost with it.
     const inventories = Object.fromEntries(Object.entries(this.state.inventories).filter(([id]) => !ids.has(Number(id))));
     const inbound = Object.fromEntries(Object.entries(this.state.inbound).filter(([id]) => !ids.has(Number(id))));
@@ -2757,10 +2772,25 @@ export class GameState {
     this.update({ speed });
   }
 
+  /** Counts down (in real seconds, about once a second) to crews setting out on demolition jobs. */
+  private waitForDemolitions(seconds: number) {
+    if (!this.state.constructionSites.some((site) => site.wait)) { this.waited = 0; return; }
+    this.waited += seconds;
+    if (this.waited < 1) return;
+    const waited = this.waited;
+    this.waited = 0;
+    this.update({ constructionSites: this.state.constructionSites.map((site) => {
+      if (!site.wait) return site;
+      const { wait, ...rest } = site;
+      return wait > waited ? { ...rest, wait: wait - waited } : rest;
+    }) });
+  }
+
   advanceTime(seconds: number): number {
     if (!Number.isFinite(seconds) || seconds < 0) throw new Error("Invalid elapsed time.");
     if (this.state.paused || this.state.gameOver || electionDecisionRequired(this.state.election)) return 0;
     const elapsed = seconds * this.state.speed;
+    this.waitForDemolitions(seconds);
     this.elapsed += elapsed;
     while (this.elapsed >= 5) {
       this.elapsed -= 5;
@@ -2823,12 +2853,15 @@ export class GameState {
     return null;
   }
 
-  /** `trees` is how many trees stand on the footprint; crews must fell them first. */
   /** Resource survey text for the building being placed, shown in the status bar. */
   setPlacementSurvey(text: string | null) {
     if (text !== this.state.placementSurvey) this.update({ placementSurvey: text });
   }
 
+  /**
+   * Buys a building. `trees` is how many trees stand on the footprint; crews must fell them
+   * first, after taking down any shacks there.
+   */
   place(type: BuildingType, x: number, z: number, trees = 0, survey?: SiteSurvey): boolean {
     if (type === "road") {
       const error = this.placeRoadTiles([{ x: Math.floor(x / GRID_TILE_SIZE), z: Math.floor(z / GRID_TILE_SIZE) }]);
@@ -2872,11 +2905,25 @@ export class GameState {
     if (type === "restaurant") building.tableSetting = this.state.restaurantTableSetting;
     if (type === "teamsters-office") building.workMode = this.state.teamsterWorkMode;
     if (type === "immigration-office") building.immigrationOption = this.state.immigrationOption;
-    const placed = [...this.state.placed, building];
+    const footprint = buildingFootprint(building);
+    const doomed = this.state.placed.filter((item) => clearable(item.type) && footprintsOverlap(footprint, buildingFootprint(item)));
+    if (!site && doomed.length) this.removeDemolished(doomed.map((item) => item.id));
+    const placed = [...this.state.placed.map((item) => {
+      if (!site || !item.demolishing || !doomed.includes(item)) return item;
+      const { demolishing: _, ...rest } = item;
+      return rest;
+    }), building];
     this.note("construction", -cost);
-    const constructionSites = site ? [...this.state.constructionSites, {
-      buildingId: building.id, cost, ...constructionPoints(type, building.rotation, trees),
+    const points = constructionPoints(type, building.rotation, trees);
+    const shacks = doomed.map((item) => ({ buildingId: item.id, until: 0 }));
+    let work = 0;
+    doomed.forEach((item, i) => { shacks[i].until = work += demolitionPoints(item.type); });
+    // A shack already being torn down, or promised to another site, is now this site's job.
+    const taken = new Set(site ? doomed.map((item) => item.id) : []);
+    const constructionSites = site ? [...this.state.constructionSites.filter((entry) => !taken.has(entry.buildingId)), {
+      buildingId: building.id, cost, ...points, clearing: points.clearing + work,
       progress: 0, priority: false, placedAt: currentMonthIndex(this.state),
+      ...(shacks.length ? { shacks, wait: demolitionWait } : {}),
     }] : this.state.constructionSites;
     const buildingGrants = granted ? this.state.buildingGrants.filter((_, index) => index !== this.state.buildingGrants.indexOf(type)) : this.state.buildingGrants;
     this.update({
@@ -2885,7 +2932,7 @@ export class GameState {
       slushFund: this.state.slushFund + skim,
       ...this.simulate(placed, this.state.population, this.state.money - cost),
       notice: site
-        ? `${definition.name} construction site marked for $${cost}. Construction Office laborers will build it. Click to place another, or press Esc.`
+        ? `${definition.name} construction site marked for $${cost}.`
         : `${definition.name} built for $${cost}. Click to build another, or press Esc.`,
     });
     return true;

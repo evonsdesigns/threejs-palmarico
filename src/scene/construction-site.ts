@@ -7,6 +7,25 @@ const timber = new THREE.MeshStandardMaterial({ color: 0x9a7448, roughness: 0.9 
 const stake = new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.8 });
 const slab = new THREE.MeshStandardMaterial({ color: 0xb9ac92, roughness: 1 });
 
+const redPaint = new THREE.MeshStandardMaterial({ color: 0xc23a2b, roughness: 0.8 });
+const markBoard = new THREE.BoxGeometry(0.22, 2.6, 0.07);
+
+/** A red cross daubed on two boards, nailed across the front of a shack due to be cleared. */
+export function createCondemnedMark(): THREE.Group {
+  const mark = new THREE.Group();
+  mark.name = "condemned";
+  mark.userData.shared = true;
+  for (const side of [-1, 1]) {
+    const board = new THREE.Mesh(markBoard, redPaint);
+    board.position.set(-0.15, 1.7, 0.86 + side * 0.03);
+    board.rotation.z = side * 0.8;
+    board.castShadow = true;
+    board.userData.shared = true;
+    mark.add(board);
+  }
+  return mark;
+}
+
 /** Courses of construction: the walls go up in this many visible steps, not smoothly. */
 const courses = 6;
 

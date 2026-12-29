@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, evictionRespect, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
+import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptions } from "../logic/game";
 import { buildingEffects } from "../logic/building-effects";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
@@ -10,7 +10,7 @@ import { buildingWage, overseasRecruitmentCost } from "../logic/employment";
 import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
-import { constructionCrewLimit, constructionCrews, demolitionShare, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
+import { constructionCrewLimit, constructionCrews, constructionEta, constructionFraction, constructionPhase, constructionPhaseLabels, constructionQueue, constructionRefund } from "../logic/construction";
 import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
@@ -89,9 +89,6 @@ const BuildingDetails: React.FC = () => {
   };
   const status = buildingStatus(state, index);
   const demolitionReason = game.demolitionUnavailableReason(building.id);
-  const displaced = state.citizenIds.filter((id) => assignments.get(id)?.home === index).length;
-  const detained = state.prisoners.filter((entry) => entry.buildingIndex === index).length;
-  const affectedOrders = state.citizenOrders.filter((order) => order.source === index || order.destination === index);
 
   return (
     <section className="building-details" aria-label="Building details">
@@ -127,12 +124,9 @@ const BuildingDetails: React.FC = () => {
                   <div><dt>Queue position</dt><dd>{position} of {state.constructionSites.length}{site.priority ? " (priority)" : ""}</dd></div>
                   <div><dt>Crew</dt><dd>{crews.palaceCrewSite === site.buildingId ? `Palace crew (${laborers})` : `${laborers} / ${constructionCrewLimit} laborers`}</dd></div>
                   <div><dt>On site now</dt><dd>{working} of {laborers}</dd></div>
-                  <div><dt>Estimated time</dt><dd>{laborers === 0 ? "Waiting for laborers" : eta === null ? "Paused until the crew arrives" : eta < 1 ? "Under a month" : `${Math.ceil(eta)} month(s)`}</dd></div>
+                  <div><dt>Estimated time</dt><dd>{site.wait ? "Not started" : laborers === 0 ? "Waiting for laborers" : eta === null ? "Paused until the crew arrives" : eta < 1 ? "Under a month" : `${Math.ceil(eta)} month(s)`}</dd></div>
                   <div><dt>Points</dt><dd>{Math.floor(site.progress)} / {site.clearing + site.preparation + site.structure}</dd></div>
                 </dl>
-                {laborers === 0 && <p className="inspection-note" role="status">No crew is working here. Build or staff a Construction Office, or give this site priority.</p>}
-                {site.demolition ? <p className="inspection-note">The building keeps working until the crew has taken it down; anyone still living here is then evicted. Demolition takes about {Math.round(demolitionShare * 100)}% of the work of building it (estimate).</p>
-                  : <p className="inspection-note">Unfinished buildings provide no jobs, housing, services or production. {site.clearing > 0 ? "Trees are felled first, then " : ""}the ground is leveled before the structure rises; laborer experience speeds only the structure. Points and rates are Palmarico estimates.</p>}
                 <label className="inspection-checkbox">
                   <input type="checkbox" checked={site.priority} onChange={(event) => {
                     const error = game.setConstructionPriority(site.buildingId, event.target.checked);
@@ -283,41 +277,31 @@ const BuildingDetails: React.FC = () => {
             })}
           </section>}
           <div className="inspection-demolition">
-            {site?.demolition ? (
-              <button type="button" disabled={Boolean(state.gameOver)} title="Leave the building standing" onClick={() => {
+            {site?.demolition ? site.progress === 0 && (
+              <button type="button" disabled={Boolean(state.gameOver)} onClick={() => {
                 const error = game.cancelDemolition(building.id);
                 if (error) game.notify(error);
-              }}>Call off demolition</button>
+              }}>Cancel demolition</button>
             ) : demolitionId === building.id && site ? (
               <>
-                <p role="status">Cancel construction of the {definition.name}? ${constructionRefund(site).toLocaleString()} of unspent funds will be refunded; completed work is not recovered.</p>
+                <p role="status">${constructionRefund(site).toLocaleString()} will be refunded.</p>
                 <div className="inspection-demolition__actions">
                   <button type="button" onClick={() => {
                     setDemolitionId(null);
                     const error = game.cancelConstruction(building.id);
                     if (error) game.notify(error);
-                  }}>Confirm cancellation</button>
-                  <button type="button" onClick={() => setDemolitionId(null)}>Keep building</button>
-                </div>
-              </>
-            ) : demolitionId === building.id ? (
-              <>
-                <p role="status">Demolish {definition.name}? {state.constructionMode === "sites" && building.type !== "road" ? "Construction workers will come and take it down; it keeps working until they finish." : "Removal is immediate."} There is no construction refund. {building.type === "road" ? "Only the road is removed; nearby buildings remain." : "Staff lose this workplace and unfinished visits are interrupted."}</p>
-                {displaced > 0 && <p>{displaced} resident(s) will be evicted and resent it for a year (respect −{evictionRespect}, fading); they need another home, and shacks appear if housing is insufficient.</p>}
-                {detained > 0 && <p>{detained} detainee(s) will be released.</p>}
-                {affectedOrders.length > 0 && <p>{affectedOrders.length} security order(s) will be cancelled and ${affectedOrders.reduce((sum, order) => sum + order.cost, 0)} refunded.</p>}
-                <div className="inspection-demolition__actions">
-                  <button type="button" onClick={() => {
-                    setDemolitionId(null);
-                    const error = game.demolishBuilding(building.id);
-                    if (error) game.notify(error);
-                  }}>Confirm demolition</button>
+                  }}>Cancel construction</button>
                   <button type="button" onClick={() => setDemolitionId(null)}>Keep building</button>
                 </div>
               </>
             ) : (
-              <button type="button" disabled={demolitionReason !== null} title={demolitionReason ?? (site ? "Stop work and refund unspent funds" : "Remove this building")}
-                onClick={() => { setDismissalId(null); setRecruitmentQuote(null); setDemolitionId(building.id); }}>{site ? "Cancel construction" : "Demolish building"}</button>
+              <button type="button" disabled={demolitionReason !== null} onClick={() => {
+                  setDismissalId(null);
+                  setRecruitmentQuote(null);
+                  if (site) { setDemolitionId(building.id); return; }
+                  const error = game.demolishBuilding(building.id);
+                  if (error) game.notify(error);
+                }}>{site ? "Cancel construction" : "Demolish building"}</button>
             )}
             {demolitionReason && <p className="inspection-note">{demolitionReason}</p>}
           </div>

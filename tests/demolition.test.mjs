@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameState } from "../src/logic/game.ts";
-import { demolitionPoints } from "../src/logic/construction.ts";
+import { constructionCrews, demolitionPoints, demolitionWait } from "../src/logic/construction.ts";
 
 function island() {
   const game = new GameState();
@@ -38,7 +38,7 @@ test("demolition waits for construction workers, and residents stay until the bu
   loaded.restoreSave(JSON.parse(JSON.stringify(game.createSave())));
   assert.equal(find(loaded, shack.id).demolishing, true);
 
-  for (let month = 0; month < 6 && find(game, shack.id); month++) game.advanceMonth();
+  for (let month = 0; month < 8 && find(game, shack.id); month++) game.advanceTime(5);
   assert.equal(find(game, shack.id), undefined, "the palace crew took it down");
   assert.deepEqual(game.getSnapshot().evictions.map((entry) => entry.citizenId).sort(), [...residents].sort());
   assert.ok(!game.getSnapshot().constructionSites.some((entry) => entry.buildingId === shack.id));
@@ -57,6 +57,54 @@ test("a demolition can be called off, and roads are lifted at once", () => {
   const road = game.getSnapshot().placed.find((building) => building.type === "road");
   game.demolishBuilding(road.id);
   assert.equal(find(game, road.id), undefined);
+});
+
+test("builders wait ten seconds before a demolition, whatever the game speed; once they start it cannot be called off", () => {
+  const game = island();
+  game.setSpeed(5);
+  const farm = game.getSnapshot().placed.find((building) => building.type === "farm");
+  assert.equal(demolitionWait, 10);
+  game.demolishBuilding(farm.id);
+  for (let i = 0; i < 95; i++) game.advanceTime(0.1);
+  assert.equal(constructionCrews(game.getSnapshot()).laborers.size, 0, "nobody is sent yet");
+  assert.equal(game.getSnapshot().constructionSites[0].progress, 0);
+  for (let i = 0; i < 30; i++) game.advanceTime(0.1);
+  assert.ok(game.getSnapshot().constructionSites[0].progress > 0);
+  assert.match(game.cancelDemolition(farm.id), /already started/);
+});
+
+test("a building plotted over shacks has its crew clear them first; cancelling spares those still standing", () => {
+  const game = island();
+  const shack = game.getSnapshot().placed.find((building) => building.type === "shack");
+  const money = game.getSnapshot().money;
+  assert.ok(game.place("market", shack.x, shack.z));
+  const id = game.getSnapshot().placed.at(-1).id;
+  const site = () => game.getSnapshot().constructionSites.find((entry) => entry.buildingId === id);
+  const doomed = site().shacks.map((entry) => entry.buildingId);
+  assert.ok(doomed.includes(shack.id));
+  assert.ok(site().clearing >= doomed.length * demolitionPoints("shack"));
+  assert.ok(game.residentsOf(shack.id).length > 0, "people stay until the crew comes");
+  assert.match(game.demolishBuilding(shack.id), /Making way/);
+  const loaded = new GameState();
+  loaded.restoreSave(JSON.parse(JSON.stringify(game.createSave())));
+  assert.equal(JSON.stringify(loaded.getSnapshot().constructionSites.map((entry) => entry.shacks)), JSON.stringify(game.getSnapshot().constructionSites.map((entry) => entry.shacks)));
+
+  assert.equal(game.cancelConstruction(id), null);
+  assert.ok(find(game, shack.id), "nothing had been pulled down");
+  assert.equal(game.getSnapshot().money, money);
+
+  assert.ok(game.place("market", shack.x, shack.z));
+  const second = game.getSnapshot().placed.at(-1).id;
+  let clearedBefore = false;
+  for (let i = 0; i < 400 && find(game, second).underConstruction; i++) {
+    game.advanceTime(1);
+    const now = game.getSnapshot().constructionSites.find((entry) => entry.buildingId === second);
+    if (now && now.progress > 0 && !find(game, shack.id)) clearedBefore = true;
+    if (now && now.progress > now.clearing) assert.ok(!now.shacks, "the lot is empty before leveling");
+  }
+  assert.ok(clearedBefore);
+  assert.equal(find(game, shack.id), undefined);
+  assert.equal(find(game, second).underConstruction, undefined);
 });
 
 test("bigger buildings take longer to take down than shacks", () => {

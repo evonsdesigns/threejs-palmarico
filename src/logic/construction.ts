@@ -26,11 +26,31 @@ export interface ConstructionSite {
   placedAt: number;
   /** Set when the crew is taking an existing building down; `structure` is the work to dismantle it. */
   demolition?: true;
+  /**
+   * Shacks and rubble standing on the lot, which the crew takes down first: each is gone
+   * once `progress` reaches its `until`. Their work is part of `clearing`.
+   */
+  shacks?: { buildingId: number; until: number }[];
+  /** Real seconds left before builders set out to tear anything down, so a slip can be undone. */
+  wait?: number;
+}
+
+/** Seconds between marking something for demolition and the crew setting out. */
+export const demolitionWait = 10;
+
+/** What informal housing a new building may be plotted over. */
+export function clearable(type: BuildingType): boolean {
+  return type === "shack" || type === "rubble";
+}
+
+/** Shacks and rubble due to make way for a new building: their ID to the new building's. */
+export function shacksMakingWay(sites: readonly ConstructionSite[]): Map<number, number> {
+  return new Map(sites.flatMap((site) => (site.shacks ?? []).map((shack) => [shack.buildingId, site.buildingId] as const)));
 }
 
 export type ConstructionPhase = "clearing" | "preparing" | "building";
 export const constructionPhaseLabels: Record<ConstructionPhase, string> = {
-  clearing: "Clearing trees", preparing: "Preparing ground", building: "Building",
+  clearing: "Clearing the lot", preparing: "Preparing ground", building: "Building",
 };
 export const constructionModes = ["instant", "sites"] as const;
 export type ConstructionMode = typeof constructionModes[number];
@@ -134,7 +154,7 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   };
   // Sites nobody can walk to are left alone rather than built from afar.
   const blocked = new Set(state.unreachableBuildings ?? []);
-  const queue = constructionQueue(state.constructionSites).filter((site) => !blocked.has(site.buildingId));
+  const queue = constructionQueue(state.constructionSites).filter((site) => !blocked.has(site.buildingId) && !site.wait);
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);

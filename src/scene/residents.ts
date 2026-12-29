@@ -350,13 +350,15 @@ export class Residents {
       });
       this.roadTiles.clear();
       this.roadIndex.clear();
+      const occupiedLots = new Set(state.constructionSites?.filter((site) => site.shacks?.length).map((site) => site.buildingId));
       this.bounds.forEach((bounds, index) => {
         const site = state.placed[index];
         if (site.type === "road") {
           this.roadTiles.add(`${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`);
           this.roadIndex.set(bounds, bounds);
         }
-        else this.obstacles.set(bounds, bounds);
+        // People still come and go among the shacks on a lot that has not been cleared.
+        else if (!occupiedLots.has(site.id)) this.obstacles.set(bounds, bounds);
       });
     }
     this.lastPlaced = state.placed;
@@ -588,7 +590,7 @@ export class Residents {
 
   /** Crew membership only changes with queue order, not with each progress update. */
   private crewKey(state: GameSnapshot) {
-    return state.constructionSites.map((site) => `${site.buildingId}${site.priority ? "!" : ""}`).join(",");
+    return state.constructionSites.map((site) => `${site.buildingId}${site.priority ? "!" : ""}${site.wait ? "?" : ""}`).join(",");
   }
 
   /** Colors each citizen's arrow for the info-mode rating, recomputing at most once a month or on changes. */

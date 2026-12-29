@@ -11,6 +11,7 @@ import { buildCondominium } from "./models/condominium";
 import { buildLuxuryHouse } from "./models/luxury-house";
 import { buildRanch } from "./models/ranch";
 import { buildShack } from "./models/shack";
+import { buildPorchShack, buildThatchShack, buildTinShack } from "./models/shack-kinds";
 import { buildRubble } from "./models/rubble";
 import { buildPub } from "./models/pub";
 import { buildRestaurant } from "./models/restaurant";
@@ -157,8 +158,13 @@ const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => voi
   "statue": buildStatue,
 };
 
-export function createSettlementBuilding(type: SettlementBuildingType, ghost = false, crop: FarmCrop = "corn"): THREE.Group {
+/** Shacks come in four designs so a cluster of them never looks stamped out. */
+export const shackKinds = [buildShack, buildThatchShack, buildTinShack, buildPorchShack];
+
+/** `kind` picks among a building's designs (only shacks have more than one). */
+export function createSettlementBuilding(type: SettlementBuildingType, ghost = false, crop: FarmCrop = "corn", kind = 0): THREE.Group {
   const kit = createKit(ghost);
-  builders[type](kit, crop);
+  if (type === "shack") shackKinds[kind % shackKinds.length](kit);
+  else builders[type](kit, crop);
   return kit.finish();
 }
