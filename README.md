@@ -225,6 +225,10 @@ island (the Soviets only if they have a base there). They leave at 25; below 10 
 their marines land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
 months for better relations, or refuse or miss it and lose standing and a quarter of the rent.
 
+**Upkeep.** A small town pays 60% of each building's listed upkeep. Every 150 people add 15
+percentage points, so big islands cost more to run. One starting farm grows a crop to sell, and a
+notice warns you when the treasury is on course to run dry within a year.
+
 **Weather.** Rain helps crops; droughts wither them. From June to November tropical storms and,
 rarely, hurricanes keep ships and tourists away, flatten shacks and damage buildings. A hurricane
 is announced a month ahead. A staffed Construction Office halves repair time.
@@ -538,7 +542,7 @@ consider personal needs, quality, distance, operation, capacity and dress code.
 Restaurants cost $2,000, provide two cook jobs, and seat up to ten diners with
 base service quality 40. Choose a table setting when placing or inspecting one:
 paper placemats halve upkeep but reduce quality by 10%; cloth napkins keep the
-base $40 upkeep and quality; linen tablecloths raise upkeep by 50% and quality
+listed $40 upkeep and quality; linen tablecloths raise upkeep by 50% and quality
 by 20%. As a temporary aggregate model, each resident makes at most one
 estimated restaurant visit per month, residents fill higher-quality restaurants
 first (then in construction order), capacity is reduced by the island-wide

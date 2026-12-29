@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
-import { buildings, type BuildingType, buildingCost, farmCropProduction, farmCrops, game, missingRequirement, pubDressCodes, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes } from "../../logic/game";
+import { buildings, type BuildingType, buildingCost, farmCropProduction, farmCrops, game, missingRequirement, pubDressCodes, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, upkeepScale } from "../../logic/game";
 import { ButtonData } from "./button-data";
 import { buildingThumbnails } from "./building-thumbnails";
 import "./build-tiles.css";
@@ -102,7 +102,7 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
         const cost = type ? buildingCost(type, state) : 0;
         const placementRotation = type ? placementRotations[type] ?? 0 : 0;
         const description = definition
-          ? `${button.name}: ${definition.description} ${requirement ? `${requirement}. ` : ""}Cost: $${cost}; upkeep: $${definition.upkeep}/month.`
+          ? `${button.name}: ${definition.description} ${requirement ? `${requirement}. ` : ""}Cost: $${cost}; upkeep: $${Math.round(definition.upkeep * upkeepScale(state))}/month.`
           : `${button.name}: Not available yet.`;
         return (
           <div className="build-tile-wrap" key={button.id} title={description}>

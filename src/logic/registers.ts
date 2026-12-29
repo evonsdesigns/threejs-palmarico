@@ -4,7 +4,7 @@ import { citizenStatus } from "./citizens";
 import { citizenAge } from "./citizen-profiles";
 import { citizenWellbeing } from "./citizen-needs";
 import { currentMonthIndex } from "./edicts";
-import { buildingUpkeep } from "./game";
+import { buildingUpkeep, upkeepScale } from "./game";
 import { touristClassLabel } from "./tourism";
 
 /**
@@ -100,7 +100,7 @@ export function buildingRows(state: GameSnapshot): RegisterRow[] {
   return state.placed.map((building, index) => {
     const definition = definitionOf(building);
     const income = state.buildingIncome[index] ?? 0;
-    const costs = (building.underConstruction ? 0 : buildingUpkeep(building)) + (state.buildingPayroll[index] ?? 0);
+    const costs = (building.underConstruction ? 0 : buildingUpkeep(building, upkeepScale(state))) + (state.buildingPayroll[index] ?? 0);
     const workers = state.employmentMode === "individual" ? assigned.get(building.id) ?? 0 : Math.round((state.buildingStaffing[index] ?? 0) * definition.jobs);
     return {
       id: index,

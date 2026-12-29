@@ -1,6 +1,6 @@
 import { definitionOf, developmentIds, developments, effectOf } from "../logic/building-form";
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptionDetails, immigrationOptions } from "../logic/game";
+import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingProducedGood, buildingUpkeep, upkeepScale, farmCropProduction, farmCrops, game, maxHaulingBonus, mineResourcePrices, mineResources, planCitizenAssignments, shackCollapseMonths, pubCapacity, pubCharge, pubDressCodes, restaurantCapacity, restaurantCharge, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, immigrationOptionDetails, immigrationOptions } from "../logic/game";
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
@@ -157,7 +157,7 @@ const BuildingDetails: React.FC = () => {
               - (state.paidServices ? state.buildingServiceEstimate[index] ?? 0 : 0)).toLocaleString()}</dd></div>
             {state.paidServices && chargesForVisits(building.type) && <div title="Paid by citizens for completed visits this month."><dt>Visit receipts this month</dt><dd>${(state.serviceReceipts[building.id] ?? 0).toLocaleString()}</dd></div>}
             {state.economyMode === "inventory" && (state.buildingExportIncome[index] ?? 0) > 0 && <div title="Paid only when a freighter buys the goods at the Dock."><dt>Export value / month</dt><dd>${Math.round(state.buildingExportIncome[index]).toLocaleString()}</dd></div>}
-            <div><dt>Base upkeep / month</dt><dd>${buildingUpkeep(building).toLocaleString()}</dd></div>
+            <div><dt>Upkeep / month</dt><dd>${buildingUpkeep(building, upkeepScale(state)).toLocaleString()}</dd></div>
             {state.employmentMode === "individual" && definition.jobs > 0 && <div><dt>Payroll / month</dt><dd>${state.buildingPayroll[index]}</dd></div>}
             {buildingHasProduction(building) && <div title="Operational staffing with an estimated profession-specific worker-skill bonus. Factory processing also needs available inputs."><dt>Production efficiency</dt><dd>{Math.round(state.buildingProductivity[index] * 100)}%</dd></div>}
             {definition.housing > 0 && <div><dt>Housing capacity</dt><dd>{definition.housing}</dd></div>}
@@ -621,7 +621,7 @@ const BuildingDetails: React.FC = () => {
                   ))}
                 </select>
               </label>
-              <p>Service quality: {restaurantQuality(building.tableSetting)}. Upkeep: ${buildingUpkeep(building)}/month.</p>
+              <p>Service quality: {restaurantQuality(building.tableSetting)}. Upkeep: ${buildingUpkeep(building, upkeepScale(state))}/month.</p>
               <p>Estimated visits: {state.restaurantVisitors[index]}/{restaurantCapacity} per month (staffed capacity: {state.employmentMode === "individual" ? Math.floor(restaurantCapacity * operation) : state.restaurantStaffedCapacity}).</p>
               <p>Estimated income: ${state.restaurantVisitors[index] * restaurantCharge}/month before upkeep.</p>
               <p>These income visits are aggregate estimates, separate from completed citizen service visits; tourists are not included.</p>

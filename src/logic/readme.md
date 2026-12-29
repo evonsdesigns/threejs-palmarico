@@ -405,6 +405,13 @@ Only islands with personal politics have battles; others keep the instant outcom
 cheering), so nothing about the scene is saved. `Residents.battleRoutes` finds the walks,
 and fighters who are citizens are held out of the street crowd meanwhile.
 
+## Upkeep
+
+`buildingUpkeep(building, upkeepScale(state))` is what a building costs a month at full staffing.
+`upkeepScale` is `townUpkeep` plus `upkeepGrowth` for every `upkeepStep` people; islands with pooled
+employment pay the listed upkeep. `treasuryDrain` in `ledger.ts` finds recurring losses for the
+half-yearly notice. The rates are estimates.
+
 ## Weather
 
 `weather.ts` rolls rain, droughts, tropical storms and hurricanes each month from the island's

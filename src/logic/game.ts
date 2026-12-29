@@ -30,7 +30,7 @@ import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonth
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
-import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
+import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrain, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, commodityLabels, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
@@ -153,7 +153,7 @@ export const buildings: BuildingDefinition[] = [
   { id: "rubble", name: "Shack Rubble", icon: "░", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "An abandoned shack that fell apart. Demolish it to clear the lot for free." },
   { id: "house", name: "House", icon: "⌂", cost: 400, upkeep: 10, jobs: 0, housing: 8, food: 0, revenue: 0, tiles: [2, 3], description: "Homes for 8 residents." },
   { id: "apartment", name: "Apartment", icon: "▦", cost: 1200, upkeep: 40, jobs: 0, housing: 24, food: 0, revenue: 0, tiles: [4, 3], description: "Homes for 24 residents." },
-  { id: "tenement", name: "Tenement", icon: "▦", cost: 800, upkeep: 30, jobs: 0, housing: 32, food: 0, revenue: 0, tiles: [4, 3], description: "Inexpensive homes for 32 residents." },
+  { id: "tenement", name: "Tenement", icon: "▦", cost: 800, upkeep: 20, jobs: 0, housing: 32, food: 0, revenue: 0, tiles: [4, 3], description: "Inexpensive homes for 32 residents." },
   { id: "condominium", name: "Condominium", icon: "⌂", cost: 1600, upkeep: 55, jobs: 0, housing: 16, food: 0, revenue: 0, tiles: [4, 3], description: "Homes for 16 residents." },
   { id: "luxury-house", name: "Luxury House", icon: "⌂", cost: 1000, upkeep: 35, jobs: 0, housing: 4, food: 0, revenue: 0, tiles: [3, 3], description: "Homes for 4 residents." },
   { id: "bunkhouse", name: "Bunkhouse", icon: "⌂", cost: 300, upkeep: 12, jobs: 0, housing: 12, food: 0, revenue: 0, tiles: [3, 2], description: "Homes for 12 residents." },
@@ -231,7 +231,22 @@ export const buildings: BuildingDefinition[] = [
   { id: "road", name: "Road", icon: "=", cost: 10, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "A 1×1 dirt road tile. Pedestrians and teamsters move 50% faster on roads. Drag to lay road; Shift-drag to remove. Roads are optional. Price and speed are Palmarico estimates." },
 ];
 
-export function buildingUpkeep(building: PlacedBuilding): number {
+/** People for each step up in upkeep, the share a small town pays and what each step adds (estimates). */
+export const upkeepStep = 150;
+export const townUpkeep = 0.6;
+export const upkeepGrowth = 0.15;
+
+/** A small town looks after itself cheaply; every 150 people make everything a little dearer to run. */
+export function upkeepScale(state: Pick<GameSnapshot, "population" | "employmentMode">): number {
+  return state.employmentMode === "individual" ? townUpkeep + upkeepGrowth * Math.floor(state.population / upkeepStep) : 1;
+}
+
+/** Monthly upkeep at full staffing, at the given `upkeepScale` for the size of the island. */
+export function buildingUpkeep(building: PlacedBuilding, scale = 1): number {
+  return Math.round(baseUpkeep(building) * scale);
+}
+
+function baseUpkeep(building: PlacedBuilding): number {
   const upkeep = definitionOf(building).upkeep;
   return building.type === "restaurant"
     ? Math.round(upkeep * restaurantTableSettingDetails[building.tableSetting ?? "cloth"].upkeep)
@@ -982,11 +997,12 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff + soldiers * (modifiers.monthlyCostPerSoldier ?? 0);
   const buildingPayroll = placed.map((building, index) => assignedStaffing && !building.ally ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
+  const scale = upkeepScale({ population, employmentMode: assignedStaffing ? "individual" : "pooled" });
   const upkeepOf = (index: number) => {
     const building = placed[index];
     if (building.ally) return 0;
     const operation = modifiers.closedBuildingTypes.includes(building.type) ? 0 : legacyBuildings.has(building.type) || defs[index].jobs === 0 ? 1 : buildingStaffing[index];
-    return buildingUpkeep(building) * operation * (factoryTypes.includes(building.type) ? modifiers.factoryUpkeepMultiplier : 1);
+    return buildingUpkeep(building, scale) * operation * (factoryTypes.includes(building.type) ? modifiers.factoryUpkeepMultiplier : 1);
   };
   const balance = Math.round(100 + pubRevenue + restaurantRevenue + tourismIncome + bankInterest + modifiers.monthlyIncome - monthlyEdictCosts - buildingPayroll.reduce((sum, amount) => sum + amount, 0)
     + placed.reduce((sum, building, index) => {
@@ -3640,6 +3656,14 @@ export class GameState {
     this.reckon();
     this.update({ averageRespect: averageRespect(this.state) });
     this.closeLedgerMonth();
+    this.warnOfLosses();
+  }
+
+  /** Twice a year, says so if the island is running out of money. */
+  private warnOfLosses() {
+    if (this.state.gameOver || this.state.employmentMode !== "individual" || currentMonthIndex(this.state) % lossMonths !== 0) return;
+    const drain = treasuryDrain(this.state.ledgerHistory, this.state.money);
+    if (drain) this.update({ notice: `The treasury is losing about $${drain.loss.toLocaleString()} a month. Biggest cost: ${ledgerLabels[drain.cost].toLowerCase()}.` });
   }
 }
 

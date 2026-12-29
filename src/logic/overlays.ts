@@ -1,6 +1,6 @@
 import { isPlant } from "./landscaping";
 import { definitionOf as definition } from "./building-form";
-import { buildingUpkeep, type BuildingType, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildingUpkeep, upkeepScale, type BuildingType, type FarmCrop, type GameSnapshot, type PlacedBuilding } from "./game";
 import { buildingEffects } from "./building-effects";
 import { GRID_TILE_SIZE } from "./grid";
 import { citizenNeedIds, citizenServiceNeeds } from "./citizen-needs";
@@ -33,7 +33,7 @@ export const overlayDetails: Record<OverlayId, { label: string; legend: string }
   ore: { label: "Ore", legend: "Promise for mining: rocky high ground, and small veins scattered across the lowlands." },
 };
 
-type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll" | "wind">>;
+type OverlayState = Pick<GameSnapshot, "placed" | "buildingOperation"> & Partial<Pick<GameSnapshot, "buildingIncome" | "buildingPayroll" | "wind" | "population" | "employmentMode">>;
 
 /** Distance within which a service counts as fully in reach, and beyond which it does not count. */
 export const serviceReach = { full: 40, none: 160 };
@@ -85,7 +85,7 @@ export function profitScore(state: OverlayState, x: number, z: number): number |
   if (index < 0) return null;
   const building = state.placed[index];
   if (building.type === "road" || isPlant(building.type)) return null;
-  const profit = (state.buildingIncome?.[index] ?? 0) - (building.underConstruction ? 0 : buildingUpkeep(building)) - (state.buildingPayroll?.[index] ?? 0);
+  const profit = (state.buildingIncome?.[index] ?? 0) - (building.underConstruction ? 0 : buildingUpkeep(building, upkeepScale({ population: state.population ?? 0, employmentMode: state.employmentMode ?? "pooled" }))) - (state.buildingPayroll?.[index] ?? 0);
   return clamp01(0.5 + profit / profitScale / 2);
 }
 

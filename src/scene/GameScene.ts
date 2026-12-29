@@ -11,7 +11,7 @@ import { customIsland, launch } from "./launch";
 import { landAnchor, terrainOf } from "../logic/custom-island";
 import { climateAt, tradeWind, windForSeed, type Climate } from "../logic/climate";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
-import { cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { bestExportCrop, cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -967,6 +967,9 @@ class GameScene {
     // Bigger founding populations get more farms, as in the original.
     const farms = starterFarmCount(this.setup.population);
     for (const type of [...starterBuildings, ...Array.from({ length: farms - 1 }, () => "farm" as const)]) add(type);
+    // The last farm grows something to sell; the rest feed the town.
+    const last = sites.at(-1)!.building;
+    if (farms > 1 && last.soil) last.crop = bestExportCrop(last.soil);
     const officesFrom = sites.length;
     if (dock) for (const type of starterOffices) add(type);
     // The settlement is listed palace, farms, Dock, then offices.

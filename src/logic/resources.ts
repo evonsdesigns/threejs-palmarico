@@ -1,4 +1,4 @@
-import { farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
+import { farmCropProduction, farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
 import type { TerrainType } from "./terrain";
 import { upgradeRegrowth } from "./building-upgrades";
 import { hasPolicy } from "./building-policies";
@@ -100,6 +100,12 @@ export function climateFit(tile: Pick<TileSample, "rain" | "drainage">, crop: Fa
   const [low, high] = wants.rain;
   const off = tile.rain === undefined ? 0 : Math.max(0, low - tile.rain, tile.rain - high);
   return -Math.min(0.5, off * 1.5) + (tile.drainage === undefined ? 0 : (tile.drainage - 0.45) * wants.drainage);
+}
+
+/** The crop grown only for sale that earns most on this soil. */
+export function bestExportCrop(soil: Partial<Record<FarmCrop, number>>): FarmCrop {
+  const worth = (crop: FarmCrop) => (0.5 + (soil[crop] ?? 0)) * farmCropProduction[crop].revenue;
+  return farmCrops.filter((crop) => farmCropProduction[crop].food === 0).reduce((best, crop) => worth(crop) > worth(best) ? crop : best);
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));

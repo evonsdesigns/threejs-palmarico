@@ -16,14 +16,14 @@ test("normal starting islands preserve base needs and population growth while pa
   for (let i = 0; i < 4; i++) game.addShack(i * 12, 30);
   const before = game.getSnapshot();
   assert.equal(before.approval, 78, "base approval less a small colony's neglect penalty");
-  assert.equal(before.balance, 226);
+  assert.equal(before.balance, 238);
   assert.equal(before.buildingPayroll.reduce((sum, amount) => sum + amount, 0), 24);
   assert.equal(before.food, 16);
   assert.equal(before.ratings.health, 0);
   assert.equal(before.tourists, 0);
   game.advanceMonth();
   assert.equal(game.getSnapshot().population, 8);
-  assert.equal(game.getSnapshot().money, before.money + 226);
+  assert.equal(game.getSnapshot().money, before.money + 238);
 });
 
 test("farms feed value-added production chains and report processed goods", () => {
