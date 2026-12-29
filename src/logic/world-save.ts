@@ -1,4 +1,5 @@
 import { buildingFootprint, buildings, type BuildingType } from "./game";
+import { shacksMakingWay } from "./construction";
 import { citizenNeedIds, citizenServiceNeeds, type CitizenNeed } from "./citizen-needs";
 import { parseGameSave, type GameSave } from "./game-save";
 import { parseTerrainSave, type TerrainSave } from "./terrain";
@@ -359,8 +360,12 @@ export function parseWorldSave(value: unknown): WorldSave {
   const halfWorld = save.terrain.size * 2;
   const onIsland = (x: number, z: number) => x >= -halfWorld && x < halfWorld && z >= -halfWorld && z < halfWorld;
   const footprints = state.placed.map(buildingFootprint);
-  const occupiedTiles = new Set<string>();
-  footprints.forEach((footprint) => {
+  // Shacks waiting to be cleared stand on the lot of the building replacing them, and nowhere else.
+  const makingWay = shacksMakingWay(state.constructionSites);
+  const lots = new Map<string, number>();
+  const shackTiles = new Set<string>();
+  footprints.forEach((footprint, index) => {
+    const id = state.placed[index].id;
     const half = save.terrain.size / 2;
     if (footprint.minX < -half || footprint.minZ < -half || footprint.minX + footprint.sizeX > half
       || footprint.minZ + footprint.sizeZ > half) {
@@ -369,9 +374,19 @@ export function parseWorldSave(value: unknown): WorldSave {
     for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {
       for (let z = footprint.minZ; z < footprint.minZ + footprint.sizeZ; z++) {
         const key = `${x},${z}`;
-        if (occupiedTiles.has(key)) invalidSave("save.game.state.placed", "buildings overlap or lie outside the island");
-        occupiedTiles.add(key);
+        if (makingWay.has(id) ? shackTiles.has(key) : lots.has(key)) invalidSave("save.game.state.placed", "buildings overlap or lie outside the island");
+        if (makingWay.has(id)) shackTiles.add(key);
+        else lots.set(key, id);
       }
+    }
+  });
+  state.placed.forEach((building, index) => {
+    const successor = makingWay.get(building.id);
+    if (successor === undefined) return;
+    const { minX, minZ, sizeX, sizeZ } = footprints[index];
+    for (let x = minX; x < minX + sizeX; x++) for (let z = minZ; z < minZ + sizeZ; z++) {
+      const lot = lots.get(`${x},${z}`);
+      if (lot !== undefined && lot !== successor) invalidSave("save.game.state.placed", "buildings overlap or lie outside the island");
     }
   });
   for (const person of save.residents.people) {

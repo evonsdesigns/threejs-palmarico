@@ -397,3 +397,17 @@ test("version-6 schooling saves preserve enrollment and learning while retaining
   }
   assert.equal(legacy.version, 6);
 });
+
+test("a game with shacks still standing on a building site saves and loads", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "sites", life: "adults", money: 100000 });
+  for (let spot = 0; game.shelterShortfall() > 0 && spot < 40; spot++) game.addShack(-150 + (spot % 6) * 4 + 2, 90 + Math.floor(spot / 6) * 4 + 2);
+  const shack = game.getSnapshot().placed.find((building) => building.type === "shack");
+  assert.ok(game.place("market", shack.x, shack.z));
+  assert.ok(game.getSnapshot().constructionSites[0].shacks.length > 0);
+  const save = JSON.parse(JSON.stringify(world(game, routines(game))));
+  assert.doesNotThrow(() => parseWorldSave(save));
+  // Anywhere but on the lot replacing it, a shack may not overlap a building.
+  delete save.game.state.constructionSites[0].shacks;
+  assert.throws(() => parseWorldSave(save), /overlap/);
+});
