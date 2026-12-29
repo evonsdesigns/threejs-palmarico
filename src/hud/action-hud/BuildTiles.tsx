@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useSyncExternalStore } from "react";
-import { buildings, type BuildingType, buildingCost, farmCropProduction, farmCrops, game, missingRequirement, pubDressCodes, restaurantQuality, restaurantTableSettingDetails, restaurantTableSettings, teamsterWorkModeDetails, teamsterWorkModes, upkeepScale } from "../../logic/game";
+import { buildings, type BuildingType, buildingCost, game, missingRequirement, upkeepScale } from "../../logic/game";
 import { ButtonData } from "./button-data";
 import { buildingThumbnails } from "./building-thumbnails";
 import "./build-tiles.css";
@@ -11,7 +11,7 @@ interface BuildTilesProps {
 
 const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) => {
   const state = useSyncExternalStore(game.subscribe, game.getSnapshot);
-  const { selected, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, placementRotations } = state;
+  const { selected, placementRotations } = state;
   const [images, setImages] = useState<Map<BuildingType, string>>(new Map());
   const [imageError, setImageError] = useState(false);
 
@@ -30,69 +30,6 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
   return (
     <div className="build-tiles" aria-label="Buildings">
       {imageError && <p className="build-tiles__error" role="status">Building images unavailable.</p>}
-      {selected === "farm" && buttons.some((button) => button.id === "farm") && (
-        <>
-          <label className="build-tiles__crop">
-            Crop
-            <select value={farmCrop} onChange={(event) => {
-              const crop = farmCrops.find((item) => item === event.target.value);
-              if (!crop) throw new Error("Invalid farm crop selection.");
-              game.selectFarmCrop(crop);
-            }}>
-              {farmCrops.map((crop) => <option value={crop} key={crop}>{crop[0].toUpperCase() + crop.slice(1)}</option>)}
-            </select>
-          </label>
-          <p className="build-tiles__note">At full staffing: {farmCropProduction[farmCrop].food} food, ${farmCropProduction[farmCrop].revenue}/month before upkeep.</p>
-        </>
-      )}
-      {selected === "pub" && buttons.some((button) => button.id === "pub") && (
-        <>
-          <label className="build-tiles__crop">
-            Dress code
-            <select value={pubDressCode} onChange={(event) => {
-              const dressCode = pubDressCodes.find((item) => item === event.target.value);
-              if (!dressCode) throw new Error("Invalid pub dress code.");
-              game.selectPubDressCode(dressCode);
-            }}>
-              <option value="none">No dress code</option>
-              <option value="upscale">Upscale dress code</option>
-            </select>
-          </label>
-          <p className="build-tiles__note">Upscale admits an estimated half of residents; visitor income depends on staffing and demand.</p>
-        </>
-      )}
-      {selected === "restaurant" && buttons.some((button) => button.id === "restaurant") && (
-        <>
-          <label className="build-tiles__crop">
-            Table setting
-            <select value={restaurantTableSetting} onChange={(event) => {
-              const setting = restaurantTableSettings.find((item) => item === event.target.value);
-              if (!setting) throw new Error("Invalid restaurant table setting.");
-              game.selectRestaurantTableSetting(setting);
-            }}>
-              {restaurantTableSettings.map((setting) => (
-                <option value={setting} key={setting}>{restaurantTableSettingDetails[setting].name}</option>
-              ))}
-            </select>
-          </label>
-          <p className="build-tiles__note">Service quality {restaurantQuality(restaurantTableSetting)}; upkeep ×{restaurantTableSettingDetails[restaurantTableSetting].upkeep}. Residents prefer higher-quality restaurants.</p>
-        </>
-      )}
-      {selected === "teamsters-office" && buttons.some((button) => button.id === "teamsters-office") && (
-        <>
-          <label className="build-tiles__crop">
-            Work hours
-            <select value={teamsterWorkMode} onChange={(event) => {
-              const mode = teamsterWorkModes.find((item) => item === event.target.value);
-              if (!mode) throw new Error("Invalid teamster work mode.");
-              game.selectTeamsterWorkMode(mode);
-            }}>
-              {teamsterWorkModes.map((mode) => <option value={mode} key={mode}>{teamsterWorkModeDetails[mode].name}</option>)}
-            </select>
-          </label>
-          <p className="build-tiles__note">Hauling boosts farm and ranch income by {Math.round(teamsterWorkModeDetails[teamsterWorkMode].hauling * 100)}%; approval {teamsterWorkModeDetails[teamsterWorkMode].approval >= 0 ? "+" : ""}{teamsterWorkModeDetails[teamsterWorkMode].approval}.</p>
-        </>
-      )}
       {buttons.map((button) => {
         const type = availableBuildings[button.id];
         const previewType = type ?? (button.id === "palace" ? "palace" : null);

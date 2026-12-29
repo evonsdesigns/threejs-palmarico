@@ -6,7 +6,7 @@ import StatsPanel from "./stats/StatsPanel";
 import ActionHud, { type ActionMenu } from "./action-hud/ActionHud";
 import GameMenu from "./GameMenu";
 import NotificationsPanel from "./notifications/NotificationsPanel";
-import { buildings, game, gameSpeeds, restaurantTableSettingDetails, teamsterWorkModeDetails, type GameSpeed } from "../logic/game";
+import { buildings, game, gameSpeeds, type GameSpeed } from "../logic/game";
 import { shortcutList, typingTarget } from "./shortcuts";
 import { edictDefinitions } from "../logic/edicts";
 import ElectionPanel from "./ElectionPanel";
@@ -101,7 +101,7 @@ const HUD: React.FC = () => {
     });
     return () => { active = false; unsubscribe(); };
   }, [autosaveEnabled]);
-  const { selected, targetingEdict, farmCrop, pubDressCode, restaurantTableSetting, teamsterWorkMode, inspectedBuilding, inspectedCitizen, inspectedTourist, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const { selected, targetingEdict, inspectedBuilding, inspectedCitizen, inspectedTourist, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
   useEffect(() => {
     if (gameOver) {
       game.inspectBuilding(null);
@@ -111,18 +111,13 @@ const HUD: React.FC = () => {
   const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
   const building = buildings.find((item) => item.id === selected);
   const inspectedName = inspectedBuilding === null ? null : buildings.find((item) => item.id === placed[inspectedBuilding].type)!.name;
-  const option = selected === "farm" ? farmCrop
-    : selected === "pub" ? (pubDressCode === "none" ? "no dress code" : "upscale dress code")
-    : selected === "restaurant" ? restaurantTableSettingDetails[restaurantTableSetting].name.toLowerCase()
-    : selected === "teamsters-office" ? teamsterWorkModeDetails[teamsterWorkMode].name.toLowerCase()
-    : null;
   return (
     <Box className="hud-interface" sx={{ width: '100vw', height: '100vh', pointerEvents: 'none', position: 'fixed', top: 0, left: 0, zIndex: 10 }}>
       <PlaceNames />
       <div className="hud-foundation" aria-hidden="true" />
       <Box component="div" className="hud-status" role="status" aria-label="Building selection">
         {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
-          : building ? `${building.name}${option ? ` (${option})` : ""} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
+          : building ? `${building.name} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
           : inspectedName ? `${inspectedName} · Building details · Esc to close`
           : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
           : inspectedTourist !== null ? `Tourist #${inspectedTourist} · Tourist details · Esc to close`

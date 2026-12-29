@@ -2711,10 +2711,10 @@ export class GameState {
   setBuildingCrop(index: number, crop: FarmCrop) {
     const building = this.state.placed[index];
     if (!building || building.type !== "farm") throw new Error("Cannot set a crop on a non-farm building.");
-    // Surveyed farms must replant: the new crop produces nothing for a few months.
-    const replant = building.soil !== undefined && building.crop !== crop;
+    // Surveyed farms must replant: the new crop produces nothing for a few months. One still being built has nothing sown.
+    const replant = !building.underConstruction && building.soil !== undefined && building.crop !== crop;
     const readyAt = currentMonthIndex(this.state) + cropChangeMonths;
-    const sown = building.crop !== crop ? { sownAt: currentMonthIndex(this.state) } : {};
+    const sown = !building.underConstruction && building.crop !== crop ? { sownAt: currentMonthIndex(this.state) } : {};
     const placed = this.state.placed.map((item, i) => i === index ? { ...item, crop, ...sown, ...(replant ? { cropReadyAt: readyAt } : {}) } : item);
     this.update({
       placed, ...this.simulate(placed, this.state.population),

@@ -201,12 +201,6 @@ const BuildingDetails: React.FC = () => {
                 </dl> : <p className="inspection-note">Empty.</p>}
                 {full && <p className="inspection-note" role="status">Storage full: production paused. Teamsters or a Dock with room are needed to move goods.</p>}
                 {gateway && inbound.length > 0 && <p>Imports waiting for teamsters: {inbound.map(([good, loads]) => `${loads.toFixed(1)} ${commodityLabels[good].toLowerCase()}`).join(", ")}.</p>}
-                {isFactory(building.type) && <label className="inspection-checkbox" title={`Bought at ${Math.round((importMarkup - 1) * 100)}% above export price when the factory runs short.`}>
-                  <input type="checkbox" checked={Boolean(building.importInputs)} onChange={(event) => {
-                    const error = game.setBuildingImportInputs(building.id, event.target.checked);
-                    if (error) game.notify(error);
-                  }} /> Import missing inputs (+{Math.round((importMarkup - 1) * 100)}%)
-                </label>}
                 {building.type === "airport" ? <p className="inspection-note">Monthly air cargo flies out up to {Math.round(airCargoLoads * operation)} loads of {[...airCargoGoods].map((good) => commodityLabels[good].toLowerCase()).join(", ")} ({Math.round(airFreightFee * 100)}% freight fee) and flies in imported gold for factories set to import. Bulk goods still go by Dock freighter.</p>
                   : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(24 * operation)} loads at current staffing.
                   {state.lastFreighter ? ` Last call sold $${state.lastFreighter.revenue.toLocaleString()} of goods.` : ""} Freighters also deliver inputs ordered by factories set to import.</p>
@@ -214,7 +208,13 @@ const BuildingDetails: React.FC = () => {
               </section>
             );
           })()}
-          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && !building.underConstruction && <>
+          {state.economyMode === "inventory" && isFactory(building.type) && <label className="inspection-checkbox" title={`Bought at ${Math.round((importMarkup - 1) * 100)}% above export price when the factory runs short.`}>
+            <input type="checkbox" checked={Boolean(building.importInputs)} onChange={(event) => {
+              const error = game.setBuildingImportInputs(building.id, event.target.checked);
+              if (error) game.notify(error);
+            }} /> Import missing inputs (+{Math.round((importMarkup - 1) * 100)}%)
+          </label>}
+          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && <>
             <label>Monthly rent per household
               <select value={buildingRent(building)} onChange={(event) => {
                 const error = game.setBuildingRent(building.id, Number(event.target.value));
@@ -225,7 +225,7 @@ const BuildingDetails: React.FC = () => {
             </label>
             <p className="inspection-note">Households pay rent from their wages and savings; one that cannot afford it (an estimated 30% of wages plus a twelfth of savings) moves to cheaper housing or a shack. Higher rent earns more but may empty the building.</p>
           </>}
-          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && !building.underConstruction && (() => {
+          {state.housingMode === "market" && housingQuality[building.type] !== undefined && building.type !== "shack" && (() => {
             const cost = game.amenityCost(building.id) ?? 0;
             return <>
               <label>Maintenance
@@ -238,7 +238,7 @@ const BuildingDetails: React.FC = () => {
                   {maintenanceModes.map((mode) => <option key={mode} value={mode}>{maintenanceDetails[mode].name} (quality {maintenanceDetails[mode].quality >= 0 ? "+" : ""}{maintenanceDetails[mode].quality}, upkeep ×{maintenanceDetails[mode].upkeep})</option>)}
                 </select>
               </label>
-              {building.amenities ? <p className="inspection-note">Modern amenities installed (+{amenityQuality} quality, upkeep ×1.25).</p>
+              {building.underConstruction ? null : building.amenities ? <p className="inspection-note">Modern amenities installed (+{amenityQuality} quality, upkeep ×1.25).</p>
                 : upgradeQuote?.buildingId === building.id ? <div role="status">
                   <p>Install modern amenities for ${upgradeQuote.cost.toLocaleString()}? Quality +{amenityQuality}; upkeep rises 25%. Not refundable.</p>
                   <button type="button" onClick={() => {
@@ -260,7 +260,7 @@ const BuildingDetails: React.FC = () => {
               <div><dt>Local liberty</dt><dd>{area.liberty.toFixed(1)}</dd></div>
             </dl>;
           })()}
-          {state.paidServices && chargesForVisits(building.type) && !building.underConstruction && <>
+          {state.paidServices && chargesForVisits(building.type) && <>
             <label>Price per visit
               <select value={servicePrice(state, building)} onChange={(event) => {
                 const error = game.setServicePrice(building.id, Number(event.target.value));
@@ -516,7 +516,7 @@ const BuildingDetails: React.FC = () => {
           {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.{building.pasture !== undefined && ` Pasture: ${Math.round(building.pasture * 100)}%.`}</p>}
-          {policies && !building.underConstruction && !building.ally && <>
+          {policies && !building.ally && <>
             <label>{policies.label}
               <select value={policyOf(building)!.id} onChange={(event) => {
                 const error = game.setBuildingPolicy(building.id, event.target.value);
@@ -527,7 +527,7 @@ const BuildingDetails: React.FC = () => {
             </label>
             <p className="inspection-note">{policyOf(building)!.summary}.</p>
           </>}
-          {building.type === "bank" && !building.underConstruction && (() => {
+          {building.type === "bank" && (() => {
             const mode = building.bankMode ?? "interest";
             return <>
               <label>Operating mode
@@ -541,12 +541,12 @@ const BuildingDetails: React.FC = () => {
                 </select>
               </label>
               <p className="inspection-note">{bankModeDetails[mode].description} Estimated.</p>
-              <p>Swiss account: ${state.slushFund.toLocaleString()}. Wire treasury money abroad (irreversible):</p>
+              {!building.underConstruction && <><p>Swiss account: ${state.slushFund.toLocaleString()}. Wire treasury money abroad (irreversible):</p>
               <div className="inspection-demolition__actions">
                 {[500, 1000, 5000].map((amount) => <button key={amount} type="button" disabled={operation <= 0 || state.money < amount}
                   title={operation <= 0 ? "The bank needs staff" : state.money < amount ? "Not enough in the treasury" : `Move $${amount.toLocaleString()} to your Swiss account`}
                   onClick={() => { const error = game.transferToSwiss(amount); if (error) game.notify(error); }}>Wire ${amount.toLocaleString()}</button>)}
-              </div>
+              </div></>}
             </>;
           })()}
           {building.type === "police-station" && !building.underConstruction && (() => {
@@ -586,7 +586,7 @@ const BuildingDetails: React.FC = () => {
                   <div key={crop}><dt>{crop[0].toUpperCase() + crop.slice(1)} soil</dt><dd>{Math.round((building.soil![crop] ?? 0) * 100)}%</dd></div>
                 ))}
               </dl>}
-              {building.soil && <p className="inspection-note">Changing crops means replanting: no harvest for 3 months.</p>}
+              {building.soil && !building.underConstruction && <p className="inspection-note">Changing crops means replanting: no harvest for 3 months.</p>}
             </>
           )}
           {building.type === "pub" && (

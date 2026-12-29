@@ -223,3 +223,15 @@ test("version-7 world files migrate to instant construction with no invented sit
   smuggled.game.state.placed[2].underConstruction = true;
   assert.throws(() => parseWorldSave(smuggled), /not part of this legacy format/);
 });
+
+test("a farm still being built changes crop without a replanting wait", () => {
+  const game = island();
+  assert.equal(game.place("farm", 0, 80, 0, { soil: { corn: 0.9, coffee: 0.4 } }), true);
+  const index = game.getSnapshot().placed.length - 1;
+  game.setBuildingCrop(index, "coffee");
+  const farm = game.getSnapshot().placed[index];
+  assert.equal(farm.underConstruction, true);
+  assert.equal(farm.crop, "coffee");
+  assert.equal(farm.cropReadyAt, undefined);
+  assert.equal(farm.sownAt, undefined);
+});

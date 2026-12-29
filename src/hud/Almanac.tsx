@@ -1,7 +1,7 @@
 import { namePlace } from "./PlaceNames";
 import { commodityLabels } from "../logic/inventory";
 import React, { useSyncExternalStore } from "react";
-import { buildings, game } from "../logic/game";
+import { buildings, farmCrops, game } from "../logic/game";
 import { factionIds, relationLabel } from "../logic/island";
 import { buildingEffects } from "../logic/building-effects";
 import { currentMonthIndex } from "../logic/edicts";
@@ -83,7 +83,14 @@ const Almanac: React.FC = () => {
           {overlayIds.map((id) => <button key={id} type="button" aria-pressed={state.overlay === id} onClick={() => game.setOverlay(state.overlay === id ? null : id)}>{overlayDetails[id].label}</button>)}
           <button type="button" title="Names the middle of the view (N)" onClick={namePlace}>Name a place</button>
         </div>
-        {state.overlay && <div className="almanac__note">{overlayDetails[state.overlay].legend}{state.overlay === "soil" ? ` (now: ${state.farmCrop})` : ""}</div>}
+        {state.overlay && <div className="almanac__note">{overlayDetails[state.overlay].legend}</div>}
+        {state.overlay === "soil" && <label>Crop <select value={state.farmCrop} onChange={(event) => {
+          const crop = farmCrops.find((item) => item === event.target.value);
+          if (!crop) throw new Error("Invalid farm crop selection.");
+          game.selectFarmCrop(crop);
+        }}>
+          {farmCrops.map((crop) => <option key={crop} value={crop}>{crop[0].toUpperCase() + crop.slice(1)}</option>)}
+        </select></label>}
       </div>
       <CitizenRatings state={state} />
       <div className="almanac__ratings">
