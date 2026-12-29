@@ -30,6 +30,7 @@ import { parseWorldSave, type WorldSave } from "../logic/world-save";
 import { constructionPhase, structureFraction } from "../logic/construction";
 import { animateConstruction, createConstructionSite, setConstructionProgress } from "./construction-site";
 import { WorkLights } from "./work-lights";
+import { GroundTiles } from "./ground-tiles";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
@@ -113,20 +114,10 @@ class GameScene {
   private lastPointer: { clientX: number; clientY: number } | null = null;
   private lastSurveyKey = "";
   /** Island-wide info overlay, one tile every two, rebuilt when the overlay or buildings change. */
-  private infoOverlay: THREE.InstancedMesh | null = null;
+  private readonly infoOverlay = new GroundTiles((x, z) => this.terrainHeight(x, z), 0.42);
   private infoOverlayKey: unknown[] = [];
   /** Red/yellow/green squares showing land quality around a farm or mine being placed. */
-  private readonly qualityTiles = (() => {
-    const geometry = new THREE.PlaneGeometry(GRID_TILE_SIZE * 0.9, GRID_TILE_SIZE * 0.9);
-    geometry.rotateX(-Math.PI / 2);
-    const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false });
-    const mesh = new THREE.InstancedMesh(geometry, material, 256);
-    mesh.count = 0;
-    mesh.visible = false;
-    mesh.renderOrder = 1;
-    mesh.frustumCulled = false;
-    return mesh;
-  })();
+  private readonly qualityTiles = new GroundTiles((x, z) => this.terrainHeight(x, z), 0.45);
   private readonly cropFields: THREE.Group[] = [];
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
@@ -310,7 +301,8 @@ class GameScene {
     this.footprintOutline.renderOrder = 1;
     this.scene.add(this.footprintOutline);
     this.scene.add(this.coverageGroup);
-    this.scene.add(this.qualityTiles);
+    this.scene.add(this.qualityTiles.mesh);
+    this.scene.add(this.infoOverlay.mesh);
 
     window.addEventListener("resize", this.resize);
     window.addEventListener("keydown", this.onKeyDown);
@@ -365,7 +357,8 @@ class GameScene {
         const error = event.type === "service" ? game.completeCitizenService(event.citizenId, event.buildingIndex, event.need)
           : event.type === "school" ? game.completeSchoolAttendance(event.citizenId, event.buildingIndex)
           : event.type === "work" ? game.completeCitizenWork(event.citizenId, event.buildingIndex)
-          : event.type === "arrived" ? game.completeCitizenOrder(event.orderId)
+          : event.type === "arrived" ? game.completeCitizenOrder(event.orderId, event.witnesses)
+          : event.type === "escaped" ? game.escapeCitizenOrder(event.orderId)
           : game.setCitizenOrderStatus(event.orderId, event.status);
         if (error) game.notify(error);
       }
@@ -1015,24 +1008,13 @@ class GameScene {
     if (key.every((value, index) => value === this.infoOverlayKey[index])) return;
     this.infoOverlayKey = key;
     if (!overlay) {
-      if (this.infoOverlay) this.infoOverlay.visible = false;
+      this.infoOverlay.hide();
       return;
     }
     const step = 2;
     const half = this.terrain.half;
-    if (!this.infoOverlay) {
-      const geometry = new THREE.PlaneGeometry(GRID_TILE_SIZE * step * 0.94, GRID_TILE_SIZE * step * 0.94);
-      geometry.rotateX(-Math.PI / 2);
-      const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false });
-      this.infoOverlay = new THREE.InstancedMesh(geometry, material, Math.ceil((half * 2 / step) ** 2));
-      this.infoOverlay.frustumCulled = false;
-      this.infoOverlay.renderOrder = 1;
-      this.scene.add(this.infoOverlay);
-    }
     const state = game.getSnapshot();
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-    let count = 0;
+    this.infoOverlay.clear();
     for (let tx = -half; tx < half; tx += step) {
       for (let tz = -half; tz < half; tz += step) {
         const sample = this.tileSamples(tx, tz, 1, 1)[0];
@@ -1041,17 +1023,10 @@ class GameScene {
         const z = (tz + step / 2) * GRID_TILE_SIZE;
         const score = overlayScore(overlay, state, x, z, sample, farmCrop);
         if (score === null) continue;
-        color.setHex(overlayColor(score));
-        matrix.makeTranslation(x, (this.terrainHeight(x, z) ?? sample.height) + 0.3, z);
-        this.infoOverlay.setMatrixAt(count, matrix);
-        this.infoOverlay.setColorAt(count, color);
-        count++;
+        this.infoOverlay.add(tx, tz, step, GRID_TILE_SIZE * step * 0.03, overlayColor(score));
       }
     }
-    this.infoOverlay.count = count;
-    this.infoOverlay.instanceMatrix.needsUpdate = true;
-    if (this.infoOverlay.instanceColor) this.infoOverlay.instanceColor.needsUpdate = true;
-    this.infoOverlay.visible = true;
+    this.infoOverlay.show();
   };
 
   /** Builds the base an alliance has just agreed to, on open land a little away from the palace. */
@@ -1144,25 +1119,16 @@ class GameScene {
       return;
     }
     const crop = game.getSnapshot().farmCrop;
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-    let count = 0;
+    this.qualityTiles.clear();
     for (let x = footprint.minX - reach; x < footprint.minX + footprint.sizeX + reach; x++) {
       for (let z = footprint.minZ - reach; z < footprint.minZ + footprint.sizeZ + reach; z++) {
         const sample = this.tileSamples(x, z, 1, 1)[0];
-        if (!sample || count >= this.qualityTiles.instanceMatrix.count) continue;
+        if (!sample) continue;
         const score = definition.id === "farm" ? cropTileScore(sample, crop) : oreTileScore(sample);
-        color.set(score >= 0.7 ? 0x4fc35a : score >= 0.4 ? 0xe8c547 : 0xe0523f);
-        matrix.makeTranslation((x + 0.5) * GRID_TILE_SIZE, Math.max(0, sample.height) + 0.2, (z + 0.5) * GRID_TILE_SIZE);
-        this.qualityTiles.setMatrixAt(count, matrix);
-        this.qualityTiles.setColorAt(count, color);
-        count++;
+        this.qualityTiles.add(x, z, 1, GRID_TILE_SIZE * 0.05, score >= 0.7 ? 0x4fc35a : score >= 0.4 ? 0xe8c547 : 0xe0523f);
       }
     }
-    this.qualityTiles.count = count;
-    this.qualityTiles.instanceMatrix.needsUpdate = true;
-    if (this.qualityTiles.instanceColor) this.qualityTiles.instanceColor.needsUpdate = true;
-    this.qualityTiles.visible = count > 0;
+    this.qualityTiles.show();
   }
 
   private readonly coverageGroup = new THREE.Group();
@@ -1223,7 +1189,7 @@ class GameScene {
   }
 
   private hideQualityTiles() {
-    this.qualityTiles.visible = false;
+    this.qualityTiles.hide();
     this.lastSurveyKey = "";
   }
 

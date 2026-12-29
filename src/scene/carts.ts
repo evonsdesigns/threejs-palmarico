@@ -111,7 +111,9 @@ export class Carts {
     const busy = new Set(this.carts.flatMap((cart) => cart.citizenId === null ? [] : [cart.citizenId]));
     const crews = new Map(offices.map((index) => [index, state.employmentMode === "individual"
       ? state.citizenIds.filter((id) => state.citizenWorkplaces[id] === state.placed[index].id && !busy.has(id)
-        && !state.prisoners?.some((entry) => entry.citizenId === id))
+        && !state.prisoners?.some((entry) => entry.citizenId === id)
+        // Anyone security is after stays on foot, where the officer can find them.
+        && !state.citizenOrders?.some((order) => order.citizenId === id))
       : null]));
     const free = new Map(offices.map((index) => [index, crews.get(index)?.length ?? Math.max(0, Math.round((state.buildingOperation[index] ?? 0) * 8))
       - this.carts.filter((cart) => cart.office === index).length]));

@@ -395,8 +395,10 @@ stock is conserved and revenue is credited exactly once.
 - [ ] Use actual employed officers/soldiers for dispatched orders and military duty.
   Arrest, capture and eliminate orders are now carried out by one of the station's own
   employees, who is off the streets meanwhile. Soldiers' military duty is still pooled.
-- [ ] Extend existing targeted orders with resistance/escape, escorted detention and
+- [x] Extend existing targeted orders with resistance/escape, escorted detention and
   appropriate reactions from witnesses and relatives.
+  See `src/logic/arrests.ts`: disaffected suspects may run or fight, and join the rebels
+  if they stay free for 30 seconds; prisoners are walked to the cells.
 - [x] Tie amnesty and reintegration to individual rebels and improved conditions.
   Amnesty now returns each rebel as the same citizen.
   Each rebel remembers island approval when they fled. Amnesty wins back those who see

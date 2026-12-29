@@ -287,6 +287,11 @@ the Almanac reports last month's robberies and police stations their area's reco
 After each spell at the station policemen walk a beat past up to three homes nearby,
 rough or neglected streets first; robberies are half as likely around those homes that
 month and the next. Security orders are carried out by one of the station's own staff.
+Suspects who respect you go quietly, but below 55 respect some run for it and below 35
+some fight the officer off. Experienced officers run faster and lose fewer struggles; a
+suspect who stays free for 30 seconds gets away, usually to join the rebels, and the money is
+spent. Those caught are walked to the cells. The suspect's family (−12 respect, −25 for an
+elimination) and anyone who saw it (−4, −10) hold it against you, fading over a year.
 
 **Rebels, strikes and coups build up.** The most disaffected adults (respect below
 20, belonging to a faction that dislikes you, and without young children) may leave

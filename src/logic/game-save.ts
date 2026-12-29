@@ -18,7 +18,7 @@ import { chargesForVisits, maxServicePrice } from "./services";
 import { ledgerCategories, ledgerHistoryMonths } from "./ledger";
 import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total } from "./inventory";
 import { backgroundIds, flawIds, maxFlaws, maxTraits, riseIds, traitIds } from "./leader";
-import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, type Parser } from "./save-validation";
+import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, withDefault, type Parser } from "./save-validation";
 
 export type SavedGameState = Pick<GameSnapshot,
   "money" | "slushFund" | "population" | "month" | "year" | "paused" | "speed" | "placed" |
@@ -29,7 +29,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "constructionMode" | "constructionSites" | "lifeMode" |
   "economyMode" | "inventories" | "inbound" | "nextFreighterAt" | "lastFreighter" | "lastTrade" |
   "housingMode" | "lastRent" | "paidServices" | "serviceReceipts" | "lastServiceRevenue" | "ledger" | "ledgerHistory" |
-  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" |
+  "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
   "foodStocks" | "mealsEaten" | "foodReport" | "leader"
 >;
@@ -176,6 +176,9 @@ export function parseGameSave(value: unknown): GameSave {
       tourismReputation: score,
       crimeLog: arrayValue(objectValue({ month: monthIndex, victimId: idValue, thiefId: nullable(idValue), amount: numberValue(0, 1000000), solved: booleanValue }), 40),
       evictions: arrayValue(objectValue({ citizenId: idValue, month: monthIndex }), 100000),
+      outrages: withDefault(arrayValue(objectValue({
+        citizenId: idValue, month: monthIndex, respect: numberValue(0, 100), cause: enumValue(["relative", "witness"] as const),
+      }), 100000), () => []),
       lastMigration: nullable(objectValue({
         month: monthIndex, capacity: numberValue(0, 1000), arrivals: count, departures: count,
         emigrants: optional(arrayValue(idValue, 1000)),
@@ -440,7 +443,7 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "constructionMode", "constructionSites", "lifeMode",
   "economyMode", "inventories", "inbound", "nextFreighterAt", "lastFreighter", "lastTrade",
   "housingMode", "lastRent", "paidServices", "serviceReceipts", "lastServiceRevenue", "ledger", "ledgerHistory",
-  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions",
+  "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader",
 ];

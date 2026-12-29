@@ -12,6 +12,7 @@ import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEduca
 import { chargesForVisits, maxServicePrice, servicePrice } from "./services";
 import { conscripts, deriveFactions, personalPolitics, socialSecurityPayments } from "./politics";
 import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth, type PolicyEntry, type PoliticalMonth } from "./history";
+import { addOutrages, canJoinRebels, type Outrage } from "./arrests";
 import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from "./crime";
 import { applyLeader, flawFunding, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
@@ -558,6 +559,8 @@ export interface GameSnapshot {
   crimeLog: CrimeIncident[];
   /** Citizens recently evicted when their home was demolished. */
   evictions: Eviction[];
+  /** Relatives and bystanders angry about a security order (see `arrests.ts`). */
+  outrages: Outrage[];
   /**
    * Buildings (ids) that walkers found no path to since the map last changed. Reported by
    * the scene and never saved; construction crews skip such sites instead of finishing
@@ -1013,7 +1016,7 @@ export class GameState {
     paidServices: false, serviceReceipts: {}, lastServiceRevenue: 0,
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
-    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
+    rebelBand: [], unrest: calmUnrest, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
     foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null,
     visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
@@ -1160,6 +1163,12 @@ export class GameState {
       next.citizenNeeds = Object.fromEntries(next.citizenIds.map((id) => [id, next.citizenNeeds[id] ?? createCitizenNeeds()]));
       next.citizenProfiles = Object.fromEntries(next.citizenIds.map((id) => [id,
         next.citizenProfiles[id] ?? createImmigrantProfile(id, currentMonthIndex(next), next)]));
+      // Whoever loses a husband or wife (to the jungle, the grave or a boat) is single again,
+      // and a rebel who comes home finds the marriage over.
+      for (const id of next.citizenIds) {
+        const { spouseId, ...single } = next.citizenProfiles[id];
+        if (spouseId !== undefined && next.citizenProfiles[spouseId]?.spouseId !== id) next.citizenProfiles[id] = single;
+      }
       next.citizenWorkplaces = Object.fromEntries(next.citizenIds.map((id) => [id, next.citizenWorkplaces[id] ?? null]));
       next.citizenSchools = Object.fromEntries(next.citizenIds.map((id) => [id, next.citizenSchools[id] ?? null]));
     }
@@ -2652,7 +2661,31 @@ export class GameState {
     return null;
   }
 
-  completeCitizenOrder(id: number): string | null {
+  /** The suspect shook off the officer: the money is spent, and they flee to the rebels unless a child keeps them home. */
+  escapeCitizenOrder(id: number): string | null {
+    const order = this.state.citizenOrders.find((entry) => entry.id === id);
+    if (!order) return "This security order no longer exists.";
+    if (this.state.gameOver || this.state.paused) return "Suspects cannot escape while the simulation is stopped.";
+    const { citizenId } = order;
+    const profile = this.state.citizenProfiles[citizenId];
+    const citizenOrders = this.state.citizenOrders.filter((entry) => entry.id !== id);
+    const slushFund = this.state.slushFund + order.skim;
+    if (!canJoinRebels(this.state, citizenId)) {
+      this.update({ citizenOrders, slushFund, notice: `${profile.name} gave the ${order.action === "eliminate" ? "soldier" : "police"} the slip and is lying low.` });
+      return null;
+    }
+    const citizenIds = this.state.citizenIds.filter((entry) => entry !== citizenId);
+    const rebelBand = [...this.state.rebelBand, { citizenId, joinedAt: currentMonthIndex(this.state), profile, approvalAtJoin: Math.round(this.state.approval) }];
+    this.update({
+      citizenOrders, slushFund, citizenIds, population: citizenIds.length, rebelBand, rebels: rebelBand.length,
+      ...this.simulate(this.state.placed, citizenIds.length),
+      notice: `${profile.name} escaped the ${order.action === "eliminate" ? "soldier" : "police"} and fled to the rebels in the jungle.`,
+    });
+    return null;
+  }
+
+  /** `witnesses` are the citizens who saw it happen in the street. */
+  completeCitizenOrder(id: number, witnesses: readonly number[] = []): string | null {
     const order = this.state.citizenOrders.find((entry) => entry.id === id);
     if (!order) return "This security order no longer exists.";
     if (this.state.gameOver || this.state.paused) return "Security orders cannot complete while the simulation is stopped.";
@@ -2668,13 +2701,14 @@ export class GameState {
         citizenId: order.citizenId, buildingIndex: order.destination!,
         releaseAt: currentMonthIndex(this.state) + (order.action === "arrest" ? 84 : 36),
       }];
+    const outrages = addOutrages(this.state, order, witnesses);
     const population = citizenIds.length;
     const highSchool = Math.min(this.state.educated.highSchool, population);
     const educated = { highSchool, college: Math.min(this.state.educated.college, population - highSchool) };
     const election = this.intimidateElectionOpponent(order.citizenId);
     const modifiers = this.effectiveModifiers();
     this.update({
-      citizenOrders: this.state.citizenOrders.filter((entry) => entry.id !== id), citizenIds, population, prisoners, election,
+      citizenOrders: this.state.citizenOrders.filter((entry) => entry.id !== id), citizenIds, population, prisoners, election, outrages,
       slushFund: this.state.slushFund + order.skim,
       lastCitizenEdict: { id: order.action, citizenId: order.citizenId },
       ...calculate(this.state.placed, population, educated, modifiers, this.state.money, this.state.superpowers, currentMonthIndex(this.state), population - prisoners.length),

@@ -26,6 +26,11 @@ export function optional<T>(parse: Parser<T>): Parser<T | undefined> {
   return (value, path) => value === undefined ? undefined : parse(value, path);
 }
 
+/** Uses `fallback` when an older save lacks the field. */
+export function withDefault<T>(parse: Parser<T>, fallback: () => T): Parser<T> {
+  return (value, path) => value === undefined ? fallback() : parse(value, path);
+}
+
 export function arrayValue<T>(parse: Parser<T>, max = 100000): Parser<T[]> {
   return (value, path) => {
     if (!Array.isArray(value) || value.length > max) return invalidSave(path, `expected an array of at most ${max} items`);

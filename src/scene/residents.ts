@@ -5,6 +5,7 @@ import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-o
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
 import { buildingIndexRemap } from "../logic/building-identity";
@@ -27,6 +28,24 @@ interface Leaver {
   segment: number;
   stride: number;
   speed: number;
+  /** An officer and prisoner walking to the cells, rather than an emigrant. */
+  escort?: "officer" | "prisoner";
+}
+
+/** An officer out on a security order, and how the suspect is taking it. */
+interface Dispatch {
+  person: Resident;
+  retry: number;
+  staff: number | null;
+  reaction: SuspectReaction | null;
+  /** Seconds the suspect has been running, or null when they are not. */
+  chase: number | null;
+  /** Seconds left of a struggle, or null. */
+  struggle: number | null;
+  /** Seconds the officer needs to recover after the suspect breaks loose. */
+  stunned: number;
+  /** Where the suspect is running to, and when to think again. */
+  flight: { x: number; z: number; rethink: number } | null;
 }
 
 interface Resident {
@@ -87,7 +106,9 @@ export class Residents {
   private lastCrewKey = "";
   private lastLifeMonth = -1;
   /** Officers out on security orders; `staff` is the station employee it is, who leaves the street crowd meanwhile. */
-  private readonly officers = new Map<number, { person: Resident; retry: number; staff: number | null }>();
+  private readonly officers = new Map<number, Dispatch>();
+  /** Suspects running or struggling, by citizen ID; they do nothing else meanwhile. */
+  private readonly suspects = new Map<number, Dispatch>();
   private lastMarchers: GameSnapshot["marchers"] | null = null;
   /** Told the building ID each time an officer on the beat stops by a home. */
   onPatrol: ((buildingId: number) => void) | null = null;
@@ -207,6 +228,9 @@ export class Residents {
     for (const { person } of this.officers.values()) this.scene.remove(person.model);
     this.people.length = 0;
     this.officers.clear();
+    this.suspects.clear();
+    for (const leaver of this.leavers) this.scene.remove(leaver.model);
+    this.leavers.length = 0;
     this.lastPlaced = null;
     this.invalidateTerrain();
     const plans = planCitizenAssignments(state);
@@ -264,7 +288,7 @@ export class Residents {
       person.speed = 4;
       person.stride = saved.stride;
       person.path = saved.path?.map((tile) => ({ ...tile })) ?? null;
-      this.officers.set(order.id, { person, retry: saved.retry, staff });
+      this.officers.set(order.id, { person, retry: saved.retry, staff, reaction: null, chase: null, struggle: null, stunned: 0, flight: null });
       this.scene.add(person.model);
     }
     this.randomSeed = save.rngSeed;
@@ -337,7 +361,8 @@ export class Residents {
     this.lastLifeMonth = currentMonthIndex(state);
     for (const [id, officer] of this.officers) {
       if (!state.citizenOrders.some((order) => order.id === id)) {
-        this.scene.remove(officer.person.model);
+        for (const [citizenId, dispatch] of this.suspects) if (dispatch === officer) this.suspects.delete(citizenId);
+        if (!this.escortToCells(state, officer)) this.scene.remove(officer.person.model);
         this.officers.delete(id);
       } else if (changedBuildings) {
         officer.person.path = null;
@@ -436,7 +461,7 @@ export class Residents {
 
   /** Emigrants still walking to the Dock. */
   get leaving() {
-    return this.leavers.length;
+    return this.leavers.filter((leaver) => !leaver.escort).length;
   }
 
   /**
@@ -470,6 +495,43 @@ export class Residents {
     return true;
   }
 
+  /** Walkable world points from a spot to a building's edge, or null. */
+  private walkTo(from: { x: number; z: number }, building: number) {
+    const start = this.tileAt(from.x, from.z);
+    const goals = this.edge(building);
+    const path = goals.length ? findWalkPathFromStarts([start], goals, (tile) => this.walkable(tile) || (tile.x === start.x && tile.z === start.z),
+      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b)) : null;
+    return path?.length ? path.map((tile) => this.center(tile)) : null;
+  }
+
+  /** After an arrest the officer marches the prisoner to the cells, a step behind them. */
+  private escortToCells(state: GameSnapshot, officer: Dispatch): boolean {
+    const citizenId = officer.person.model.userData.targetId as number | undefined;
+    const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
+    const target = this.people.find((person) => person.model.userData.citizenId === citizenId);
+    if (state.housingMode !== "market" || !prisoner || !target || target.detained) return false;
+    const from = target.model.position;
+    const path = this.walkTo(from, prisoner.buildingIndex);
+    if (!path) return false;
+    const speed = 3;
+    const captive = this.createPerson(citizenId! - 1, target.plan);
+    captive.model.position.copy(from);
+    captive.model.scale.copy(target.model.scale);
+    captive.model.visible = true;
+    this.scene.add(captive.model);
+    const model = officer.person.model;
+    delete model.userData.citizenOrderId;
+    this.leavers.push({ model: captive.model, limbs: captive.limbs, points: [{ x: from.x, z: from.z }, ...path], segment: 0, stride: 0, speed, escort: "prisoner" });
+    this.leavers.push({ model, limbs: officer.person.limbs, points: [{ x: model.position.x, z: model.position.z }, { x: from.x, z: from.z }, ...path], segment: 0, stride: 1, speed, escort: "officer" });
+    if (officer.staff !== null) {
+      const staff = this.people.find((person) => person.model.userData.citizenId === officer.staff);
+      const points = [{ x: from.x, z: from.z }, ...path];
+      const length = points.reduce((sum, point, i) => i ? sum + Math.hypot(point.x - points[i - 1].x, point.z - points[i - 1].z) : 0, 0);
+      if (staff && staff.inside !== null) this.holdInside(officer.staff, staff.inside, length / speed);
+    }
+    return true;
+  }
+
   private updateLeavers(delta: number) {
     for (let index = this.leavers.length - 1; index >= 0; index--) {
       const leaver = this.leavers[index];
@@ -493,6 +555,8 @@ export class Residents {
         }
       }
       leaver.limbs.forEach((limb, i) => { limb.rotation.x = Math.sin(leaver.stride) * (i % 2 ? -0.5 : 0.5) * (i >= 2 ? -1 : 1); });
+      // Hands behind the back.
+      if (leaver.escort === "prisoner") for (const arm of [2, 3]) leaver.limbs[arm].rotation.x = 0.6;
       if (leaver.segment >= leaver.points.length - 1) {
         this.scene.remove(leaver.model);
         this.leavers.splice(index, 1);
@@ -538,7 +602,8 @@ export class Residents {
    */
   holdInside(citizenId: number, buildingIndex: number, seconds: number) {
     const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
-    if (!person || person.detained) return;
+    // Nobody running from or struggling with an officer can be called away.
+    if (!person || person.detained || this.suspects.has(citizenId)) return;
     if (person.inside === null) {
       this.peopleIndex.delete(person);
       person.model.visible = false;
@@ -625,6 +690,8 @@ export class Residents {
       const { home, work } = person.plan;
       const school = person.plan.school ?? null;
       if (home === null) return;
+      const dispatch = this.suspects.get(person.model.userData.citizenId);
+      if (dispatch) { this.updateSuspect(person, dispatch, delta); return; }
       if (person.working !== null && !this.siteActive(state, person.working)) person.wait = 0;
       if (person.wait > 0) {
         person.wait = Math.max(0, person.wait - delta);
@@ -1060,6 +1127,115 @@ export class Residents {
     } else person.wait = Math.max(person.wait, 1);
   }
 
+  /** Citizens in the street close enough to see it. */
+  private witnessesOf(target: Resident): number[] {
+    return this.nearbyPeople(target.model.position, 16).filter((person) => person !== target && person.model.visible && !person.detained
+      && person.model.position.distanceTo(target.model.position) <= 16).map((person) => person.model.userData.citizenId as number);
+  }
+
+  /**
+   * Plays out a suspect's reaction: running once the officer is close, or fighting on
+   * contact and perhaps breaking loose. Returns true while the officer is held up.
+   */
+  private confront(state: GameSnapshot, order: CitizenOrder, officer: Dispatch, target: Resident, delta: number, events: CitizenOrderEvent[]): boolean {
+    officer.reaction ??= suspectReaction(state, order);
+    const status = (value: CitizenOrderStatus) => { if (order.status !== value) events.push({ type: "status", orderId: order.id, status: value }); };
+    const run = () => {
+      if (target.working !== null) this.stopWorking(target);
+      target.protesting = false;
+      target.beat = [];
+      target.path = null;
+      target.visit = null;
+      target.wait = 0;
+      officer.chase = 0;
+      officer.flight = null;
+      officer.person.speed = pursuitSpeed(state, order);
+      this.suspects.set(order.citizenId, officer);
+    };
+    if (target.detained || !target.model.visible) return false;
+    const position = officer.person.model.position;
+    const distance = Math.hypot(target.model.position.x - position.x, target.model.position.z - position.z);
+    if (officer.struggle !== null) {
+      officer.struggle -= delta;
+      const sway = Math.sin(officer.struggle * 14);
+      officer.person.limbs[2].rotation.x = -1.4 + sway * 0.4;
+      officer.person.limbs[3].rotation.x = -1.4 - sway * 0.4;
+      status("resisting");
+      if (officer.struggle > 0) return true;
+      officer.struggle = null;
+      if (breaksFree(state, order)) {
+        officer.reaction = "flee";
+        run();
+        // Knocked back for a moment before giving chase.
+        officer.person.path = null;
+        officer.retry = 0;
+        officer.stunned = 1.5;
+        return true;
+      }
+      officer.reaction = "comply";
+      this.suspects.delete(order.citizenId);
+      events.push({ type: "arrived", orderId: order.id, witnesses: this.witnessesOf(target) });
+      return true;
+    }
+    if (officer.reaction === "resist" && distance <= 1.6 && this.clear(position, target.model.position)) {
+      if (target.working !== null) this.stopWorking(target);
+      target.path = null;
+      target.visit = null;
+      officer.struggle = struggleSeconds;
+      this.suspects.set(order.citizenId, officer);
+      const angle = Math.atan2(target.model.position.x - position.x, target.model.position.z - position.z);
+      officer.person.model.rotation.y = angle;
+      target.model.rotation.y = angle + Math.PI;
+      return true;
+    }
+    if (officer.reaction === "flee" && officer.chase === null && distance < 14) run();
+    if (officer.chase !== null) {
+      officer.chase += delta;
+      if (officer.chase >= escapeSeconds) { events.push({ type: "escaped", orderId: order.id }); return true; }
+      if (officer.stunned > 0) { officer.stunned -= delta; status("fleeing"); return true; }
+    }
+    return false;
+  }
+
+  /** A suspect fighting the officer or running for it: a sprint at first, then tiring. */
+  private updateSuspect(person: Resident, dispatch: Dispatch, delta: number) {
+    if (dispatch.struggle !== null) {
+      const sway = Math.sin(dispatch.struggle * 14 + 1);
+      person.limbs[0].rotation.x = 0;
+      person.limbs[1].rotation.x = 0;
+      person.limbs[2].rotation.x = -1.6 - sway * 0.6;
+      person.limbs[3].rotation.x = -1.6 + sway * 0.6;
+      return;
+    }
+    if (dispatch.chase === null) return;
+    const position = person.model.position;
+    const threat = dispatch.person.model.position;
+    const flight = dispatch.flight;
+    if (flight) flight.rethink -= delta;
+    if (!flight || flight.rethink <= 0 || Math.hypot(flight.x - position.x, flight.z - position.z) < 0.5) {
+      // Whichever open stretch of ground leaves the officer furthest behind.
+      let best: { x: number; z: number; score: number } | null = null;
+      for (const reach of [14, 7, 3]) {
+        for (let i = 0; i < 16; i++) {
+          const angle = i * Math.PI / 8;
+          const spot = { x: position.x + Math.sin(angle) * reach, z: position.z + Math.cos(angle) * reach };
+          if (!this.walkable(this.tileAt(spot.x, spot.z)) || !this.clear(position, spot)) continue;
+          const score = Math.hypot(spot.x - threat.x, spot.z - threat.z);
+          if (!best || score > best.score) best = { ...spot, score };
+        }
+        if (best) break;
+      }
+      dispatch.flight = best ? { x: best.x, z: best.z, rethink: 1.5 } : null;
+    }
+    // Cornered with nowhere to go: the officer walks up.
+    if (!dispatch.flight) { person.limbs.forEach((limb) => { limb.rotation.x = 0; }); return; }
+    const own = person.speed;
+    person.speed = dispatch.chase < 8 ? 5.2 : 3.4;
+    this.movePerson(person, dispatch.flight, delta, []);
+    person.speed = own;
+    this.indexPerson(person);
+  }
+
   private updateOrders(delta: number, state: GameSnapshot): CitizenOrderEvent[] {
     const events: CitizenOrderEvent[] = [];
     if (delta <= 0 || state.paused || state.gameOver) return events;
@@ -1090,18 +1266,20 @@ export class Residents {
         person.model.visible = true;
         person.hat.visible = true;
         person.speed = 4;
-        officer = { person, retry: 0, staff };
+        officer = { person, retry: 0, staff, reaction: null, chase: null, struggle: null, stunned: 0, flight: null };
         this.keepOnDuty(state, order, officer);
         this.officers.set(order.id, officer);
         this.scene.add(person.model);
       }
       const person = officer.person;
+      person.model.userData.targetId = order.citizenId;
       person.limbs.forEach((limb) => { limb.rotation.x = 0; });
+      if (this.confront(state, order, officer, target, delta, events)) continue;
       const goal = prisoner ? this.findSpawnPoint(state, prisoner.buildingIndex, 32) : target.model.position;
       if (!goal) { status("blocked"); continue; }
       const distance = Math.hypot(goal.x - person.model.position.x, goal.z - person.model.position.z);
       if (distance <= 1.6 && this.clear(person.model.position, goal)) {
-        if (target.model.visible || prisoner) events.push({ type: "arrived", orderId: order.id });
+        if (target.model.visible || prisoner) events.push({ type: "arrived", orderId: order.id, witnesses: this.witnessesOf(target) });
         else status("waiting-for-target");
         continue;
       }
@@ -1129,7 +1307,7 @@ export class Residents {
           : findWalkPathFromStarts(starts, goals, (point) => this.walkable(point), (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
         if (person.path) person.path = this.shortenPath(person.model.position, person.path, (a, b) => this.clear(a, b));
       }
-      if (person.path === null) { status("blocked"); continue; }
+      if (person.path === null) { status(officer.chase !== null ? "fleeing" : "blocked"); continue; }
       const waypoint = person.path.length ? this.center(person.path[0]) : goal;
       const desiredTravel = this.travelDistance(person, waypoint, delta);
       const others = [...this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3)).filter((entry) => entry !== target),
@@ -1138,7 +1316,7 @@ export class Residents {
       const travel = this.movePerson(person, waypoint, delta, others);
       person.blockedTime = travel < 0.001 ? person.blockedTime + delta : 0;
       if (person.path.length && Math.hypot(waypoint.x - person.model.position.x, waypoint.z - person.model.position.z) < 0.01) person.path.shift();
-      status(person.blockedTime > 2 ? "blocked" : "en-route");
+      status(officer.chase !== null ? "fleeing" : person.blockedTime > 2 ? "blocked" : "en-route");
     }
     return events;
   }

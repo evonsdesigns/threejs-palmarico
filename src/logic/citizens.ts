@@ -5,6 +5,7 @@ import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
 import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
 import { categorySatisfaction, citizenGrievances, citizenPriorities, grievanceCap, topPriorities, weightedHappiness, weightedWellbeing } from "./happiness";
 import { robberyOf, robberyRespect } from "./crime";
+import { outrageLeft, outrageMonths } from "./arrests";
 
 export interface Prisoner {
   citizenId: number;
@@ -13,7 +14,7 @@ export interface Prisoner {
 }
 
 export type CitizenOrderAction = "arrest" | "capture" | "eliminate";
-export type CitizenOrderStatus = "queued" | "en-route" | "waiting-for-target" | "waiting-for-staff" | "waiting-for-cell" | "blocked";
+export type CitizenOrderStatus = "queued" | "en-route" | "waiting-for-target" | "waiting-for-staff" | "waiting-for-cell" | "blocked" | "fleeing" | "resisting";
 
 export interface CitizenOrder {
   id: number;
@@ -26,7 +27,8 @@ export interface CitizenOrder {
   status: CitizenOrderStatus;
 }
 
-export type CitizenOrderEvent = { type: "arrived"; orderId: number }
+export type CitizenOrderEvent = { type: "arrived"; orderId: number; witnesses?: number[] }
+  | { type: "escaped"; orderId: number }
   | { type: "status"; orderId: number; status: CitizenOrderStatus };
 
 export const citizenOrderStatusLabels: Record<CitizenOrderStatus, string> = {
@@ -36,6 +38,8 @@ export const citizenOrderStatusLabels: Record<CitizenOrderStatus, string> = {
   "waiting-for-staff": "Waiting for security staff",
   "waiting-for-cell": "Waiting for a staffed reserved cell",
   blocked: "No safe walking route; officer will retry",
+  fleeing: "On the run, with the officer in pursuit",
+  resisting: "Struggling with the officer",
 };
 
 export function citizenOrderBlock(state: GameSnapshot, order: CitizenOrder): "waiting-for-staff" | "waiting-for-cell" | null {
@@ -86,11 +90,14 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
   const eviction = state.evictions.find((entry) => entry.citizenId === citizenId);
   const evictionLeft = eviction ? Math.max(0, eviction.month + evictionMonths - month) : 0;
   const evictionChange = evictionLeft > 0 ? -Math.round(evictionRespect * evictionLeft / evictionMonths) : 0;
+  const outrage = state.outrages.find((entry) => entry.citizenId === citizenId);
+  const outrageChange = outrage ? -outrageLeft(outrage, month) : 0;
   const temporaryEffects = [
     ...(bribeMonths > 0 ? [{ label: "Bribed", respect: Math.round(25 * Math.min(1, bribeMonths / 36)), months: bribeMonths }] : []),
     ...(heretic ? [{ label: "Branded a heretic", respect: -25, months: null }] : []),
     ...(arrested ? [{ label: "In prison", respect: -35, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
     ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
+    ...(outrage && outrageChange ? [{ label: outrage.cause === "relative" ? "Security came for a relative" : "Saw security take someone", respect: outrageChange, months: outrage.month + outrageMonths - month }] : []),
     ...(evictionChange ? [{ label: "Evicted from home", respect: evictionChange, months: evictionLeft }] : []),
   ];
   return {
@@ -109,6 +116,6 @@ export function citizenStatus(state: GameSnapshot, citizenId: number) {
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery, evictionAdjustment: evictionChange,
     grievances, grievanceAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + grievanceAdjustment))),
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment))),
   };
 }
