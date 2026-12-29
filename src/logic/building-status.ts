@@ -3,7 +3,7 @@ import { constructionCrews } from "./construction";
 import { currentMonthIndex } from "./edicts";
 import { buildings, missingRequirement, planCitizenAssignments, type GameSnapshot } from "./game";
 import { buildingRent, isHome } from "./housing";
-import { commodityLabels, factoryProducts, isFactory, type Commodity } from "./inventory";
+import { commodityLabels, finishedStock, isFactory, type Commodity } from "./inventory";
 import { treesPerLoad } from "./resources";
 
 /**
@@ -116,8 +116,7 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
     if (isFactory(building.type) && !building.importInputs && (state.buildingOperation[index] ?? 0) > 0) {
       const stock = state.inventories[building.id] ?? {};
       const inputs = (effect.consumes ?? []) as Commodity[];
-      const product = factoryProducts[building.type];
-      if (inputs.length && inputs.every((input) => !(stock[input] ?? 0)) && !(product && (stock[product] ?? 0) > 0)) {
+      if (inputs.length && inputs.every((input) => !(stock[input] ?? 0)) && !(finishedStock(building, stock) > 0)) {
         issues.push({ label: "No raw materials", tone: "warning", detail: `It has no ${inputs.map((input) => (commodityLabels[input] ?? input).toLowerCase()).join(" or ")} to process.`,
           fix: "Build producers nearby and a Teamster's Office, or turn on imports in this panel." });
       }

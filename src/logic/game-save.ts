@@ -65,6 +65,7 @@ function modifiersParser(buildingType: Parser<GameSnapshot["placed"][number]["ty
     cancelElections: booleanValue, closedBuildingTypes: arrayValue(buildingType),
     halfPriceBuildingTypes: arrayValue(buildingType), protectedSuperpowers: arrayValue(enumValue(["us", "ussr"] as const)),
     factionShareMultipliers: dictionaryValue(nonnegative, (key) => factionIds.some((id) => id === key)),
+    goodPrices: optional(dictionaryValue(nonnegative, (key) => key in commodityLabels)),
     outputMultipliers: optional(dictionaryValue(nonnegative, (key) => buildings.some((building) => building.id === key))),
   });
 }

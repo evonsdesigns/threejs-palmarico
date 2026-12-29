@@ -54,6 +54,8 @@ export interface IslandModifiers {
   factionShareMultipliers: Partial<Record<FactionId, number>>;
   /** Output multipliers for particular production buildings (leader background). */
   outputMultipliers?: Partial<Record<BuildingType, number>>;
+  /** Price multipliers for particular exports (trade deals, leader background), by commodity. */
+  goodPrices?: Partial<Record<string, number>>;
 }
 
 export const defaultIslandModifiers: IslandModifiers = {

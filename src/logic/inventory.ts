@@ -2,6 +2,8 @@ import { buildingEffects, type Good } from "./building-effects";
 import { buildingProducedGood, farmCropProduction, mineResourcePrices, ranchPrices, teamsterWorkModeDetails, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { isBuilt } from "./construction";
 import { hasPolicy } from "./building-policies";
+import { upgradeInput, upgradeValue, upgradeWorks } from "./building-upgrades";
+import type { IslandModifiers } from "./island";
 
 /**
  * Persistent goods: producers stock their own output, factories process stocked
@@ -13,7 +15,8 @@ import { hasPolicy } from "./building-policies";
  */
 export const economyModes = ["aggregate", "inventory"] as const;
 export type EconomyMode = typeof economyModes[number];
-export type Product = "rum" | "cigars" | "jewelry" | "furniture" | "canned-goods";
+export type Product = "rum" | "cigars" | "jewelry" | "furniture" | "canned-fish" | "canned-pineapple" | "canned-coffee" | "canned-fruit"
+  | "freeze-dried-coffee" | "fine-jewelry" | "machine-cigars" | "spiced-rum";
 export type Commodity = Good | Product;
 export type Stock = Partial<Record<Commodity, number>>;
 export type Inventories = Record<number, Stock>;
@@ -38,14 +41,34 @@ export const airCargoLoads = 6;
 /** Share of air-cargo sale value spent on freight. */
 export const airFreightFee = 0.1;
 /** Light, valuable goods worth flying. */
-export const airCargoGoods: ReadonlySet<Commodity> = new Set<Commodity>(["jewelry", "cigars", "gold"]);
+export const airCargoGoods: ReadonlySet<Commodity> = new Set<Commodity>(["jewelry", "fine-jewelry", "cigars", "machine-cigars", "gold"]);
 /** Imported inputs cost this much more than the export price. */
 export const importMarkup = 1.25;
 
+/** What each factory makes as built; `productFor` accounts for its input and upgrades. */
 export const factoryProducts: Partial<Record<BuildingType, Commodity>> = {
   "rum-distillery": "rum", "cigar-factory": "cigars", "jewelry-factory": "jewelry",
-  "furniture-factory": "furniture", cannery: "canned-goods", "lumber-mill": "lumber",
+  "furniture-factory": "furniture", cannery: "canned-fruit", "lumber-mill": "lumber",
 };
+const cannedFrom: Partial<Record<Commodity, Commodity>> = { fish: "canned-fish", pineapple: "canned-pineapple", coffee: "canned-coffee" };
+
+/** What a factory turns a load of `input` into. */
+export function productFor(building: Pick<PlacedBuilding, "type" | "upgrades">, input: Commodity, powered: boolean): Commodity | undefined {
+  const works = (id: string) => upgradeWorks(building, id, powered);
+  switch (building.type) {
+    case "cannery": return input === "coffee" && works("flash-freezer") ? "freeze-dried-coffee" : cannedFrom[input] ?? "canned-fruit";
+    case "jewelry-factory": return works("finishing-shop") ? "fine-jewelry" : "jewelry";
+    case "cigar-factory": return works("auto-roller") ? "machine-cigars" : "cigars";
+    case "rum-distillery": return works("flavoring-facility") ? "spiced-rum" : "rum";
+    default: return factoryProducts[building.type];
+  }
+}
+
+/** Loads of finished goods in a factory's own stock. */
+export function finishedStock(building: Pick<PlacedBuilding, "type">, stock: Stock | undefined): number {
+  const inputs = new Set<string>(buildingEffects[building.type].consumes ?? []);
+  return Object.entries(stock ?? {}).reduce((sum, [good, amount]) => inputs.has(good) ? sum : sum + (amount ?? 0), 0);
+}
 // Built on first use: game.ts and this module import each other.
 let rawPriceTable: Partial<Record<Commodity, number>> | null = null;
 const rawPrices = () => rawPriceTable ??= {
@@ -53,23 +76,42 @@ const rawPrices = () => rawPriceTable ??= {
   logs: 160, fish: 110, ...ranchPrices, ...mineResourcePrices,
 };
 const typicalInput: Record<string, number> = {
-  rum: 260, cigars: 320, jewelry: 260, furniture: 280, "canned-goods": 200, lumber: 160,
+  rum: 260, cigars: 320, jewelry: 260, furniture: 280, "canned-fruit": 200, lumber: 160,
+};
+/** Products made from a particular input or with an upgrade: what they are worth against the plain ones. */
+const variantPrices: Partial<Record<Commodity, () => number>> = {
+  "canned-fish": () => rawPrices().fish! + (buildingEffects.cannery.valueAdded ?? 0),
+  "canned-pineapple": () => rawPrices().pineapple! + (buildingEffects.cannery.valueAdded ?? 0),
+  "canned-coffee": () => rawPrices().coffee! + (buildingEffects.cannery.valueAdded ?? 0),
+  "freeze-dried-coffee": () => commodityPrice("canned-coffee") * upgradeValue("flash-freezer"),
+  "fine-jewelry": () => commodityPrice("jewelry") * upgradeValue("finishing-shop"),
+  "machine-cigars": () => commodityPrice("cigars") * upgradeValue("auto-roller"),
+  "spiced-rum": () => commodityPrice("rum") * upgradeValue("flavoring-facility"),
 };
 
 export const commodityLabels: Record<Commodity, string> = {
   sugar: "Sugar", tobacco: "Tobacco", pineapple: "Pineapple", coffee: "Coffee", papaya: "Papaya",
   bananas: "Bananas", corn: "Corn", logs: "Logs", lumber: "Lumber", gold: "Gold", iron: "Iron",
   bauxite: "Bauxite", fish: "Fish", beef: "Beef", goat: "Goat meat", rum: "Rum", cigars: "Cigars", jewelry: "Jewelry",
-  furniture: "Furniture", "canned-goods": "Canned goods",
+  furniture: "Furniture", "canned-fish": "Canned fish", "canned-pineapple": "Canned pineapple", "canned-coffee": "Canned coffee",
+  "canned-fruit": "Canned fruit", "freeze-dried-coffee": "Freeze-dried coffee", "fine-jewelry": "Fine jewelry",
+  "machine-cigars": "Machine-rolled cigars", "spiced-rum": "Spiced rum",
 };
 
 /** Export price per load before the island's export-price multiplier. */
 export function commodityPrice(good: Commodity): number {
+  const variant = variantPrices[good];
+  if (variant) return Math.round(variant());
   const raw = rawPrices()[good];
   if (raw !== undefined && !(good in typicalInput)) return raw;
   const factory = (Object.keys(factoryProducts) as BuildingType[]).find((type) => factoryProducts[type] === good);
   const valueAdded = factory ? buildingEffects[factory].valueAdded ?? 0 : 0;
   return (typicalInput[good] ?? raw ?? 0) + valueAdded;
+}
+
+/** What a load sells for abroad today, with the island's export terms and trade deals. */
+export function exportPrice(good: Commodity, modifiers: Pick<IslandModifiers, "exportPriceMultiplier" | "goodPrices">): number {
+  return commodityPrice(good) * modifiers.exportPriceMultiplier * (modifiers.goodPrices?.[good] ?? 1);
 }
 
 export function isFactory(type: BuildingType): boolean {
@@ -143,20 +185,21 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
 
   // 2. Factories turn stocked inputs into products, one load in for one load out.
   state.placed.forEach((building, index) => {
-    const product = factoryProducts[building.type];
-    if (!product || !built[index] || !(state.buildingProductivity[index] > 0)) return;
+    if (!isFactory(building.type) || !built[index] || !(state.buildingProductivity[index] > 0)) return;
     const stock = stockOf(building.id);
     const inputs = buildingEffects[building.type].consumes ?? [];
-    const outputRoom = Math.max(0, factoryOutputStorage - (stock[product] ?? 0));
+    const outputRoom = Math.max(0, factoryOutputStorage - finishedStock(building, stock));
+    const perLoad = upgradeInput(building, Boolean(state.powered[index]));
     let capacity = Math.min(outputRoom, state.buildingProductivity[index] * 2 * (state.powered[index] ? 1.25 : 1));
     if (outputRoom <= 1e-9) fullStorage.push(building.id);
     for (const input of inputs) {
-      const used = Math.min(stock[input] ?? 0, capacity);
-      if (used <= 0) continue;
+      const made = Math.min((stock[input] ?? 0) / perLoad, capacity);
+      if (made <= 0) continue;
+      const used = made * perLoad;
       stock[input] = (stock[input] ?? 0) - used;
-      add(stock, product, used);
+      add(stock, productFor(building, input, Boolean(state.powered[index]))!, made);
       processed[input] = (processed[input] ?? 0) + used;
-      capacity -= used;
+      capacity -= made;
     }
   });
 
@@ -213,10 +256,8 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   const sendOut = (source: number, own?: { loads: number }) => {
     const building = state.placed[source];
     const stock = stockOf(building.id);
-    const product = factoryProducts[building.type];
     const inputs = new Set<Commodity>(buildingEffects[building.type].consumes ?? []);
     for (const good of Object.keys(stock) as Commodity[]) {
-      if (isFactory(building.type) && good !== product) continue;
       if (inputs.has(good)) continue;
       const byDistance = (a: number, b: number) => distance(source, a) - distance(source, b);
       const destinations = [
@@ -234,9 +275,8 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   // As a last resort, somewhere still full sends one of its own workers off with a load.
   for (const source of sources) {
     const building = state.placed[source];
-    const product = factoryProducts[building.type];
     const stock = stockOf(building.id);
-    const full = product && isFactory(building.type) ? (stock[product] ?? 0) >= factoryOutputStorage - 1e-6 : total(stock) >= producerStorage - 1e-6;
+    const full = isFactory(building.type) ? finishedStock(building, stock) >= factoryOutputStorage - 1e-6 : total(stock) >= producerStorage - 1e-6;
     if (full && state.buildingOperation[source] > 0) sendOut(source, { loads: selfHaulLoads });
   }
 
@@ -251,13 +291,14 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   let airCargoFlew = false;
   const sell = (gateway: number, capacity: number, priceFactor: number) => {
     const stock = stockOf(state.placed[gateway].id);
-    for (const good of Object.keys(stock) as Commodity[]) {
+    // The most valuable goods sail first.
+    for (const good of (Object.keys(stock) as Commodity[]).sort((a, b) => exportPrice(b, state.modifiers) - exportPrice(a, state.modifiers))) {
       const loads = Math.min(stock[good] ?? 0, capacity);
       if (loads <= 0) continue;
       stock[good] = (stock[good] ?? 0) - loads;
       capacity -= loads;
       sold[good] = (sold[good] ?? 0) + loads;
-      revenue += loads * commodityPrice(good) * state.modifiers.exportPriceMultiplier * priceFactor;
+      revenue += loads * exportPrice(good, state.modifiers) * priceFactor;
     }
     return capacity;
   };

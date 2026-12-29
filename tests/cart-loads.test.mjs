@@ -5,7 +5,7 @@ import { createCartLoad } from "../src/scene/cart-loads.ts";
 import { footprintAt } from "../src/logic/grid.ts";
 import { placementConflict } from "../src/logic/game.ts";
 
-const goods = ["sugar", "tobacco", "pineapple", "coffee", "papaya", "bananas", "corn", "logs", "lumber", "gold", "iron", "bauxite", "fish", "rum", "cigars", "jewelry", "furniture", "canned-goods"];
+const goods = ["sugar", "tobacco", "pineapple", "coffee", "papaya", "bananas", "corn", "logs", "lumber", "gold", "iron", "bauxite", "fish", "rum", "cigars", "jewelry", "furniture", "beef", "goat", "canned-fish", "canned-pineapple", "canned-coffee", "canned-fruit", "freeze-dried-coffee", "fine-jewelry", "machine-cigars", "spiced-rum"];
 
 test("every good has its own cart load that fits on the bed", () => {
   const looks = new Set();

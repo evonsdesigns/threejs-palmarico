@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameState } from "../src/logic/game.ts";
-import { upgradeOutput, upgradePowerDemand, upgradeRegrowth, upgradesFor } from "../src/logic/building-upgrades.ts";
+import { upgradeExperience, upgradeInput, upgradeOutput, upgradePollution, upgradePowerDemand, upgradeRegrowth, upgradesFor } from "../src/logic/building-upgrades.ts";
 import { citizenJobSatisfaction } from "../src/logic/employment.ts";
+import { advanceInventory, commodityPrice, productFor } from "../src/logic/inventory.ts";
 import { calculatePower } from "../src/logic/power.ts";
 
 function island() {
@@ -22,7 +23,7 @@ test("each industry offers the manual's upgrades; others offer none", () => {
 test("upgrade effects: output, mineral-specific output, power, satisfaction and regrowth", () => {
   assert.equal(upgradeOutput({ upgrades: ["toolshop"] }, false), 1.4);
   assert.equal(upgradeOutput({ upgrades: ["crusher"], mineResource: "iron" }, true), 1.15);
-  assert.equal(upgradeOutput({ upgrades: ["crusher"], mineResource: "gold" }, true), 1, "the crusher only helps iron");
+  assert.equal(upgradeOutput({ upgrades: ["crusher"], mineResource: "gold" }, true), 1, "the crusher does nothing for gold");
   assert.equal(upgradeOutput({ upgrades: ["crusher"], mineResource: "iron" }, false), 1, "powered upgrades idle without power");
   assert.equal(upgradePowerDemand({ upgrades: ["crusher", "screener"] }), 15);
   assert.equal(upgradeRegrowth({ upgrades: ["horticulture-station"] }), 2);
@@ -66,4 +67,34 @@ test("saves reject upgrades that do not fit their building", () => {
   const save = JSON.parse(JSON.stringify(game.createSave()));
   save.state.placed[1].upgrades = ["toolshop"];
   assert.throws(() => new GameState().restoreSave(save), /upgrades must fit/);
+});
+
+test("factory upgrades change what is made, what it takes and what it sells for", () => {
+  assert.equal(productFor({ type: "cannery" }, "fish", false), "canned-fish");
+  assert.equal(productFor({ type: "cannery", upgrades: ["flash-freezer"] }, "coffee", true), "freeze-dried-coffee");
+  assert.equal(productFor({ type: "cannery", upgrades: ["flash-freezer"] }, "coffee", false), "canned-coffee", "no power, no freezing");
+  assert.equal(productFor({ type: "rum-distillery", upgrades: ["flavoring-facility"] }, "sugar", true), "spiced-rum");
+  assert.ok(commodityPrice("canned-coffee") > commodityPrice("canned-pineapple") && commodityPrice("canned-pineapple") > commodityPrice("canned-fish"));
+  assert.equal(commodityPrice("machine-cigars"), Math.round(commodityPrice("cigars") * 0.9));
+  assert.equal(upgradeInput({ upgrades: ["climate-control"] }, true), 0.8);
+  assert.equal(upgradeInput({ upgrades: ["log-debarker"] }, false), 1.1);
+  assert.equal(upgradePollution({ upgrades: ["sawdust-burner"] }), 0.5);
+  assert.equal(upgradeExperience({ upgrades: ["jewelers-guild"] }), 1.5);
+});
+
+test("climate control stretches tobacco, canneries keep products apart, and dear goods sail first", () => {
+  const month = (placed, inventories, extra = {}) => advanceInventory({
+    placed: placed.map((building, index) => ({ id: index + 1, x: 0, z: index * 20, ...building })), inventories, inbound: {},
+    buildingOperation: placed.map(() => 1), buildingProductivity: placed.map(() => 1), powered: placed.map(() => true),
+    food: 0, population: 1, modifiers: { foodConsumptionMultiplier: 1, closedBuildingTypes: [], exportPriceMultiplier: 1 }, nextFreighterAt: 99, money: 0, ...extra,
+  }, 1);
+  const cigars = month([{ type: "cigar-factory", upgrades: ["climate-control"] }], { 1: { tobacco: 1.6 } });
+  assert.ok(Math.abs(cigars.inventories[1].cigars - 2) < 1e-9);
+  const cans = month([{ type: "cannery" }], { 1: { coffee: 1, fish: 1 } });
+  assert.deepEqual(cans.inventories[1], { "canned-coffee": 1, "canned-fish": 1 });
+  const dock = month([{ type: "dock" }], { 1: { fish: 20, jewelry: 20 } }, { nextFreighterAt: 0 });
+  assert.equal(dock.sold.jewelry, 20);
+  assert.equal(dock.sold.fish, 4);
+  const deal = month([{ type: "dock" }], { 1: { rum: 1 } }, { nextFreighterAt: 0, modifiers: { foodConsumptionMultiplier: 1, closedBuildingTypes: [], exportPriceMultiplier: 1, goodPrices: { rum: 1.5 } } });
+  assert.equal(deal.revenue, Math.round(commodityPrice("rum") * 1.5));
 });

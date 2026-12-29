@@ -128,6 +128,59 @@ const parts: Record<string, Part> = {
   },
 };
 
+Object.assign(parts, {
+  // A drum turning ore past magnets, over two bins.
+  separator: (g, s) => {
+    for (const x of [-0.3, 0.3]) box(g, colors.darkSteel, x * s, 0, 0, s * 0.3, s * 0.25, s * 0.5, { metalness: 0.4 });
+    cylinder(g, colors.steel, 0, s * 0.2, 0, s * 0.22, s * 0.22, s * 0.7, { metalness: 0.6, roughness: 0.4 }).rotation.z = Math.PI / 2;
+    box(g, 0xa03a30, 0, s * 0.76, 0, s * 0.3, s * 0.1, s * 0.2);
+  },
+  // An open packing shed with stacked crates.
+  "packing-house": (g, s) => {
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(g, colors.darkWood, x * s * 0.4, 0, z * s * 0.32, 0.1, s * 0.55, 0.1);
+    leanTo(g, colors.roofTin, s * 0.55, s * 0.85, s * 0.7, s * 0.12);
+    for (const [x, y] of [[-0.2, 0], [0.12, 0], [-0.04, 0.22]]) box(g, colors.plank, x * s, y * s, 0, s * 0.28, s * 0.22, s * 0.28);
+  },
+  // A humidor annex with a cooling unit.
+  "climate-control": (g, s) => {
+    box(g, colors.white, 0, 0, 0, s * 0.7, s * 0.5, s * 0.6);
+    box(g, colors.steel, 0, s * 0.5, 0, s * 0.4, s * 0.18, s * 0.35, { metalness: 0.5 });
+    cylinder(g, colors.darkSteel, 0, s * 0.68, 0, s * 0.12, s * 0.12, 0.05, { metalness: 0.5 });
+  },
+  // A rolling machine under a hood, with a conveyor.
+  "auto-roller": (g, s) => {
+    box(g, colors.green, -s * 0.15, 0, 0, s * 0.5, s * 0.4, s * 0.45, { metalness: 0.3 });
+    box(g, colors.darkSteel, s * 0.28, s * 0.22, 0, s * 0.4, 0.08, s * 0.25, { metalness: 0.4 });
+    for (const x of [0.16, 0.42]) box(g, colors.darkSteel, x * s, 0, 0, 0.08, s * 0.22, s * 0.2);
+    cylinder(g, colors.steel, -s * 0.15, s * 0.4, 0, s * 0.08, s * 0.08, s * 0.25, { metalness: 0.6 });
+  },
+  // Two copper steeping vats.
+  "flavoring-facility": (g, s) => {
+    for (const x of [-0.24, 0.24]) {
+      cylinder(g, 0xb06a3a, x * s, 0, 0, s * 0.2, s * 0.22, s * 0.45, { metalness: 0.6, roughness: 0.4 });
+      cylinder(g, 0xc27a45, x * s, s * 0.45, 0, s * 0.04, s * 0.2, s * 0.14, { metalness: 0.6, roughness: 0.4 });
+    }
+    box(g, colors.steel, 0, s * 0.3, 0, s * 0.3, 0.06, 0.06, { metalness: 0.6 });
+  },
+  // A saw table with its blade standing proud.
+  "power-saw": (g, s) => {
+    box(g, colors.darkSteel, 0, 0, 0, s * 0.8, s * 0.3, s * 0.45, { metalness: 0.4 });
+    cylinder(g, colors.steel, 0, s * 0.12, 0, s * 0.24, s * 0.24, 0.04, { metalness: 0.7, roughness: 0.3 }).rotation.x = Math.PI / 2;
+    box(g, colors.plank, -s * 0.2, s * 0.3, s * 0.12, s * 0.5, 0.08, s * 0.14);
+  },
+  // A bark-stripping drum fed with logs.
+  "log-debarker": (g, s) => {
+    cylinder(g, colors.rust, 0, s * 0.1, 0, s * 0.24, s * 0.24, s * 0.55, { metalness: 0.4 }).rotation.z = Math.PI / 2;
+    for (const x of [-0.2, 0.2]) box(g, colors.darkSteel, x * s, 0, 0, 0.12, s * 0.16, s * 0.4);
+    cylinder(g, colors.plank, s * 0.34, s * 0.24, 0, s * 0.07, s * 0.07, s * 0.35).rotation.z = Math.PI / 2;
+  },
+  // A conical burner with a mesh cap.
+  "sawdust-burner": (g, s) => {
+    cylinder(g, colors.rust, 0, 0, 0, s * 0.2, s * 0.4, s * 0.7, { metalness: 0.4 });
+    cylinder(g, colors.darkSteel, 0, s * 0.7, 0, s * 0.1, s * 0.2, s * 0.14, { metalness: 0.5 });
+  },
+} satisfies Record<string, Part>);
+
 /** Glazed roof lanterns along the top of the finished building (Skylights). */
 function skylights(model: THREE.Object3D, group: THREE.Group) {
   model.updateMatrixWorld(true);

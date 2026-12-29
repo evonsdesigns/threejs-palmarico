@@ -63,6 +63,12 @@ function heap(add: Parameters<Builder>[0], shape: THREE.BufferGeometry, colors: 
   }
 }
 
+/** Tins in a crate, some with a colored label. */
+function cans(add: Parameters<Builder>[0], label: number) {
+  add(shapes.crate(), 0xb8925b, 0, 0.09, 0);
+  for (let i = 0; i < 12; i++) add(shapes.can(), i % 3 ? 0xb9bcc0 : label, ((i % 4) - 1.5) * 0.15, 0.24, (Math.floor(i / 4) - 1) * 0.24, { metal: 0.5 });
+}
+
 const builders: Record<Commodity, Builder> = {
   logs: (add) => {
     for (const [x, y] of [[-0.2, 0.14], [0.08, 0.14], [0.34, 0.14], [-0.06, 0.38], [0.21, 0.38]]) add(shapes.log(), 0x6b4a2e, x - 0.07, y, 0, { rx: Math.PI / 2 });
@@ -125,9 +131,38 @@ const builders: Record<Commodity, Builder> = {
     add(shapes.slab(), 0xa06a40, 0, 0.075, 0.05, { scale: [0.32, 0.04, 0.32] });
     add(shapes.slab(), 0xa06a40, 0, 0.275, -0.1, { scale: [0.32, 0.36, 0.04] });
   },
-  "canned-goods": (add) => {
+  "canned-fish": (add) => cans(add, 0x4a7a9a),
+  "canned-pineapple": (add) => cans(add, 0xe0b23c),
+  "canned-coffee": (add) => cans(add, 0x6b4428),
+  "canned-fruit": (add) => cans(add, 0xb5463a),
+  "freeze-dried-coffee": (add) => {
+    // Glass jars with dark lids.
     add(shapes.crate(), 0xb8925b, 0, 0.09, 0);
-    for (let i = 0; i < 12; i++) add(shapes.can(), i % 3 ? 0xb9bcc0 : 0xb5463a, ((i % 4) - 1.5) * 0.15, 0.24, (Math.floor(i / 4) - 1) * 0.24, { metal: 0.5 });
+    for (let i = 0; i < 12; i++) {
+      const x = ((i % 4) - 1.5) * 0.15;
+      const z = (Math.floor(i / 4) - 1) * 0.24;
+      add(shapes.can(), 0x7a4a2a, x, 0.24, z);
+      add(shapes.can(), 0x2f3a34, x, 0.31, z, { scale: [1.05, 0.2, 1.05] });
+    }
+  },
+  "fine-jewelry": (add) => {
+    // Velvet cases with gold clasps and a stone on each lid.
+    for (const [x, z] of [[-0.18, -0.2], [0.18, -0.2], [-0.18, 0.2], [0.18, 0.2]]) {
+      add(shapes.slab(), 0x3a2350, x, 0.1, z, { scale: [0.3, 0.2, 0.32] });
+      add(shapes.slab(), 0xd9b33a, x, 0.21, z, { scale: [0.31, 0.02, 0.33], metal: 0.8 });
+      add(shapes.nugget(), 0xc23a5a, x, 0.25, z, { metal: 0.5 });
+    }
+  },
+  "machine-cigars": (add) => {
+    for (let layer = 0; layer < 3; layer++) for (const [x, z] of [[-0.17, -0.25], [0.17, -0.25], [-0.17, 0.0], [0.17, 0.0], [-0.17, 0.25], [0.17, 0.25]]) {
+      add(shapes.box(), layer % 2 ? 0xd8c9a0 : 0xb0483a, x, 0.06 + layer * 0.12, z);
+    }
+  },
+  "spiced-rum": (add) => {
+    for (const z of [-0.22, 0.22]) {
+      add(shapes.barrel(), 0x9a4a2a, 0, 0.2, z);
+      for (const y of [0.08, 0.32]) add(shapes.hoop(), 0xd9b33a, 0, y, z, { metal: 0.6 });
+    }
   },
 };
 

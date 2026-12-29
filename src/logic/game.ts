@@ -25,12 +25,12 @@ import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPol
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
-import { advanceInventory, isFactory, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
+import { advanceInventory, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
-import { upgradeById, upgradeOutput } from "./building-upgrades";
+import { upgradeById, upgradeExperience, upgradeInput, upgradeOutput } from "./building-upgrades";
 import { buildingPolicies, careCoverage, hasPolicy, policyOf, policyStrength, prisonLabor, trainingFactor } from "./building-policies";
 import { classroomChance, mediaIncome } from "./media";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
@@ -795,9 +795,15 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
     if (!factoryTypes.includes(building.type) || !effect.consumes || !effect.valueAdded) return;
     let loads = buildingProductivity[index] * 2;
     let processed = 0;
+    let extra = 0;
+    const perLoad = upgradeInput(building, powered[index]);
     for (const input of effect.consumes) {
-      const quantity = Math.min(stock[input], loads);
-      stock[input] -= quantity;
+      const quantity = Math.min(stock[input] / perLoad, loads);
+      stock[input] -= quantity * perLoad;
+      // Upgraded and favored products are worth more than the plain one.
+      const product = productFor(building, input, powered[index])!;
+      const plain = productFor({ type: building.type }, input, false)!;
+      extra += quantity * (commodityPrice(product) * (modifiers.goodPrices?.[product] ?? 1) - commodityPrice(plain));
       loads -= quantity;
       goods[input].processed += quantity;
       processed += quantity;
@@ -807,7 +813,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
       goods.lumber.produced += processed;
       stock.lumber += processed;
     }
-    factoryIncome[index] = processed * effect.valueAdded * (powered[index] ? 1.25 : 1) * modifiers.exportPriceMultiplier;
+    factoryIncome[index] = (processed * effect.valueAdded + extra) * (powered[index] ? 1.25 : 1) * modifiers.exportPriceMultiplier;
   });
   const dockBonus = Math.min(1, placed.reduce((sum, building, i) => sum + (building.type === "dock" ? buildingStaffing[i] * 0.1 : 0), 0));
   const teamsterOffices = placed.filter((building) => building.type === "teamsters-office");
@@ -1991,7 +1997,7 @@ export class GameState {
     if (reason) return reason;
     const profile = this.state.citizenProfiles[citizenId];
     const profession = this.state.placed[buildingIndex].type;
-    const months = lifeRoll(currentMonthIndex(this.state), citizenId, 811) < classroomChance(this.state, citizenId) ? 2 : 1;
+    const months = lifeRoll(currentMonthIndex(this.state), citizenId, 811) < classroomChance(this.state, citizenId) + upgradeExperience(this.state.placed[buildingIndex]) - 1 ? 2 : 1;
     this.update({
       citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: {
         ...profile, lastWorkedAt: currentMonthIndex(this.state),

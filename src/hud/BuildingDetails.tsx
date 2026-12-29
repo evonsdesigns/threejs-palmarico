@@ -18,7 +18,7 @@ import { neighborhoodOf } from "../logic/neighborhood";
 import { harvestModeDetails, harvestModeOf, harvestModes, herdCapacity, siteYield, treesPerLoad, type HarvestMode } from "../logic/resources";
 import { attractionFee, attractionTypes, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
-import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, commodityPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
+import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, exportPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import { isPantry, pantryLimit } from "../logic/food";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
@@ -181,7 +181,7 @@ const BuildingDetails: React.FC = () => {
                   <span style={{ width: `${Math.min(100, total(stock) / storageLimit(building.type) * 100)}%` }} />
                 </div>
                 {goods.length ? <dl className="inspection-metrics">
-                  {goods.map(([good, loads]) => <div key={good}><dt>{commodityLabels[good]}</dt><dd>{loads.toFixed(1)} · ${Math.round(commodityPrice(good) * state.modifiers.exportPriceMultiplier)}/load</dd></div>)}
+                  {goods.map(([good, loads]) => <div key={good}><dt>{commodityLabels[good]}</dt><dd>{loads.toFixed(1)} · ${Math.round(exportPrice(good, state.modifiers))}/load</dd></div>)}
                 </dl> : <p className="inspection-note">Empty.</p>}
                 {full && <p className="inspection-note" role="status">Storage full: production paused. Teamsters or a Dock with room are needed to move goods.</p>}
                 {gateway && inbound.length > 0 && <p>Imports waiting for teamsters: {inbound.map(([good, loads]) => `${loads.toFixed(1)} ${commodityLabels[good].toLowerCase()}`).join(", ")}.</p>}
@@ -194,7 +194,7 @@ const BuildingDetails: React.FC = () => {
                 {building.type === "airport" ? <p className="inspection-note">Monthly air cargo flies out up to {Math.round(airCargoLoads * operation)} loads of {[...airCargoGoods].map((good) => commodityLabels[good].toLowerCase()).join(", ")} ({Math.round(airFreightFee * 100)}% freight fee) and flies in imported gold for factories set to import. Bulk goods still go by Dock freighter.</p>
                   : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(24 * operation)} loads at current staffing.
                   {state.lastFreighter ? ` Last call sold $${state.lastFreighter.revenue.toLocaleString()} of goods.` : ""} Freighters also deliver inputs ordered by factories set to import.</p>
-                  : <p className="inspection-note">{isFactory(building.type) ? "Processes stocked inputs one load in for one load out; finished goods are hauled to factories or the Dock." : "Harvests into this stockpile; food crops feed islanders first and only the surplus is stocked."} Each producer carries 1 load a month itself; Teamster's Offices carry more. Storage, rates and prices are estimates.</p>}
+                  : <p className="inspection-note">{isFactory(building.type) ? "Processes stocked inputs; finished goods are hauled to factories or the Dock." : "Harvests into this stockpile; food crops feed islanders first and only the surplus is stocked."} Each producer carries 1 load a month itself; Teamster's Offices carry more. Storage, rates and prices are estimates.</p>}
               </section>
             );
           })()}
