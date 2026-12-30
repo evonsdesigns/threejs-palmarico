@@ -25,6 +25,7 @@ import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, starting
 import { isPlant, plantTypes } from "./landscaping";
 import { cleanName, maxPlaces, type Place } from "./names";
 import { advanceGunboats, aidExperts, aidPayments, alliances, delegationGrants, demandChance, demandMet, demandPenalty, demandReward, demandText, newAidProgram, newDemand, rentLost, rivalDrift, superpowerNames, type AidProgram, type Demand, type Gunboats, type Superpower } from "./diplomacy";
+import { dilemmaLogLimit, dilemmas, lastingOutcomes, newDilemma, type Dilemma, type DilemmaAnswer } from "./dilemmas";
 import { currentWeather, newWeather, repairCost, repairMonths, stormDamage, weatherOutput, type Weather } from "./weather";
 import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
@@ -357,7 +358,7 @@ export interface PlacedBuilding {
   /** Set while construction workers take the building down; it keeps working until they finish. */
   demolishing?: true;
   /** Shacks only: month the last resident left; an abandoned shack collapses into rubble after a year. */
-  /** Storm damage: closed until this month, when repairs are done. */
+  /** Damaged: closed until this month, when repairs are done. */
   repairedAt?: number;
   vacantSince?: number;
 }
@@ -619,6 +620,9 @@ export interface GameSnapshot {
   /** Weather passing over or on its way, and the seed it is drawn from (null: always fair). */
   weather: Weather | null;
   weatherSeed: number | null;
+  /** A letter waiting for an answer, and the answers given lately, whose effects may still be felt. */
+  dilemma: Dilemma | null;
+  dilemmaLog: DilemmaAnswer[];
   /** Recent street crimes, newest last. */
   crimeLog: CrimeIncident[];
   /** Citizens recently evicted when their home was demolished. */
@@ -1067,6 +1071,35 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
   return Math.ceil(definition.cost * (1 - discount) * modifiers.costMultiplier * aidDiscount * (modifiers.buildingCosts?.[type] ?? 1));
 }
 
+/** The base modifiers with everything in force this month: edicts, strikes, lost rent, weather, answered letters and trade deals. */
+function modifiersFor(base: IslandModifiers, state: Pick<GameSnapshot, "activeEdicts" | "unrest" | "rentCuts" | "weather" | "dilemmaLog" | "tradeDeals" | "lifeMode" | "employmentMode" | "housingMode">, month: number) {
+  const { activeEdicts, unrest } = state;
+  const combined = combineEdictModifiers(base, activeEdicts.map((entry) => entry.id));
+  combined.superpowerAdjustments = { ...base.superpowerAdjustments };
+  // A general strike cuts output while it lasts.
+  if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
+  // Conscription staffs real posts instead of adding a flat bonus.
+  if (personalPolitics(state) && activeEdicts.some((entry) => entry.id === "conscription")) {
+    combined.militaryBonus -= 5;
+  }
+  combined.monthlyIncome -= rentLost(state.rentCuts, alliances({ activeEdicts }));
+  const weather = currentWeather(state, month);
+  if (weather) for (const [type, factor] of Object.entries(weatherOutput[weather.kind])) {
+    combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
+  }
+  for (const outcome of lastingOutcomes(state, month)) {
+    combined.approvalModifier += outcome.approval ?? 0;
+    combined.crimeModifier += outcome.crime ?? 0;
+    combined.tourismModifier += outcome.tourism ?? 0;
+    combined.productivityMultiplier *= outcome.work ?? 1;
+    for (const [type, factor] of Object.entries(outcome.output ?? {})) {
+      combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
+    }
+  }
+  if (combined.honest) combined.swissSkimRate = 0;
+  return applyDeals(combined, state.tradeDeals, month);
+}
+
 export class GameState {
   private listeners = new Set<() => void>();
   private initialized = false;
@@ -1105,7 +1138,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, battle: null, nextRaidAt: 0, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, weather: null, weatherSeed: null, rules: defaultRules, tradeDeals: [],
+    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, weather: null, weatherSeed: null, dilemma: null, dilemmaLog: [], rules: defaultRules, tradeDeals: [],
     gunboats: { us: null, ussr: null }, demand: null, rentCuts: { us: 0, ussr: 0 }, places: [], visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1169,8 +1202,7 @@ export class GameState {
   restoreSave(value: unknown) {
     const save = parseGameSave(value);
     const state = save.state;
-    const modifiers = applyDeals(combineEdictModifiers(save.baseModifiers, state.activeEdicts.map((entry) => entry.id)), state.tradeDeals, currentMonthIndex(state));
-    modifiers.superpowerAdjustments = { ...save.baseModifiers.superpowerAdjustments };
+    const modifiers = modifiersFor(save.baseModifiers, state, currentMonthIndex(state));
     const calculated = calculate(state.placed, state.population, state.educated, modifiers,
       state.money, state.superpowers, currentMonthIndex(state), state.population - state.prisoners.length,
       state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state));
@@ -1202,21 +1234,7 @@ export class GameState {
   }
 
   private effectiveModifiers(activeEdicts = this.state.activeEdicts, unrest = this.state.unrest, month = currentMonthIndex(this.state)) {
-    const combined = combineEdictModifiers(this.baseModifiers, activeEdicts.map((entry) => entry.id));
-    combined.superpowerAdjustments = { ...this.baseModifiers.superpowerAdjustments };
-    // A general strike cuts output while it lasts.
-    if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
-    // Conscription staffs real posts instead of adding a flat bonus.
-    if (personalPolitics(this.state) && activeEdicts.some((entry) => entry.id === "conscription")) {
-      combined.militaryBonus -= 5;
-    }
-    combined.monthlyIncome -= rentLost(this.state.rentCuts, alliances({ activeEdicts }));
-    const weather = currentWeather(this.state, month);
-    if (weather) for (const [type, factor] of Object.entries(weatherOutput[weather.kind])) {
-      combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
-    }
-    if (combined.honest) combined.swissSkimRate = 0;
-    return applyDeals(combined, this.state.tradeDeals, month);
+    return modifiersFor(this.baseModifiers, { ...this.state, activeEdicts, unrest }, month);
   }
 
   private simulate(placed: WorldBuilding[] = this.state.placed, population = this.state.population, money = this.state.money, educated = this.state.educated, modifiers = this.state.modifiers) {
@@ -2638,6 +2656,46 @@ export class GameState {
     this.update({ ...this.simulate(placed, this.state.population, this.state.money, this.state.educated, this.effectiveModifiers()), ...(notice ? { notice } : {}) });
   }
 
+  /** Lets an unanswered letter lapse into its second answer, or brings a new one. */
+  private advanceDilemmas() {
+    if (this.state.gameOver) return;
+    const month = currentMonthIndex(this.state);
+    // Something an old answer did has worn off.
+    if (this.state.dilemmaLog.some((entry) => entry.month + (dilemmas[entry.kind].outcomes(0)[entry.choice].months ?? 0) === month)) {
+      this.update(this.simulate(this.state.placed, this.state.population, this.state.money, this.state.educated, this.effectiveModifiers()));
+    }
+    const { dilemma } = this.state;
+    if (dilemma) {
+      if (month >= dilemma.until) this.answerDilemma(1);
+      return;
+    }
+    const next = newDilemma(this.state, month);
+    if (next) this.update({ dilemma: next });
+  }
+
+  answerDilemma(choice: 0 | 1): string | null {
+    if (this.state.gameOver) return this.state.gameOver;
+    const { dilemma } = this.state;
+    if (!dilemma) return "There is nothing to answer.";
+    const outcome = dilemmas[dilemma.kind].outcomes(this.state.population)[choice];
+    const cost = -(outcome.money ?? 0);
+    if (cost > 0 && this.state.money < cost) return `That costs $${cost.toLocaleString()}.`;
+    const month = currentMonthIndex(this.state);
+    const placed = outcome.shut === undefined ? this.state.placed
+      : this.state.placed.map((building) => building.id === dilemma.buildingId ? { ...building, repairedAt: month + outcome.shut! } : building);
+    this.note("events", outcome.money ?? 0);
+    this.update({
+      dilemma: null, dilemmaLog: [...this.state.dilemmaLog, { kind: dilemma.kind, choice, month }].slice(-dilemmaLogLimit), placed,
+      money: this.state.money + (outcome.money ?? 0), slushFund: this.state.slushFund + (outcome.swiss ?? 0),
+      superpowers: { us: clamp(this.state.superpowers.us + (outcome.us ?? 0)), ussr: clamp(this.state.superpowers.ussr + (outcome.ussr ?? 0)) },
+      tourismReputation: clamp(this.state.tourismReputation + (outcome.reputation ?? 0)),
+      immigrationCredit: this.state.immigrationCredit + (outcome.settlers ?? 0),
+      nextFreighterAt: outcome.delay ? Math.max(this.state.nextFreighterAt, month) + outcome.delay : this.state.nextFreighterAt,
+    });
+    this.update(this.simulate(placed, this.state.population, this.state.money, this.state.educated, this.effectiveModifiers()));
+    return null;
+  }
+
   private removeBuildings(ids: ReadonlySet<number>, notice: string, constructionRefund = 0) {
     const placed = this.state.placed.filter((item) => !ids.has(item.id));
     const constructionSites = this.state.constructionSites.filter((site) => !ids.has(site.buildingId)).map((site) => {
@@ -3652,6 +3710,7 @@ export class GameState {
     this.advanceLifeMonth();
     this.advanceShacks();
     this.advanceWeather();
+    this.advanceDilemmas();
     this.advanceElectionMonth();
     this.reckon();
     this.update({ averageRespect: averageRespect(this.state) });
