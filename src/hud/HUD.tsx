@@ -9,7 +9,6 @@ import NotificationsPanel from "./notifications/NotificationsPanel";
 import { buildings, game, gameSpeeds, type GameSpeed } from "../logic/game";
 import { shortcutList, typingTarget } from "./shortcuts";
 import { edictDefinitions } from "../logic/edicts";
-import DilemmaPanel from "./DilemmaPanel";
 import ElectionPanel from "./ElectionPanel";
 import ScenarioPanel from "./ScenarioPanel";
 import { launch } from "../scene/launch";
@@ -128,7 +127,6 @@ const HUD: React.FC = () => {
       {launch.scenario && <ScenarioPanel scenario={launch.scenario} />}
       <NotificationsPanel />
       <ElectionPanel />
-      <DilemmaPanel />
       {helpOpen && <section className="hud-shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(false)}>
         <strong>Keyboard shortcuts</strong>
         <dl>{shortcutList.map((entry) => <React.Fragment key={entry.keys}><dt>{entry.keys}</dt><dd>{entry.action}</dd></React.Fragment>)}</dl>

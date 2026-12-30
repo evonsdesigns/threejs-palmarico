@@ -80,7 +80,7 @@ test("a hurricane flattens shacks, closes workplaces for repairs and is paid for
     const index = after.placed.findIndex((building) => building.id === id);
     assert.ok(after.placed[index].repairedAt > month);
     assert.equal(after.buildingStaffing[index], 0);
-    assert.equal(buildingStatus(after, index).label, "Under repair");
+    assert.equal(buildingStatus(after, index).label, "Storm damage");
   }
   assert.ok(!after.placed.some((building) => building.type === "palace" && building.repairedAt !== undefined));
   assert.ok(after.nextFreighterAt >= after.weather.until, "ships stay away");

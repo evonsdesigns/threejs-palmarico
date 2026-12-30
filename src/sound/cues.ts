@@ -5,7 +5,7 @@ export type Cue = "place" | "built" | "crumble" | "alarm" | "fanfare" | "dirge" 
   | "hammer" | "shot" | "horn" | "thunder" | "bird" | "gull" | "coqui" | "cricket" | "drum";
 export interface CueAt { cue: Cue; x?: number; z?: number }
 
-type Heard = Pick<GameSnapshot, "placed" | "battle" | "lastElectionResult" | "gameOver" | "weather" | "noticeLog" | "rules" | "dilemma">;
+type Heard = Pick<GameSnapshot, "placed" | "battle" | "lastElectionResult" | "gameOver" | "weather" | "noticeLog" | "rules">;
 
 /** What to play for the changes between two states of the same island. */
 export function cuesBetween(before: Heard, after: Heard): CueAt[] {
@@ -30,7 +30,7 @@ export function cuesBetween(before: Heard, after: Heard): CueAt[] {
   else if (after.lastElectionResult && after.lastElectionResult.heldAt !== before.lastElectionResult?.heldAt) {
     cues.push({ cue: after.lastElectionResult.won ? "fanfare" : "dirge" });
   }
-  if (!cues.length && (after.noticeLog !== before.noticeLog && after.noticeLog.length || after.dilemma && !before.dilemma)) cues.push({ cue: "notice" });
+  if (!cues.length && after.noticeLog !== before.noticeLog && after.noticeLog.length) cues.push({ cue: "notice" });
   return cues;
 }
 

@@ -18,7 +18,6 @@ import { schoolCourse, schoolCapacity } from "./education";
 import { citizenAge } from "./citizen-profiles";
 import { GRID_TILE_SIZE } from "./grid";
 import { weatherKinds } from "./weather";
-import { dilemmaKinds, dilemmaLogLimit } from "./dilemmas";
 import { battleKinds } from "./battles";
 import { clearable, demolitionWait, constructionModes, constructionTotal, instantConstruction } from "./construction";
 import { adultAge, lifeModes } from "./households";
@@ -42,7 +41,7 @@ export type SavedGameState = Pick<GameSnapshot,
   "immigrationCredit" | "lastMigration" | "politicalHistory" | "electionHistory" | "policyLog" | "rebelBand" | "unrest" | "crimeLog" | "evictions" | "outrages" |
   "aidPrograms" | "buildingGrants" | "visitors" | "tourismCredit" | "tourismReputation" | "islandHistory" |
   "foodStocks" | "mealsEaten" | "foodReport" | "leader" | "wind" | "rules" | "tradeDeals" |
-  "gunboats" | "demand" | "rentCuts" | "places" | "battle" | "nextRaidAt" | "weather" | "weatherSeed" | "dilemma" | "dilemmaLog"
+  "gunboats" | "demand" | "rentCuts" | "places" | "battle" | "nextRaidAt" | "weather" | "weatherSeed"
 >;
 
 export interface GameSave {
@@ -206,8 +205,6 @@ export function parseGameSave(value: unknown): GameSave {
       nextRaidAt: withDefault(count, () => 0),
       weather: withDefault(nullable(objectValue({ kind: enumValue(weatherKinds), startsAt: monthIndex, until: monthIndex, struck: booleanValue })), () => null),
       weatherSeed: withDefault(nullable(monthIndex), () => null),
-      dilemma: withDefault(nullable(objectValue({ kind: enumValue(dilemmaKinds), until: monthIndex, buildingId: nullable(idValue) })), () => null),
-      dilemmaLog: withDefault(arrayValue(objectValue({ kind: enumValue(dilemmaKinds), choice: enumValue([0, 1] as const), month: monthIndex }), dilemmaLogLimit), () => []),
       wind: withDefault(nullable(numberValue()), () => null),
       leader: nullable(objectValue({
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
@@ -499,5 +496,5 @@ export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "immigrationCredit", "lastMigration", "politicalHistory", "electionHistory", "policyLog", "rebelBand", "unrest", "crimeLog", "evictions", "outrages",
   "aidPrograms", "buildingGrants", "visitors", "tourismCredit", "tourismReputation", "islandHistory",
   "foodStocks", "mealsEaten", "foodReport", "leader", "wind", "rules", "tradeDeals",
-  "gunboats", "demand", "rentCuts", "places", "battle", "nextRaidAt", "weather", "weatherSeed", "dilemma", "dilemmaLog",
+  "gunboats", "demand", "rentCuts", "places", "battle", "nextRaidAt", "weather", "weatherSeed",
 ];
