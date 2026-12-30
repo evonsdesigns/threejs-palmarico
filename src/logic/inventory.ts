@@ -31,6 +31,9 @@ export const selfHaulLoads = 1;
 export const teamsterLoads = 3;
 export const teamsterJobs = 8;
 /** Distance (world units) that doubles the effort of a trip. */
+/** Trucks carry this much more than handcarts. */
+export const truckLoads = 1.6;
+export const truckHauling = (building: Pick<PlacedBuilding, "upgrades">) => building.upgrades?.includes("trucks") ? truckLoads : 1;
 export const haulDistanceScale = 150;
 export const freighterInterval = 3;
 /** Loads one full dock crew can load onto a freighter per visit. */
@@ -213,7 +216,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   const inbound: Inventories = Object.fromEntries(Object.entries(state.inbound).map(([id, stock]) => [id, { ...stock }]));
   const inboundOf = (id: number) => (inbound[id] ??= {});
   let teamsterBudget = state.placed.reduce((sum, building, index) => building.type === "teamsters-office" && built[index]
-    ? sum + state.buildingOperation[index] * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 : sum, 0);
+    ? sum + state.buildingOperation[index] * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 * truckHauling(building) : sum, 0);
   let hauled = 0;
   const routes: HaulRoute[] = [];
   const distance = (a: number, b: number) => Math.hypot(state.placed[a].x - state.placed[b].x, state.placed[a].z - state.placed[b].z);

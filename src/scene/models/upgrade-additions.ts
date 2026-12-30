@@ -215,6 +215,12 @@ Object.assign(parts, {
     cylinder(g, colors.rust, 0, 0, 0, s * 0.2, s * 0.4, s * 0.7, { metalness: 0.4 });
     cylinder(g, colors.darkSteel, 0, s * 0.7, 0, s * 0.1, s * 0.2, s * 0.14, { metalness: 0.5 });
   },
+  // A fuel tank on stilts, clear of the office roof.
+  trucks: (g, s) => {
+    for (const x of [-0.3, 0.3]) for (const z of [-0.25, 0.25]) box(g, colors.darkSteel, x * s, 0, z * s, 0.12, s * 2.1, 0.12, { metalness: 0.4 });
+    box(g, colors.darkSteel, 0, s * 2.05, 0, s * 0.75, 0.1, s * 0.6, { metalness: 0.4 });
+    cylinder(g, colors.rust, 0, s * 2.1, 0, s * 0.28, s * 0.28, s * 0.85, { metalness: 0.3 }).rotation.z = Math.PI / 2;
+  },
 } satisfies Record<string, Part>);
 
 /** Glazed roof lanterns along the top of the finished building (Skylights). */
