@@ -1067,6 +1067,26 @@ export function buildingCost(type: BuildingType, state: Pick<GameSnapshot, "plac
   return Math.ceil(definition.cost * (1 - discount) * modifiers.costMultiplier * aidDiscount * (modifiers.buildingCosts?.[type] ?? 1));
 }
 
+/** The base modifiers with everything in force this month: edicts, strikes, lost rent, weather and trade deals. */
+function modifiersFor(base: IslandModifiers, state: Pick<GameSnapshot, "activeEdicts" | "unrest" | "rentCuts" | "weather" | "tradeDeals" | "lifeMode" | "employmentMode" | "housingMode">, month: number) {
+  const { activeEdicts, unrest } = state;
+  const combined = combineEdictModifiers(base, activeEdicts.map((entry) => entry.id));
+  combined.superpowerAdjustments = { ...base.superpowerAdjustments };
+  // A general strike cuts output while it lasts.
+  if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
+  // Conscription staffs real posts instead of adding a flat bonus.
+  if (personalPolitics(state) && activeEdicts.some((entry) => entry.id === "conscription")) {
+    combined.militaryBonus -= 5;
+  }
+  combined.monthlyIncome -= rentLost(state.rentCuts, alliances({ activeEdicts }));
+  const weather = currentWeather(state, month);
+  if (weather) for (const [type, factor] of Object.entries(weatherOutput[weather.kind])) {
+    combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
+  }
+  if (combined.honest) combined.swissSkimRate = 0;
+  return applyDeals(combined, state.tradeDeals, month);
+}
+
 export class GameState {
   private listeners = new Set<() => void>();
   private initialized = false;
@@ -1169,8 +1189,7 @@ export class GameState {
   restoreSave(value: unknown) {
     const save = parseGameSave(value);
     const state = save.state;
-    const modifiers = applyDeals(combineEdictModifiers(save.baseModifiers, state.activeEdicts.map((entry) => entry.id)), state.tradeDeals, currentMonthIndex(state));
-    modifiers.superpowerAdjustments = { ...save.baseModifiers.superpowerAdjustments };
+    const modifiers = modifiersFor(save.baseModifiers, state, currentMonthIndex(state));
     const calculated = calculate(state.placed, state.population, state.educated, modifiers,
       state.money, state.superpowers, currentMonthIndex(state), state.population - state.prisoners.length,
       state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state));
@@ -1202,21 +1221,7 @@ export class GameState {
   }
 
   private effectiveModifiers(activeEdicts = this.state.activeEdicts, unrest = this.state.unrest, month = currentMonthIndex(this.state)) {
-    const combined = combineEdictModifiers(this.baseModifiers, activeEdicts.map((entry) => entry.id));
-    combined.superpowerAdjustments = { ...this.baseModifiers.superpowerAdjustments };
-    // A general strike cuts output while it lasts.
-    if (unrest.strikeUntil !== null && unrest.strikeUntil > month) combined.productivityMultiplier *= strikeProductivity;
-    // Conscription staffs real posts instead of adding a flat bonus.
-    if (personalPolitics(this.state) && activeEdicts.some((entry) => entry.id === "conscription")) {
-      combined.militaryBonus -= 5;
-    }
-    combined.monthlyIncome -= rentLost(this.state.rentCuts, alliances({ activeEdicts }));
-    const weather = currentWeather(this.state, month);
-    if (weather) for (const [type, factor] of Object.entries(weatherOutput[weather.kind])) {
-      combined.outputMultipliers = { ...combined.outputMultipliers, [type]: (combined.outputMultipliers?.[type as BuildingType] ?? 1) * factor };
-    }
-    if (combined.honest) combined.swissSkimRate = 0;
-    return applyDeals(combined, this.state.tradeDeals, month);
+    return modifiersFor(this.baseModifiers, { ...this.state, activeEdicts, unrest }, month);
   }
 
   private simulate(placed: WorldBuilding[] = this.state.placed, population = this.state.population, money = this.state.money, educated = this.state.educated, modifiers = this.state.modifiers) {

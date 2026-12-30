@@ -118,3 +118,14 @@ test("the sky clouds over before a hurricane and is worst when it strikes", () =
   assert.equal(coming.rain, 0);
   assert.ok(coming.cloud > 0 && building.cloud > coming.cloud && worst.cloud > building.cloud && worst.wind > building.wind);
 });
+
+test("loading a save keeps what the weather does to output", () => {
+  const game = island();
+  begin(game, "drought", 6);
+  game.setSimulationModifiers({});
+  const before = game.getSnapshot();
+  assert.equal(before.modifiers.outputMultipliers.farm, 0.6);
+  const loaded = new GameState();
+  loaded.restoreSave(JSON.parse(JSON.stringify(game.createSave())));
+  assert.deepEqual(loaded.getSnapshot().modifiers.outputMultipliers, before.modifiers.outputMultipliers);
+});
