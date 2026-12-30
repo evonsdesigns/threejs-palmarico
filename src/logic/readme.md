@@ -412,20 +412,6 @@ and fighters who are citizens are held out of the street crowd meanwhile.
 employment pay the listed upkeep. `treasuryDrain` in `ledger.ts` finds recurring losses for the
 half-yearly notice. The rates are estimates.
 
-## Letters
-
-`dilemmas.ts` defines the letters and `newDilemma` draws one from the island's `weatherSeed`, at least
-`quietMonths` after the last answer and never one of the last six kinds. `answerDilemma` applies the
-immediate effects; lasting ones are derived from `dilemmaLog` by `modifiersFor`, which live play and
-loading share. An unanswered letter takes its second answer, which must never cost money.
-
-## Vehicles
-
-`scene/vehicles.ts` draws them. The `trucks` upgrade multiplies an office's hauling by `truckLoads` and
-puts its teamsters in trucks (`Carts`), which wait on the quay while the goods are carried aboard.
-`Residents.vehicleFor` gives laborers of an upgraded Construction Office a pickup, so they spend more
-time on site, and citizens with `carSavings` a car. Short trips are walked; who is driving is not saved.
-
 ## Weather
 
 `weather.ts` rolls rain, droughts, tropical storms and hurricanes each month from the island's

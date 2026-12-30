@@ -225,15 +225,6 @@ island (the Soviets only if they have a base there). They leave at 25; below 10 
 their marines land. An ally with a base may ask for a favour, shown in the View panel: meet it within 18
 months for better relations, or refuse or miss it and lose standing and a quarter of the rent.
 
-**Letters.** From the second year, a letter comes every year or two: a fever, a film crew, a boat of
-refugees, a cave-in, smugglers. Each has two answers, with their effects shown. The second is always
-free, and is what happens if you have not replied in six months. After a hurricane the Americans offer
-relief.
-
-**Vehicles.** The Trucks upgrade ($2,500) lets a Teamster's Office carry 60% more, and a Construction
-Office's laborers drive to their sites. Citizens with $200 saved drive their own cars where there are
-roads. Vehicles are more than twice as fast on a road as off it.
-
 **Upkeep.** A small town pays 60% of each building's listed upkeep. Every 150 people add 15
 percentage points, so big islands cost more to run. One starting farm grows a crop to sell, and a
 notice warns you when the treasury is on course to run dry within a year.

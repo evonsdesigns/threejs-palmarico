@@ -18,7 +18,7 @@ import { neighborhoodOf } from "../logic/neighborhood";
 import { harvestModeDetails, harvestModeOf, harvestModes, herdCapacity, siteYield, treesPerLoad, type HarvestMode } from "../logic/resources";
 import { attractionFee, attractionTypes, lodgingSurroundings, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
-import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, exportPrice, harvestedGood, importMarkup, isFactory, storageLimit, truckHauling, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
+import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, exportPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import { isPantry, pantryLimit } from "../logic/food";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
@@ -641,7 +641,7 @@ const BuildingDetails: React.FC = () => {
               </label>
               <p>This office: +{Math.round(teamsterWorkModeDetails[building.workMode ?? "normal"].hauling * 100)}% hauling, approval {teamsterWorkModeDetails[building.workMode ?? "normal"].approval >= 0 ? "+" : ""}{teamsterWorkModeDetails[building.workMode ?? "normal"].approval}.</p>
               {state.economyMode === "inventory" ? <>
-                <p>Carries up to {Math.round(operation * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 * truckHauling(building))} loads a month between producers, factories and the Dock; longer trips carry less. Island goods hauled last month: {state.goodsFlow.hauled.toFixed(1)} loads.</p>
+                <p>Carries up to {Math.round(operation * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1)} loads a month between producers, factories and the Dock; longer trips carry less. Island goods hauled last month: {state.goodsFlow.hauled.toFixed(1)} loads.</p>
                 <p className="inspection-note">Monthly hauling is allocated without double-collection; carts are not yet shown walking. Rates are estimates.</p>
               </> : <>
                 <p>Island hauling bonus to farm and ranch income: {Math.round(state.haulingBonus * 100)}% (all offices combined, up to {Math.round(maxHaulingBonus * 100)}%, scaled by staffing).</p>

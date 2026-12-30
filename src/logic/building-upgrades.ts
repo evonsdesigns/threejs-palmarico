@@ -55,7 +55,6 @@ export const upgradeDefinitions: readonly UpgradeDefinition[] = [
   { id: "machining-center", building: ["furniture-factory"], name: "Machining Center", cost: 8000, power: 15, output: 1.4, description: "+40% output. Needs 15 MW." },
   { id: "enhanced-terminal", building: ["airport"], name: "Enhanced Terminal", cost: 6000, description: "25% more tourists, who arrive in a better mood." },
   { id: "control-tower", building: ["airport"], name: "Control Tower", cost: 8000, power: 10, description: "50% more tourists. Needs 10 MW." },
-  { id: "trucks", building: ["teamsters-office", "construction-office"], name: "Trucks", cost: 2500, description: "Teamsters carry 60% more; builders drive to their sites. Fastest on roads." },
 ];
 
 export const upgradeIds = upgradeDefinitions.map((upgrade) => upgrade.id);

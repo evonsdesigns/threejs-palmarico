@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { roadMovementMultiplier, type BuildingType, type GameSnapshot } from "../logic/game";
 import { teamsterJobs, type Commodity } from "../logic/inventory";
 import { createCartLoad } from "./cart-loads";
-import { createVehicle, driveRoadMultiplier, driveSpeed, rollWheels, steer, type Vehicle } from "./vehicles";
 
 /** A step of a path; `y` where it leaves the ground (a pier, a gangway). */
 export type Point = { x: number; z: number; y?: number };
@@ -28,11 +27,6 @@ interface Cart {
   base: number;
   /** The employee pushing this cart, when employment is individual. */
   citizenId: number | null;
-  /** The truck it goes by, from an office that has them; the handcart is then only for going aboard. */
-  truck: Vehicle | null;
-  truckLoad: THREE.Object3D | null;
-  /** Legs walked with the handcart while the truck waits on the quay. */
-  onFoot: number[];
 }
 
 /** Tells the residents that a teamster is out on a trip for `seconds` and should wait in their office. */
@@ -95,15 +89,14 @@ export class Carts {
   }
 
   /** Cart speed along a path segment: road segments (judged at their midpoint) are faster. */
-  private speedBetween(a: Point, b: Point, driving = false) {
-    const road = this.onRoad((a.x + b.x) / 2, (a.z + b.z) / 2);
-    return driving ? driveSpeed * (road ? driveRoadMultiplier : 1) : WALK_SPEED * (road ? roadMovementMultiplier : 1);
+  private speedBetween(a: Point, b: Point) {
+    return WALK_SPEED * (this.onRoad((a.x + b.x) / 2, (a.z + b.z) / 2) ? roadMovementMultiplier : 1);
   }
 
   /** Seconds a cart needs to walk the given legs, including the faster road stretches. */
-  tripSeconds(legs: Point[][], driving = false) {
+  tripSeconds(legs: Point[][]) {
     return legs.reduce((sum, path) => sum + path.reduce((total, point, i) => i
-      ? total + Math.hypot(point.x - path[i - 1].x, point.z - path[i - 1].z) / this.speedBetween(path[i - 1], point, driving) : 0, 0), 0);
+      ? total + Math.hypot(point.x - path[i - 1].x, point.z - path[i - 1].z) / this.speedBetween(path[i - 1], point) : 0, 0), 0);
   }
 
   /** Sends teamsters out for a new month's deliveries. */
@@ -153,10 +146,9 @@ export class Carts {
         const legs = office === null
           ? [this.pathFor(from, to, state), this.pathFor(to, from, state)]
           : [this.pathFor(office, from, state), this.pathFor(from, to, state), this.pathFor(to, office, state)];
-        const trucks = office !== null && Boolean(state.placed[office].upgrades?.includes("trucks"));
-        this.spawn(trucks, legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId, state.placed[to].type === "dock" ? haul.to : null);
+        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId, state.placed[to].type === "dock" ? haul.to : null);
         // The hauler leaves the street crowd for the whole trip and reappears at work.
-        if (citizenId !== null && this.dispatch) this.dispatch(citizenId, base, stagger + this.tripSeconds(legs, trucks));
+        if (citizenId !== null && this.dispatch) this.dispatch(citizenId, base, stagger + this.tripSeconds(legs));
         stagger += 1.1 + Math.random() * 0.6;
       }
     }
@@ -183,7 +175,7 @@ export class Carts {
       const base = indices.get(cart.baseId);
       const jailed = state.prisoners?.some((entry) => entry.citizenId === cart.citizenId);
       if (base === undefined || jailed || (cart.citizenId !== null && state.citizenWorkplaces[cart.citizenId] !== cart.baseId)) {
-        this.remove(cart);
+        this.scene.remove(cart.model);
         this.carts.splice(i, 1);
         continue;
       }
@@ -200,6 +192,7 @@ export class Carts {
       if (cart.delay > 0) {
         cart.delay -= delta;
         if (cart.delay > 0) continue;
+        cart.model.visible = true;
       }
       let time = delta;
       while (time > 0 && cart.leg < cart.legs.length) {
@@ -209,7 +202,7 @@ export class Carts {
             // With a ship in, the goods go straight aboard.
             const up = this.aboard(cart.dockId, path[path.length - 1]);
             cart.dockId = null;
-            if (up) { cart.legs.splice(cart.leg + 1, 0, up, [...up].reverse()); cart.loadedLeg++; cart.onFoot = [cart.leg + 1, cart.leg + 2]; }
+            if (up) { cart.legs.splice(cart.leg + 1, 0, up, [...up].reverse()); cart.loadedLeg++; }
           }
           cart.leg++;
           cart.segment = 0;
@@ -219,7 +212,7 @@ export class Carts {
         const a = path[cart.segment];
         const b = path[cart.segment + 1];
         const length = Math.hypot(b.x - a.x, b.z - a.z);
-        const speed = this.speedBetween(a, b, cart.truck !== null && !cart.onFoot.includes(cart.leg));
+        const speed = this.speedBetween(a, b);
         const remaining = length * (1 - cart.progress);
         if (time * speed >= remaining || length === 0) {
           time -= remaining / speed;
@@ -231,7 +224,7 @@ export class Carts {
         }
       }
       if (cart.leg >= cart.legs.length) {
-        this.remove(cart);
+        this.scene.remove(cart.model);
         this.carts.splice(index, 1);
         continue;
       }
@@ -240,17 +233,6 @@ export class Carts {
       const b = path[Math.min(cart.segment + 1, path.length - 1)];
       const x = a.x + (b.x - a.x) * cart.progress;
       const z = a.z + (b.z - a.z) * cart.progress;
-      if (cart.truck) {
-        const driving = !cart.onFoot.includes(cart.leg);
-        cart.model.visible = !driving;
-        cart.truck.model.visible = true;
-        // The load is out of the truck once its driver has taken it up the gangway.
-        cart.truckLoad!.visible = cart.leg <= cart.loadedLeg && cart.leg > 0 && driving;
-        if (driving) {
-          this.drive(cart.truck, x, z, b.x !== a.x || b.z !== a.z ? Math.atan2(b.x - a.x, b.z - a.z) : null, delta);
-          continue;
-        }
-      } else cart.model.visible = true;
       cart.model.position.set(x, a.y !== undefined && b.y !== undefined ? a.y + (b.y - a.y) * cart.progress : this.ground(x, z) ?? 0, z);
       if (b.x !== a.x || b.z !== a.z) cart.model.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       cart.load.visible = cart.leg === cart.loadedLeg;
@@ -260,26 +242,9 @@ export class Carts {
     }
   }
 
-  /** Moves a truck to a point, nose and tail on the ground. */
-  private drive(truck: Vehicle, x: number, z: number, heading: number | null, delta: number) {
-    const { model } = truck;
-    rollWheels(truck, Math.hypot(x - model.position.x, z - model.position.z));
-    const here = this.ground(x, z) ?? model.position.y;
-    model.position.set(x, here, z);
-    model.rotation.order = "YXZ";
-    if (heading !== null) model.rotation.y = steer(model.rotation.y, heading, delta);
-    const [dx, dz] = [Math.sin(model.rotation.y) * 1.5, Math.cos(model.rotation.y) * 1.5];
-    model.rotation.x = -Math.atan2((this.ground(x + dx, z + dz) ?? here) - (this.ground(x - dx, z - dz) ?? here), 3);
-  }
-
-  private remove(cart: Cart) {
-    this.scene.remove(cart.model);
-    if (cart.truck) this.scene.remove(cart.truck.model);
-  }
-
   /** Removes every cart after loading a save; the loaded month's routes are not replayed. */
   clear(state: GameSnapshot) {
-    for (const cart of this.carts) this.remove(cart);
+    for (const cart of this.carts) this.scene.remove(cart.model);
     this.carts.length = 0;
     this.routes.clear();
     this.routesFor = null;
@@ -303,8 +268,7 @@ export class Carts {
 
   /** The nearest cart under the pointer whose teamster can be inspected. */
   pick(raycaster: THREE.Raycaster): { citizenId: number; distance: number } | null {
-    const models = this.carts.filter((cart) => cart.citizenId !== null)
-      .flatMap((cart) => [cart.model, ...(cart.truck ? [cart.truck.model] : [])]).filter((model) => model.visible);
+    const models = this.carts.filter((cart) => cart.citizenId !== null && cart.model.visible).map((cart) => cart.model);
     const hit = raycaster.intersectObjects(models, true)[0];
     if (!hit) return null;
     let object: THREE.Object3D | null = hit.object;
@@ -330,7 +294,7 @@ export class Carts {
   }
 
   /** A citizen pushing a two-wheeled handcart (cart ahead, along +z). */
-  private spawn(trucks: boolean, legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null, dockId: number | null) {
+  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null, dockId: number | null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
     if (citizenId !== null) model.userData.citizenId = citizenId;
@@ -368,27 +332,6 @@ export class Carts {
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    const truck = trucks ? createVehicle("truck") : null;
-    let truckLoad: THREE.Object3D | null = null;
-    if (truck) {
-      // Two cartloads side by side, one behind the other.
-      truckLoad = new THREE.Group();
-      for (const z of [-0.55, 0.55]) {
-        const part = createCartLoad(good);
-        part.position.z = z;
-        truckLoad.add(part);
-      }
-      truckLoad.scale.setScalar(1.3);
-      truckLoad.visible = false;
-      truck.bed.add(truckLoad);
-      if (citizenId !== null) truck.model.userData.citizenId = citizenId;
-      truck.model.position.copy(model.position);
-      const next = legs[0][1] ?? start;
-      truck.model.rotation.y = Math.atan2(next.x - start.x, next.z - start.z);
-      truck.model.visible = delay <= 0;
-      model.visible = false;
-      this.scene.add(truck.model);
-    }
-    this.carts.push({ truck, truckLoad, onFoot: [], model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, dockId, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, dockId, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
   }
 }

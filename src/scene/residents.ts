@@ -13,19 +13,15 @@ import { buildingIndexRemap } from "../logic/building-identity";
 import type { ResidentSave } from "../logic/world-save";
 import { schoolAttendanceBlock, schoolCourse, type CitizenSchoolEvent } from "../logic/education";
 import { workAttendanceBlock, type CitizenWorkEvent } from "../logic/employment";
-import { isAdult, lifeStage } from "../logic/households";
+import { lifeStage } from "../logic/households";
 import { currentMonthIndex } from "../logic/edicts";
 import { citizenRatings, ratingColor } from "../logic/citizen-ratings";
-import { createVehicle, driveRoadMultiplier, driveSpeed, rollWheels, shortestDrive, steer, type Vehicle, type VehicleKind } from "./vehicles";
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
 type CitizenVisitEvent = CitizenServiceEvent | CitizenSchoolEvent | CitizenWorkEvent;
 
 /** An emigrant walking down to the Dock to sail away; no longer a citizen. */
-/** Savings that buy a citizen a car. */
-export const carSavings = 200;
-
 interface Leaver {
   model: THREE.Group;
   limbs: THREE.Group[];
@@ -97,11 +93,6 @@ interface Resident {
   beat: number[];
   /** Open ground to step onto first, when standing too close to something to plan a walk. */
   stepOut: { x: number; z: number } | null;
-  /** Everything but the marker and arrow over the head, out of sight behind the wheel. */
-  body: THREE.Group;
-  /** Whether this trip is by car or pickup, and the vehicle once they have needed it. */
-  driving: VehicleKind | null;
-  vehicle: (Vehicle & { kind: VehicleKind }) | null;
   /** Times in a row they were blocked by others; after a few they squeeze past. */
   jams: number;
 }
@@ -513,7 +504,6 @@ export class Residents {
     const path = goals.length ? findWalkPathFromStarts([start], goals, (tile) => this.walkable(tile) || (tile.x === start.x && tile.z === start.z),
       (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b)) : null;
     if (!path?.length) return false;
-    this.park(person);
     const dockAt = state.placed[dock];
     const points = [{ x: position.x, z: position.z }, ...path.map((tile) => this.center(tile)), { x: dockAt.x, z: dockAt.z }];
     person.model.visible = true;
@@ -714,7 +704,6 @@ export class Residents {
     this.updateLeavers(delta);
     this.rebuildPeopleIndex();
     this.people.forEach((person) => {
-      if (person.driving && (person.path === null || person.detained || this.wanted(state, person))) this.park(person);
       if (person.detained) return;
       const { home, work } = person.plan;
       const school = person.plan.school ?? null;
@@ -818,16 +807,15 @@ export class Residents {
           const open = this.nearestOpen(person.model.position);
           if (open) { person.stepOut = open; return; }
         }
-        const driver = roaming || stop !== null || march !== null || person.avoiding ? null : this.vehicleFor(state, person);
         const available = goals.filter((tile) => walkable(tile) && (!roaming || tile.x !== current.x || tile.z !== current.z));
         if (available.length) {
           const nearest = Math.min(...available.map((tile) => Math.hypot(tile.x - current.x, tile.z - current.z)));
           const nearby = available.filter((tile) => Math.hypot(tile.x - current.x, tile.z - current.z) <= nearest + 1.5);
           const chosen = nearby[Math.floor(this.random() * nearby.length)];
           person.path = clear(person.model.position, this.center(chosen))
-            && !this.roadCouldHelp(person.model.position, this.center(chosen), driver ? driveRoadMultiplier : roadMovementMultiplier)
+            && !this.roadCouldHelp(person.model.position, this.center(chosen))
             ? [chosen]
-            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b, driver ? driveRoadMultiplier : roadMovementMultiplier));
+            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b));
         }
         if (person.path === null) {
           if (person.avoiding) {
@@ -869,7 +857,6 @@ export class Residents {
           }
         }
         person.path = this.shortenPath(person.model.position, person.path, clear);
-        if (driver && !person.retreating && this.pathLength(person.model.position, person.path) >= shortestDrive) this.takeWheel(person, driver);
       }
       const target = this.center(person.path[0]);
       const dx = target.x - person.model.position.x;
@@ -1115,47 +1102,6 @@ export class Residents {
     this.onCrewOnSite?.(ids);
   }
 
-  /** What a citizen drives: their office's pickup, or their own car once they can afford one. */
-  private vehicleFor(state: GameSnapshot, person: Resident): VehicleKind | null {
-    const { citizenId } = person.model.userData;
-    const { work } = person.plan;
-    if (this.wanted(state, person)) return null;
-    if (work !== null && person.plan.site != null && state.placed[work].type === "construction-office" && state.placed[work].upgrades?.includes("trucks")) return "pickup";
-    const profile = state.citizenProfiles?.[citizenId];
-    return this.roadTiles.size && profile && profile.wealth >= carSavings && isAdult(state, citizenId) ? "car" : null;
-  }
-
-  /** Security is after them: they are stopped and go on foot. */
-  private wanted(state: GameSnapshot, person: Resident) {
-    const { citizenId } = person.model.userData;
-    return this.suspects.has(citizenId) || Boolean(state.citizenOrders?.some((order) => order.citizenId === citizenId));
-  }
-
-  private pathLength(from: GridTile, path: GridTile[]) {
-    let [length, last] = [0, from];
-    for (const tile of path) { const point = this.center(tile); length += Math.hypot(point.x - last.x, point.z - last.z); last = point; }
-    return length;
-  }
-
-  private takeWheel(person: Resident, kind: VehicleKind) {
-    if (person.vehicle?.kind !== kind) {
-      if (person.vehicle) person.model.remove(person.vehicle.model);
-      person.vehicle = { ...createVehicle(kind, person.model.userData.citizenId), kind };
-      // Children and adults differ in size; their cars do not.
-      person.vehicle.model.scale.setScalar(1 / person.model.scale.x);
-      person.model.add(person.vehicle.model);
-    }
-    person.driving = kind;
-    person.vehicle.model.visible = true;
-    person.body.visible = false;
-  }
-
-  private park(person: Resident) {
-    person.driving = null;
-    if (person.vehicle) person.vehicle.model.visible = false;
-    person.body.visible = true;
-  }
-
   private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[]) {
     const position = person.model.position;
     const desired = this.travelDistance(person, target, delta);
@@ -1170,15 +1116,6 @@ export class Residents {
     const dz = next.z - position.z;
     const travel = Math.hypot(dx, dz);
     position.set(next.x, this.ground(next.x, next.z), next.z);
-    if (person.driving && person.vehicle) {
-      const { model } = person.vehicle;
-      if (travel > 0.001) person.model.rotation.y = steer(person.model.rotation.y, Math.atan2(dx, dz), delta);
-      rollWheels(person.vehicle, travel);
-      const [ahead, aside] = [Math.sin(person.model.rotation.y) * 1.4, Math.cos(person.model.rotation.y) * 1.4];
-      const height = (x: number, z: number) => this.heightAt(x, z) ?? position.y;
-      model.rotation.x = -Math.atan2(height(next.x + ahead, next.z + aside) - height(next.x - ahead, next.z - aside), 2.8);
-      return travel;
-    }
     if (travel > 0.001) person.model.rotation.y = Math.atan2(dx, dz);
     person.stride += travel * 3;
     person.limbs.forEach((limb, i) => {
@@ -1198,9 +1135,9 @@ export class Residents {
     return this.roadTiles.has(`${Math.floor(point.x / GRID_TILE_SIZE)},${Math.floor(point.z / GRID_TILE_SIZE)}`);
   }
 
-  private roadCouldHelp(start: GridTile, end: GridTile, multiplier: number = roadMovementMultiplier): boolean {
+  private roadCouldHelp(start: GridTile, end: GridTile): boolean {
     if (!this.roadTiles.size) return false;
-    const budget = Math.hypot(end.x - start.x, end.z - start.z) * multiplier;
+    const budget = Math.hypot(end.x - start.x, end.z - start.z) * roadMovementMultiplier;
     const margin = budget / 2;
     const roads = this.roadIndex.query({
       minX: Math.min(start.x, end.x) - margin, maxX: Math.max(start.x, end.x) + margin,
@@ -1214,18 +1151,16 @@ export class Residents {
     return false;
   }
 
-  private walkCost(from: GridTile, to: GridTile, multiplier: number = roadMovementMultiplier): number {
+  private walkCost(from: GridTile, to: GridTile): number {
     if (!this.roadTiles.size) return 1;
-    return ((this.onRoad(this.center(from)) ? 1 : multiplier)
-      + (this.onRoad(this.center(to)) ? 1 : multiplier)) / 2;
+    return ((this.onRoad(this.center(from)) ? 1 : roadMovementMultiplier)
+      + (this.onRoad(this.center(to)) ? 1 : roadMovementMultiplier)) / 2;
   }
 
   private travelDistance(person: Resident, target: GridTile, delta: number): number {
     const start = person.model.position;
     const length = Math.hypot(target.x - start.x, target.z - start.z);
-    const pace = person.driving ? driveSpeed : person.speed;
-    const onRoad = person.driving ? driveRoadMultiplier : roadMovementMultiplier;
-    if (!this.roadTiles.size || length === 0) return Math.min(length, pace * delta);
+    if (!this.roadTiles.size || length === 0) return Math.min(length, person.speed * delta);
     const ux = (target.x - start.x) / length;
     const uz = (target.z - start.z) / length;
     let traveled = 0;
@@ -1239,7 +1174,7 @@ export class Residents {
       const edgeX = ux === 0 ? Infinity : ((tileX + (ux > 0 ? 1 : 0)) * GRID_TILE_SIZE - x) / ux;
       const edgeZ = uz === 0 ? Infinity : ((tileZ + (uz > 0 ? 1 : 0)) * GRID_TILE_SIZE - z) / uz;
       const segment = Math.min(length - traveled, edgeX, edgeZ);
-      const speed = pace * (this.roadTiles.has(`${tileX},${tileZ}`) ? onRoad : 1);
+      const speed = person.speed * (this.roadTiles.has(`${tileX},${tileZ}`) ? roadMovementMultiplier : 1);
       const duration = segment / speed;
       if (duration >= remaining) return Math.min(length, traveled + remaining * speed);
       traveled += segment;
@@ -1738,11 +1673,10 @@ export class Residents {
 
   private createPerson(index: number, plan: ResidentPlan, uniform?: THREE.Material): Resident {
     const model = new THREE.Group();
-    const body = new THREE.Group();
     const tag = new THREE.Mesh(this.tagGeometry, this.bribeTag);
     tag.position.y = 2.6;
     tag.visible = false;
-    model.add(tag, body);
+    model.add(tag);
     const arrow = new THREE.Mesh(this.arrowGeometry, this.arrowMaterials[10]);
     arrow.position.y = 3.25;
     arrow.visible = false;
@@ -1755,28 +1689,28 @@ export class Residents {
     const torso = new THREE.Mesh(this.torso, clothing);
     torso.position.y = 1.05;
     torso.scale.z = 0.7;
-    body.add(torso);
+    model.add(torso);
     clothingMeshes.push(torso);
     const neck = new THREE.Mesh(this.neck, this.skin[index % this.skin.length]);
     neck.position.y = 1.4;
-    body.add(neck);
+    model.add(neck);
     const head = new THREE.Mesh(this.head, this.skin[index % this.skin.length]);
     head.position.y = 1.58;
     head.scale.set(0.9, 1.12, 0.9);
-    body.add(head);
+    model.add(head);
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(this.faceDetail, this.eyes);
       eye.position.set(side * 0.07, 1.62, 0.187);
-      body.add(eye);
+      model.add(eye);
     }
     const nose = new THREE.Mesh(this.hand, this.skin[index % this.skin.length]);
     nose.scale.set(0.6, 0.75, 0.7);
     nose.position.set(0, 1.55, 0.2);
-    body.add(nose);
+    model.add(nose);
     const hair = new THREE.Mesh(this.hair, this.hairMaterial);
     hair.position.y = 1.64;
     hair.scale.set(0.94, 1.05, 0.94);
-    body.add(hair);
+    model.add(hair);
     model.userData.hair = hair;
     const hat = new THREE.Group();
     hat.position.y = 1.78;
@@ -1786,7 +1720,7 @@ export class Residents {
     const band = new THREE.Mesh(this.hatBand, this.hatBandMaterial);
     band.position.y = 0.055;
     hat.add(brim, crown, band);
-    body.add(hat);
+    model.add(hat);
     const cap = new THREE.Group();
     cap.position.y = 1.7;
     const dome = new THREE.Mesh(this.capDome, this.capCloth);
@@ -1798,13 +1732,13 @@ export class Residents {
     badge.position.set(0, 0.03, 0.172);
     cap.add(dome, peak, badge);
     cap.visible = false;
-    body.add(cap);
+    model.add(cap);
     let skirtMesh: THREE.Mesh | null = null;
     if (citizenAppearance(index + 1).skirt) {
       const skirt = new THREE.Mesh(this.skirt, clothing);
       skirt.position.y = 0.62;
       skirt.scale.z = 0.8;
-      body.add(skirt);
+      model.add(skirt);
       clothingMeshes.push(skirt);
       skirtMesh = skirt;
     }
@@ -1829,7 +1763,7 @@ export class Residents {
       end.position.set(0, arm ? -0.54 : -0.61, arm ? 0 : 0.05);
       if (!arm) { end.scale.set(1, 0.65, 1.5); legs.push(mesh); feet.push(end); }
       pivot.add(end);
-      body.add(pivot);
+      model.add(pivot);
       limbs.push(pivot);
     }
     // The hammer sits in the right hand, its handle extending the arm and its head across the end.
@@ -1865,6 +1799,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null, jams: 0, body, driving: null, vehicle: null };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
   }
 }
