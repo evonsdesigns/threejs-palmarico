@@ -1,12 +1,12 @@
 import { buildingFootprint, buildings, type BuildingType } from "./game";
 import { shacksMakingWay } from "./construction";
 import { citizenNeedIds, citizenServiceNeeds, type CitizenNeed } from "./citizen-needs";
-import { parseGameSave, type GameSave } from "./game-save";
+import { parseGameSave, trueValue, type GameSave } from "./game-save";
 import { parseTerrainSave, type TerrainSave } from "./terrain";
 import { createCitizenProfile } from "./citizen-profiles";
 import { seedCareerProfiles } from "./employment";
 import { schoolCourse, type SchoolCourse } from "./education";
-import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, invalidSave, nullable, numberValue, numericKey, objectValue, recordValue, stringValue, uniqueIds, type Parser } from "./save-validation";
+import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, invalidSave, nullable, optional, numberValue, numericKey, objectValue, recordValue, stringValue, uniqueIds, type Parser } from "./save-validation";
 
 interface SavedRoute {
   path: { x: number; z: number }[] | null;
@@ -41,6 +41,8 @@ export interface SavedTree {
   z: number;
   seed: number;
   kind: "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
+  /** Waiting for a laborer to fell it. */
+  marked?: true;
 }
 
 export interface WorldSave {
@@ -323,7 +325,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
-      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const),
+      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const), marked: optional(trueValue),
     })),
     residents: objectValue({
       rngSeed: numberValue(0, 0xffffffff, true),

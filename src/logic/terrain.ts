@@ -176,6 +176,9 @@ export const mineralVeinDensity: Record<MineralRichness, number> = { scarce: 1.7
 /** Corners lower than this are sea or wet shoreline. */
 export const DRY_HEIGHT = 0.6;
 const GRADE_SKIRT = 2;
+/** Mining never digs below this, nor leaves a taller step between corners. */
+const SCAR_FLOOR = 1.6;
+const SCAR_STEP = 3.4;
 
 export interface TerrainSite {
   height: number;
@@ -538,6 +541,34 @@ export class Terrain {
     }
     this.listeners.forEach((listener) => listener(bounds));
     return bounds;
+  }
+
+  /**
+   * Digs and heaps the ground around a strip mine: free corners within `reach` tiles sink or
+   * rise a little and the grass on them is lost. Buildings, roads, trees and whatever `keep`
+   * holds stay as they are. Returns whether anything moved.
+   */
+  scar(footprint: GridFootprint, reach: number, corners: number, random: () => number, keep: (tx: number, tz: number) => boolean = () => false): boolean {
+    let bounds: CornerBounds | null = null;
+    for (let turn = 0; turn < corners; turn++) {
+      const x = Math.floor(footprint.minX - reach + random() * (footprint.sizeX + reach * 2 + 1));
+      const z = Math.floor(footprint.minZ - reach + random() * (footprint.sizeZ + reach * 2 + 1));
+      const shift = random() < 0.7 ? -0.5 - random() * 0.7 : 0.4 + random() * 0.6;
+      if (x <= -this.half || x >= this.half || z <= -this.half || z >= this.half) continue;
+      const index = this.cornerIndex(x, z);
+      const tiles = [[x - 1, z - 1], [x, z - 1], [x - 1, z], [x, z]];
+      if (this.locked[index] || this.heights[index] < SCAR_FLOOR || tiles.some(([tx, tz]) => keep(tx, tz) || this.tileType(tx, tz) === "rock")) continue;
+      const height = Math.max(SCAR_FLOOR, this.heights[index] + shift);
+      // The pit wall never gets steeper than a person can climb.
+      const around = [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]].map(([cx, cz]) => this.cornerHeight(cx, cz));
+      if (height === this.heights[index] || around.some((other) => Math.abs(other - height) > SCAR_STEP)) continue;
+      this.heights[index] = height;
+      for (const [tx, tz] of tiles) if (this.tileType(tx, tz) === "grass" || this.tileType(tx, tz) === "jungle") this.setTileType(tx, tz, "dirt");
+      bounds = bounds ? { minX: Math.min(bounds.minX, x), maxX: Math.max(bounds.maxX, x), minZ: Math.min(bounds.minZ, z), maxZ: Math.max(bounds.maxZ, z) }
+        : { minX: x, maxX: x, minZ: z, maxZ: z };
+    }
+    if (bounds) this.listeners.forEach((listener) => listener(bounds!));
+    return bounds !== null;
   }
 
   /** Tells listeners that corners or tiles changed, everywhere unless `bounds` says where. */

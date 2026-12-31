@@ -4,6 +4,7 @@ import { buildingEffects } from "./building-effects";
 import { buildingWage } from "./employment";
 import { currentMonthIndex } from "./edicts";
 import { citizenAge } from "./citizen-profiles";
+import { canStudy, suitedTo } from "./aptitude";
 
 export type SchoolCourse = "high-school" | "college";
 export interface LearningProgress {
@@ -49,12 +50,12 @@ export function reconcileSchools(state: GameSnapshot): Record<number, number | n
     for (const id of students) {
       const education = state.citizenProfiles[id].education;
       const course = education === "none" ? "high-school" : education === "high-school" ? "college" : null;
-      if (!course) continue;
+      if (!course || !canStudy(id, education, course)) continue;
       const available = state.placed.flatMap((site, index) => site.type === course
         && (counts.get(site.id) ?? 0) < schoolCapacity(state, index) ? [index] : []);
       const previous = sites.get(state.citizenSchools[id] ?? -1);
       const continuing = previous !== undefined && state.placed[previous].type === course && available.includes(previous);
-      if (!continuing && !prospects.some((site) => effectOf(site).education === course
+      if (!continuing && !prospects.some((site) => effectOf(site).education === course && suitedTo(id, site.type)
         && buildingWage(site) > (education === "none" ? 6 : 9))) continue;
       const index = previous !== undefined && available.includes(previous) ? previous : available[0];
       if (index === undefined) continue;

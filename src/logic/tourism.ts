@@ -1,3 +1,4 @@
+import { dockingFee } from "./inventory";
 import { currentWeather, weatherArrivals } from "./weather";
 import { effectOf } from "./building-form";
 import type { BuildingType, GameSnapshot, PlacedBuilding } from "./game";
@@ -126,6 +127,7 @@ export interface TourismMonth {
   reputation: number;
   flow: TourismFlow;
   receipts: Record<number, number>;
+  dockingFees: number;
 }
 
 export function advanceTourism(state: TourismState, month: number, nextId: () => number): TourismMonth {
@@ -247,7 +249,9 @@ export function advanceTourism(state: TourismState, month: number, nextId: () =>
     flow.rioters = party;
     reputation = Math.max(0, reputation - 3);
   }
-  return { visitors, credit, reputation, flow, receipts };
+  // One liner a month brings everybody landing at a dock.
+  const dockingFees = new Set(flow.arrivals.map((arrival) => arrival.from).filter((id) => state.placed.some((building) => building.id === id && building.type === "dock"))).size * dockingFee;
+  return { visitors, credit, reputation, flow, receipts, dockingFees };
 }
 
 export function personalTourism(state: Pick<GameSnapshot, "housingMode">): boolean {

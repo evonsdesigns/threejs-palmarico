@@ -88,3 +88,21 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
   else if (status.respect >= 75) thoughts.push({ text: "Life on Palmarico is good.", tone: "good" });
   return thoughts.sort((a, b) => Number(a.tone === "good") - Number(b.tone === "good")).slice(0, 6);
 }
+
+export const cravings = ["food", "health", "religion", "entertainment", "rest", "work", "school"] as const;
+export type Craving = typeof cravings[number];
+/** A need under this is on somebody's mind. */
+export const cravingBelow = 50;
+
+/** The one thing a citizen wants most right now, for the bubble over their head; null when content. */
+export function citizenCraving(state: GameSnapshot, citizenId: number): Craving | null {
+  const needs = state.citizenNeeds[citizenId];
+  if (!needs || state.prisoners.some((entry) => entry.citizenId === citizenId)) return null;
+  const worst = citizenNeedIds.reduce((low, need) => needs.levels[need] < needs.levels[low] ? need : low, citizenNeedIds[0]);
+  if (needs.levels[worst] < cravingBelow) return worst;
+  if (state.employmentMode === "individual" && citizenLifeStage(state, citizenId) === "adult") {
+    if (state.citizenSchools[citizenId] !== null) return "school";
+    if (state.citizenWorkplaces[citizenId] === null) return "work";
+  }
+  return null;
+}

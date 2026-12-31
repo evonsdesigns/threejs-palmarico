@@ -580,6 +580,7 @@ const BuildingDetails: React.FC = () => {
                 </select>
               </label>
               <p>At full staffing: {farmCropProduction[building.crop ?? "corn"].food} food, ${farmCropProduction[building.crop ?? "corn"].revenue}/month before upkeep{building.soil ? `, ×${(0.5 + (building.soil[building.crop ?? "corn"] ?? 0)).toFixed(2)} for this soil` : ""}.</p>
+              {building.fieldTrees !== undefined && <p>Trees stand on {Math.round(building.fieldTrees * 100)}% of the fields.</p>}
               {building.cropReadyAt !== undefined && building.cropReadyAt > currentMonthIndex(state) && <p role="status">Newly planted: first harvest in {building.cropReadyAt - currentMonthIndex(state)} month(s).</p>}
               {building.soil && <dl className="inspection-metrics" aria-label="Soil suitability" title="Surveyed when the farm was placed; estimated from terrain type and altitude.">
                 {farmCrops.slice().sort((a, b) => (building.soil![b] ?? 0) - (building.soil![a] ?? 0)).map((crop) => (

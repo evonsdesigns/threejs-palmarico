@@ -1,3 +1,4 @@
+import { religiousNature } from "./aptitude";
 import { definitionOf } from "./building-form";
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
@@ -45,7 +46,7 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
   const beliefs = {
     communists: clamp01(0.15 + (job ? 0 : 0.3) + (job && wage <= 6 ? 0.15 : 0) + (shack || !housed ? 0.2 : 0) - Math.min(0.3, profile.wealth / 400) + disposition(1) * 0.3),
     capitalists: clamp01(0.1 + (wage >= 12 ? 0.3 : wage >= 9 ? 0.15 : 0) + Math.min(0.35, profile.wealth / 300) + disposition(2) * 0.3),
-    religious: clamp01(disposition(3) * 0.8 + (citizenAge(profile, month) >= 50 ? 0.15 : 0)),
+    religious: clamp01(religiousNature(citizenId) * 0.8 + (citizenAge(profile, month) >= 50 ? 0.15 : 0)),
     intellectuals: clamp01((profile.education === "college" ? 0.5 : profile.education === "high-school" ? 0.25 : 0) + disposition(4) * 0.35),
     militarists: clamp01((job && securityJobs.has(job.type) ? 0.55 : 0) + disposition(5) * 0.45),
     environmentalists: clamp01(Math.min(0.35, pollution / 20) + disposition(6) * 0.6),
@@ -167,9 +168,14 @@ export function voterLean(state: GameSnapshot, citizenId: number): number {
   return personal * 0.6 + factionRespect * 0.4;
 }
 
+/** Every adult who is not in jail. */
+export function electionVoters(state: GameSnapshot): number[] {
+  return state.citizenIds.filter((id) => isAdult(state, id) && !state.prisoners.some((entry) => entry.citizenId === id));
+}
+
 /** Each adult votes for El Presidente when their lean reaches 50. */
 export function electionTally(state: GameSnapshot): { voters: number; supporters: number; support: number } {
-  const voters = state.citizenIds.filter((id) => isAdult(state, id) && !state.prisoners.some((entry) => entry.citizenId === id));
+  const voters = electionVoters(state);
   const supporters = voters.filter((id) => voterLean(state, id) >= 50).length;
   return { voters: voters.length, supporters, support: voters.length ? Math.round(supporters / voters.length * 100) : 0 };
 }

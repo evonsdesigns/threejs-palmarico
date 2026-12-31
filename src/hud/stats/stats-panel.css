@@ -205,3 +205,24 @@
   .island-stats__readout strong { font-size: 14px; }
   .island-stats__footer { font-size: 11px; }
 }
+
+.island-stats__close-up { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.island-stats__close-up[hidden] { display: none; }
+.island-stats__close-up-button { position: absolute; inset: 0; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.island-stats__close-up-button:focus-visible { outline: 2px solid white; outline-offset: -4px; }
+.island-stats__lock {
+  position: absolute;
+  left: 0;
+  bottom: 1px;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  color: #f0dfb6;
+  background: #4a4035;
+  border: 2px ridge #ad9c78;
+  cursor: pointer;
+}
+.island-stats__lock svg { display: block; width: 100%; height: 100%; }
+.island-stats__lock[aria-pressed="true"] { color: #2b2118; background: linear-gradient(#ecc968, #b98a34); }
+.island-stats__lock:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+.island-stats__footer .island-stats__star { font: inherit; white-space: nowrap; }

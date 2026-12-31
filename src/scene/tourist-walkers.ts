@@ -105,6 +105,11 @@ export class TouristWalkers {
     return this.walkers.length;
   }
 
+  /** Their figure, while they are out walking. */
+  figureOf(touristId: number): THREE.Object3D | null {
+    return this.walkers.find((walker) => walker.model.visible && walker.model.userData.touristId === touristId)?.model ?? null;
+  }
+
   /** The nearest visible tourist under the pointer. */
   pick(raycaster: THREE.Raycaster): { touristId: number; distance: number } | null {
     const models = this.walkers.filter((walker) => walker.model.visible).map((walker) => walker.model);

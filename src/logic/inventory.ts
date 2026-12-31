@@ -33,6 +33,8 @@ export const teamsterJobs = 8;
 /** Distance (world units) that doubles the effort of a trip. */
 export const haulDistanceScale = 150;
 export const freighterInterval = 3;
+/** What each ship that calls at a dock pays. */
+export const dockingFee = 20;
 /** Loads one full dock crew can load onto a freighter per visit. */
 export const freighterLoading = 24;
 export const airportStorage = 12;
@@ -145,6 +147,7 @@ export interface InventoryMonth {
   hauled: number;
   sold: Partial<Record<Commodity, number>>;
   revenue: number;
+  dockingFees: number;
   /** Buildings whose production paused because their storage was full. */
   fullStorage: number[];
   freighterArrived: boolean;
@@ -287,6 +290,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   let revenue = 0;
   let importCost = 0;
   let funds = Math.max(0, state.money);
+  let dockingFees = 0;
   let freighterArrived = false;
   let airCargoFlew = false;
   const sell = (gateway: number, capacity: number, priceFactor: number) => {
@@ -334,6 +338,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
       const capacity = freighterLoading * state.buildingOperation[dock] * (hasPolicy(state.placed[dock], "freight") ? 1.25 : 1);
       if (capacity <= 0) continue;
       freighterArrived = true;
+      dockingFees += dockingFee;
       sell(dock, capacity, 1);
       order(dock, capacity, () => true);
     }
@@ -350,7 +355,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   };
   return {
     inventories: cleanAll(inventories), inbound: cleanAll(inbound), routes, harvested, processed, hauled, sold, imported,
-    revenue: Math.round(revenue), importCost: Math.round(importCost), fullStorage, freighterArrived, airCargoFlew, nextFreighterAt,
+    revenue: Math.round(revenue), dockingFees, importCost: Math.round(importCost), fullStorage, freighterArrived, airCargoFlew, nextFreighterAt,
   };
 }
 /** Storage limit shown for a building's stockpile. */

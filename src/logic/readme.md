@@ -533,6 +533,15 @@ least one animal) up to 20. The scene's `syncForestry` keeps the visible trees w
 reach of each camp equal to its timber, removing the nearest when felled and planting at
 deterministic free tiles when regrown. All values are Palmarico estimates.
 
+Farm yield is also multiplied by `1 - fieldTrees`, the share of a farm's plot under trees. The scene
+lays out the fields (`syncCropFields`) and reports it through `setFieldTrees`. `Terrain.scar` pits
+the free ground around iron and bauxite mines every third month; scars save with the terrain.
+Marked trees save as `marked` on the tree; `Residents` sends laborers and calls `onFelled`.
+
+`aptitude.ts` holds who suits which work and study, rolled from the citizen id so it needs no saving.
+`citizenCraving` in `thoughts.ts` picks the bubble over a head. `scene/close-up.ts` draws the round
+window into a corner of the main canvas, copies it out, and the main view then paints over it.
+
 ## Treasury ledger
 
 `ledger.ts` defines the categories. `GameState.note(category, amount)` records each

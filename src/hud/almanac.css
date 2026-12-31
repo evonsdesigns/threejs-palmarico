@@ -1,3 +1,4 @@
+.almanac-book { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .almanac { flex: 1; min-width: 0; overflow: auto; padding: 6px 9px; color: #efe3c6; background: rgba(53, 43, 31, .87); font: 10px/1.25 Arial, sans-serif; }
 .almanac__ratings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; }
 .almanac__rating { display: grid; grid-template-columns: 72px 1fr 22px; align-items: center; gap: 4px; }
@@ -37,9 +38,8 @@
 .almanac__chart-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .almanac__chart-table th, .almanac__chart-table td { padding: 0 6px 0 0; text-align: left; font-weight: normal; }
 
-.almanac__register-toggle { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
 .almanac__register-filter { flex: 1; min-width: 80px; padding: 1px 4px; border: 1px solid #a89978; background: #2b241d; color: #f0dfb6; font: inherit; font-size: 11px; }
-.almanac__register-scroll { max-height: 220px; overflow: auto; margin-top: 3px; }
+.almanac__register-scroll { overflow-x: auto; margin-top: 3px; }
 .almanac__register-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .almanac__register-table th, .almanac__register-table td { padding: 1px 4px; text-align: left; font-weight: normal; white-space: nowrap; }
 .almanac__register-table thead th { position: sticky; top: 0; background: #3a2f24; }
@@ -50,3 +50,6 @@
 .almanac__register-number { text-align: right !important; }
 .almanac__rating-summary { font-size: 11px; }
 .almanac__overlays select { padding: 3px; color: #efe3c6; background: #342f28; border: 1px solid #a89978; font: 12px Arial, sans-serif; }
+
+.almanac-book .build-tabs { height: auto; padding-bottom: 3px; overflow: visible; }
+.almanac-book .build-tab { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 4px; font-size: 12px; }

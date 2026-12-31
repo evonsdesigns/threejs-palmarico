@@ -53,7 +53,7 @@ export const buildingEffects: Record<BuildingType, BuildingEffect> = {
   cannery: { consumes: ["pineapple", "coffee", "fish", "papaya", "bananas"], valueAdded: 150 },
   "logging-camp": { produces: "logs", pollution: 5 },
   mine: { pollution: 8 },
-  "fishermans-wharf": { produces: "fish" },
+  "fishermans-wharf": { produces: "fish", pollution: 4 },
   "electric-substation": { requires: ["electric-power-plant"] },
   "construction-office": none,
   bank: { education: "college" },

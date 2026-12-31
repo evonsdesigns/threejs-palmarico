@@ -172,7 +172,7 @@ export function siteYield(building: PlacedBuilding, month: number): number {
   switch (building.type) {
     case "farm":
       if (building.cropReadyAt !== undefined && month < building.cropReadyAt) return 0;
-      return building.soil ? 0.5 + (building.soil[building.crop ?? "corn"] ?? 0) : 1;
+      return (building.soil ? 0.5 + (building.soil[building.crop ?? "corn"] ?? 0) : 1) * (1 - (building.fieldTrees ?? 0));
     case "mine":
       return !building.deposit ? 1 : (building.deposit[building.mineResource ?? "gold"] ?? 0) > 0 ? 1 : 0;
     case "logging-camp":

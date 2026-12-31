@@ -26,6 +26,9 @@ import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
 import { Residents } from "./residents";
 import { InteriorOccupants } from "./interior-occupants";
+import { CloseUp, type CloseUpSubject, type CloseUpView } from "./close-up";
+import { ThoughtBubbles } from "./thought-bubbles";
+import { TreeMarks } from "./tree-marks";
 import { createTreeGrove, scatterTrees, treeKindForTerrain, type TreePosition } from "./palms";
 import { daylightAt } from "./daylight";
 import { BuildingLights } from "./building-lights";
@@ -86,6 +89,8 @@ function allyFlag(ally: "us" | "ussr", width: number, depth: number) {
 /** Treasury for islands started by the dev server (showcase and ?normal-start). */
 const devStartingMoney = 100000;
 const FARM_FIELD_TILES = 24;
+/** Bubbles show once the view reaches no farther than this either side of its middle. */
+const bubbleView = 34;
 
 class GameScene {
   private static _instance = new GameScene();
@@ -141,6 +146,15 @@ class GameScene {
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
   private lastFieldStages = "";
+  /** Trees standing in each farm's fields, nearest the farmhouse first. */
+  private readonly fieldTrees = new Map<number, THREE.Vector2[]>();
+  /** Something grew or fell: the fields are laid out afresh before the next frame. */
+  private fieldsChanged = false;
+  private readonly bubbles = new ThoughtBubbles();
+  private bubblesWaited = 0;
+  private readonly closeUp = new CloseUp(this.renderer, this.scene);
+  private readonly treeMarks = new TreeMarks(this.scene);
+  private lastMonth = -1;
   private oreOutcrops: THREE.InstancedMesh | null = null;
   private lastOutcropPlaced: PlacedBuilding[] | null = null;
   private placement: THREE.Vector3 | null = null;
@@ -206,7 +220,7 @@ class GameScene {
       trees: this.trees.map((tree) => {
         const description = this.treeDescriptions.get(tree);
         if (!description) throw new Error("A tree has no saved appearance.");
-        return { ...description };
+        return { ...description, ...(this.residents.markedTrees.has(tree) ? { marked: true as const } : {}) };
       }),
       residents: this.residents.createSave(state),
       view: {
@@ -281,12 +295,18 @@ class GameScene {
       this.footprintOutline.visible = false;
       this.placedModels.splice(0, this.placedModels.length, ...models);
       this.trees.length = 0;
-      save.trees.forEach((description, instance) => {
+      this.residents.markedTrees.clear();
+      save.trees.forEach(({ marked, ...description }, instance) => {
         const tree = new THREE.Vector2(description.x, description.z);
         this.treeSlots.set(tree, { instance, tileX: Math.floor(tree.x / GRID_TILE_SIZE), tileZ: Math.floor(tree.y / GRID_TILE_SIZE) });
         this.treeDescriptions.set(tree, description);
         this.trees.push(tree);
+        if (marked) this.residents.markedTrees.add(tree);
       });
+      this.showTreeMarks();
+      this.lastMonth = -1;
+      this.subjectLocked = false;
+      this.setSubject(null);
       this.treeGrove = grove;
       this.scene.add(grove.group);
       this.terrain.restoreSave(save.terrain); this.weather.clear();
@@ -353,6 +373,7 @@ class GameScene {
     this.residents.onHammer = heard("hammer");
     this.battles.onShot = heard("shot");
     this.freighters.onHorn = heard("horn");
+    this.residents.onFelled = (tree) => this.removeTree(tree);
     this.residents.onPatrol = (buildingId) => queueMicrotask(() => game.recordPatrol(buildingId));
     this.residents.onCrewOnSite = (citizenIds) => queueMicrotask(() => game.setLaborersOnSite(citizenIds));
     this.scene.add(this.ambientLight);
@@ -376,6 +397,8 @@ class GameScene {
     game.subscribe(this.syncPlacedModels);
     game.subscribe(this.syncResidents);
     game.subscribe(this.syncCropFields);
+    game.subscribe(this.syncMonth);
+    game.subscribe(this.syncCloseUp);
     game.subscribe(this.syncOreOutcrops);
     game.subscribe(this.syncShacks);
     game.subscribe(this.syncRotation);
@@ -397,6 +420,9 @@ class GameScene {
     this.syncShacks();
     this.addTrees();
     this.ready = true;
+    this.syncCropFields();
+    // The founders planted on cleared ground.
+    for (const tree of [...this.fieldTrees.values()].flat()) this.removeTree(tree);
     this.syncCropFields();
     this.syncOreOutcrops();
     this.syncGhost();
@@ -421,7 +447,8 @@ class GameScene {
           : event.type === "arrived" ? game.completeCitizenOrder(event.orderId, event.witnesses)
           : event.type === "escaped" ? game.escapeCitizenOrder(event.orderId)
           : game.setCitizenOrderStatus(event.orderId, event.status);
-        if (error) game.notify(error);
+        // One citizen's wasted visit is no news for the whole island.
+        if (error && event.type !== "service") game.notify(error);
       }
     }
     for (const model of this.placedModels) animateConstruction(model, delta);
@@ -447,6 +474,7 @@ class GameScene {
     if (this.ready) this.smoke.update(simulationDelta, game.getSnapshot(), this.placedModels, daylightAt(this.dayElapsed).daylight);
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
+    if (this.fieldsChanged) this.syncCropFields();
     this.updateFollow(delta);
     this.controls.update();
     if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
@@ -458,6 +486,8 @@ class GameScene {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowElapsed = 0;
     }
+    if (this.ready) this.updateBubbles(delta);
+    if (this.ready) this.updateCloseUp(delta);
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -616,6 +646,95 @@ class GameScene {
     this.followedTo = this.controls.target.clone();
   }
 
+  /** From close by, bubbles over people's heads show what they crave. */
+  private updateBubbles(delta: number) {
+    this.bubblesWaited += delta;
+    if (this.bubblesWaited < 0.25) return;
+    this.bubblesWaited = 0;
+    const across = this.camera.right / this.camera.zoom;
+    const { x, z } = this.controls.target;
+    this.bubbles.show(across > bubbleView ? new Map() : this.residents.cravingsAround(game.getSnapshot(), x, z, across * 1.5));
+  }
+
+  private subject: CloseUpSubject | null = null;
+  private subjectLocked = false;
+  private readonly closeUpListeners = new Set<() => void>();
+
+  /** Who or what the round window shows. */
+  public get closeUpSubject() {
+    return this.subject;
+  }
+
+  public get closeUpLocked() {
+    return this.subjectLocked;
+  }
+
+  public onCloseUp = (listener: () => void) => {
+    this.closeUpListeners.add(listener);
+    return () => { this.closeUpListeners.delete(listener); };
+  };
+
+  public setCloseUpCanvas(canvas: HTMLCanvasElement | null) {
+    this.closeUp.attach(canvas);
+  }
+
+  /** Locked, the round window keeps to its subject whatever else is clicked. */
+  public lockCloseUp(locked: boolean) {
+    this.subjectLocked = locked && this.subject !== null;
+    if (!locked) this.syncCloseUp();
+    this.closeUpListeners.forEach((listener) => listener());
+  }
+
+  /** Brings the island view to whatever the round window shows. */
+  public goToCloseUp() {
+    const position = this.closeUpFigure()?.position;
+    if (position) this.moveCameraTo(position.x, position.z);
+  }
+
+  private setSubject(subject: CloseUpSubject | null) {
+    if (subject?.kind === this.subject?.kind && subject?.id === this.subject?.id) return;
+    this.subject = subject;
+    if (!subject) this.subjectLocked = false;
+    this.closeUpListeners.forEach((listener) => listener());
+  }
+
+  private syncCloseUp = () => {
+    if (this.restoring || this.subjectLocked) return;
+    const { inspectedBuilding, inspectedCitizen, inspectedTourist, placed } = game.getSnapshot();
+    if (inspectedCitizen !== null) this.setSubject({ kind: "citizen", id: inspectedCitizen });
+    else if (inspectedTourist !== null) this.setSubject({ kind: "tourist", id: inspectedTourist });
+    else if (inspectedBuilding !== null) this.setSubject({ kind: "building", id: placed[inspectedBuilding].id });
+  };
+
+  /** The subject's own figure, or the building they are in; null once they are gone. */
+  private closeUpFigure(): THREE.Object3D | null {
+    if (!this.subject) return null;
+    const state = game.getSnapshot();
+    const { kind, id } = this.subject;
+    const building = (buildingId: number) => this.placedModels[state.placed.findIndex((entry) => entry.id === buildingId)] ?? null;
+    if (kind === "building") return building(id);
+    if (kind === "tourist") {
+      const tourist = state.visitors.find((entry) => entry.id === id);
+      return tourist ? this.touristWalkers.figureOf(id) ?? building(tourist.lodgingId) : null;
+    }
+    const prison = state.prisoners.find((entry) => entry.citizenId === id);
+    return prison ? this.placedModels[prison.buildingIndex] : this.residents.whereabouts(id);
+  }
+
+  private closeUpView(figure: THREE.Object3D): CloseUpView {
+    if (figure.userData.buildingIndex === undefined) return { center: figure.position.clone().add(new THREE.Vector3(0, 1.6, 0)), radius: 2.2, clearance: 0.6 };
+    const { tiles } = buildings.find((item) => item.id === figure.userData.buildingType)!;
+    const radius = Math.max(4, Math.hypot(tiles[0], tiles[1]) * GRID_TILE_SIZE * 0.5);
+    return { center: figure.position.clone().add(new THREE.Vector3(0, radius * 0.3, 0)), radius, clearance: 1.4 };
+  }
+
+  private updateCloseUp(delta: number) {
+    if (!this.subject) return;
+    const figure = this.closeUpFigure();
+    if (!figure) { this.setSubject(null); return; }
+    if (this.closeUp.due(delta)) this.closeUp.draw(this.closeUpView(figure), this.camera.position.clone().sub(this.controls.target));
+  }
+
   /** Where a spot on the ground appears on screen, in pixels; null when out of view. */
   public screenPoint(x: number, z: number): { x: number; y: number } | null {
     this.camera.updateMatrixWorld();
@@ -661,7 +780,8 @@ class GameScene {
     if (this.restoring) return;
     const { selected, farmCrop, targetingEdict } = game.getSnapshot();
     if (selected !== "road") this.finishRoadStroke();
-    this.renderer.domElement.style.cursor = targetingEdict ? "crosshair" : "";
+    if (selected || targetingEdict) this.setClearingTrees(false);
+    this.renderer.domElement.style.cursor = targetingEdict || this.clearing ? "crosshair" : "";
     const crop = selected === "farm" ? farmCrop : null;
     if (!this.ready || (selected === this.ghostType && crop === this.ghostCrop)) return;
     if (this.ghost) {
@@ -703,6 +823,7 @@ class GameScene {
   };
 
   private onContextMenu = (event: MouseEvent) => {
+    if (this.clearing) { event.preventDefault(); this.setClearingTrees(false); return; }
     if (game.getSnapshot().targetingEdict) {
       event.preventDefault();
       game.selectEdictTarget(null);
@@ -718,6 +839,7 @@ class GameScene {
     if (event.key === "g" || event.key === "G") this.terrainMesh?.setGridMode(this.terrainMesh.grid === 1 ? 0 : 1);
     else if (event.key === "c" || event.key === "C") this.terrainMesh?.setGridMode(this.terrainMesh.grid === 2 ? 0 : 2);
     else if ((event.key === "[" || event.key === "]") && game.getSnapshot().selected) game.rotatePlacement(event.key === "]" ? 1 : -1);
+    else if (event.key === "Escape" && this.clearing) this.setClearingTrees(false);
     else if (event.key === "Escape" && game.getSnapshot().targetingEdict) game.selectEdictTarget(null);
     else if (event.key === "Escape" && game.getSnapshot().selected) game.select(null);
     else if (event.key === "Escape" && game.getSnapshot().inspectedCitizen !== null) game.inspectCitizen(null);
@@ -1169,10 +1291,7 @@ class GameScene {
     for (let index = this.trees.length - 1; index >= 0; index--) {
       const tree = this.trees[index];
       if (!footprintIntersectsCircle(footprint, tree.x, tree.y, 2)) continue;
-      const slot = this.treeSlots.get(tree)!;
-      if (this.treeGrove) this.treeGrove.remove(slot.instance);
-      this.terrain.unlockTile(slot.tileX, slot.tileZ);
-      this.trees.splice(index, 1);
+      this.removeTree(tree);
     }
   }
 
@@ -1460,7 +1579,40 @@ class GameScene {
     if (this.treeGrove) this.treeGrove.remove(slot.instance);
     this.terrain.unlockTile(slot.tileX, slot.tileZ);
     this.trees.splice(index, 1);
+    const marked = this.residents.markedTrees.has(tree);
+    this.residents.treeGone(tree);
+    if (marked) this.showTreeMarks();
+    this.fieldsChanged = true;
   }
+
+  private showTreeMarks() {
+    this.treeMarks.show([...this.residents.markedTrees].map((tree) => this.treeDescriptions.get(tree)!));
+  }
+
+  /** Farmers and miners change the land a little each month. */
+  private syncMonth = () => {
+    if (this.restoring || !this.ready) return;
+    const state = game.getSnapshot();
+    const month = currentMonthIndex(state);
+    if (month === this.lastMonth) return;
+    const passed = this.lastMonth >= 0 && month === this.lastMonth + 1;
+    this.lastMonth = month;
+    if (!passed) return;
+    let dug = false;
+    state.placed.forEach((building, index) => {
+      if (!(state.buildingOperation[index] > 0)) return;
+      // With the crop in, farmers clear a tree out of their own fields; laborers are far quicker.
+      if (building.type === "farm") {
+        const tree = this.fieldTrees.get(building.id)?.[0];
+        if (tree) this.removeTree(tree);
+      }
+      // Strip mines for iron and bauxite leave the ground around them pitted; gold is dug underground.
+      if (building.type === "mine" && building.mineResource && building.mineResource !== "gold" && month % 3 === 0) {
+        dug = this.terrain.scar(buildingFootprint(building), 5, 6, seededRandom(building.id * 7919 + month), (tx, tz) => this.fieldTiles.has(`${tx},${tz}`)) || dug;
+      }
+    });
+    if (dug) { this.lastOutcropPlaced = null; this.syncOreOutcrops(); }
+  };
 
   /** Plants saplings on free tiles near a camp, at deterministic positions. */
   private replant(campId: number, center: { x: number; z: number }, count: number, placed: readonly PlacedBuilding[]) {
@@ -1566,7 +1718,8 @@ class GameScene {
     // Fields are rebuilt when buildings change or a farm's crop reaches its next growth stage.
     const month = currentMonthIndex(state);
     const stages = placed.map((building) => building.type === "farm" ? cropGrowthStage(building, month).toFixed(2) : "").join(",");
-    if (placed === this.lastFieldPlaced && stages === this.lastFieldStages) return;
+    if (placed === this.lastFieldPlaced && stages === this.lastFieldStages && !this.fieldsChanged) return;
+    this.fieldsChanged = false;
     this.lastFieldPlaced = placed;
     this.lastFieldStages = stages;
     for (const field of this.cropFields.splice(0)) {
@@ -1581,21 +1734,29 @@ class GameScene {
       }
     }
     const claimed = new Set<string>();
+    this.fieldTrees.clear();
+    const wooded = new Map<number, number>();
     placed.forEach((building) => {
       if (building.type !== "farm") return;
       const footprint = buildingFootprint(building);
-      const candidates: { tile: CropTile; key: string; distance: number }[] = [];
+      const candidates: { tile: CropTile; key: string; distance: number; trees: THREE.Vector2[] }[] = [];
       for (let x = footprint.minX - FARM_FIELD_REACH; x < footprint.minX + footprint.sizeX + FARM_FIELD_REACH; x++) {
         for (let z = footprint.minZ - FARM_FIELD_REACH; z < footprint.minZ + footprint.sizeZ + FARM_FIELD_REACH; z++) {
           const key = `${x},${z}`;
           if (occupied.has(key) || claimed.has(key) || !this.plantable(x, z)) continue;
           const tile = { x: (x + 0.5) * GRID_TILE_SIZE, z: (z + 0.5) * GRID_TILE_SIZE };
-          candidates.push({ tile, key, distance: Math.hypot(tile.x - building.x, tile.z - building.z) });
+          candidates.push({ tile, key, distance: Math.hypot(tile.x - building.x, tile.z - building.z), trees: this.treesOn(x, z) });
         }
       }
       candidates.sort((a, b) => a.distance - b.distance || a.tile.x - b.tile.x || a.tile.z - b.tile.z);
-      const tiles = candidates.slice(0, FARM_FIELD_TILES);
-      tiles.forEach(({ key }) => claimed.add(key));
+      // The field takes the nearest ground; whatever still has a tree on it goes unplanted.
+      const plot = candidates.slice(0, FARM_FIELD_TILES);
+      plot.forEach(({ key }) => claimed.add(key));
+      const tiles = plot.filter((entry) => !entry.trees.length);
+      if (!building.underConstruction) {
+        this.fieldTrees.set(building.id, [...new Set(plot.flatMap((entry) => entry.trees))]);
+        wooded.set(building.id, plot.length ? 1 - tiles.length / plot.length : 0);
+      }
       if (!tiles.length) return;
       const kit = createKit(false);
       buildCropField(kit, building.crop ?? "corn", tiles.map(({ tile }) => tile), (x, z) => {
@@ -1608,6 +1769,7 @@ class GameScene {
       this.scene.add(field);
     });
     this.fieldTiles = claimed;
+    queueMicrotask(() => { if (!this.restoring) game.setFieldTrees(wooded); });
   };
 
   private plantable(tileX: number, tileZ: number) {
@@ -1616,7 +1778,11 @@ class GameScene {
     if (heights.some((height) => height === null || height < 1)) return false;
     const values = heights as number[];
     if (Math.max(...values) - Math.min(...values) > 1.5) return false;
-    return !this.trees.some((tree) => footprintIntersectsCircle({ minX: tileX, minZ: tileZ, sizeX: 1, sizeZ: 1 }, tree.x, tree.y, 1.5));
+    return true;
+  }
+
+  private treesOn(tileX: number, tileZ: number) {
+    return this.trees.filter((tree) => footprintIntersectsCircle({ minX: tileX, minZ: tileZ, sizeX: 1, sizeZ: 1 }, tree.x, tree.y, 1.5));
   }
 
   private showFootprint(footprint: GridFootprint, invalid: boolean) {
@@ -1648,6 +1814,7 @@ class GameScene {
 
   private onPointerMove = (event: PointerEvent) => {
     this.lastPointer = { clientX: event.clientX, clientY: event.clientY };
+    if (this.clearing) { this.markTrees(event); return; }
     this.updatePlacement(this.lastPointer);
     if (this.roadStroke) {
       if (document.elementFromPoint(event.clientX, event.clientY) === this.renderer.domElement) this.paintRoad();
@@ -1703,8 +1870,62 @@ class GameScene {
     });
   }
 
+  private clearing = false;
+  private marking: "mark" | "unmark" | null = null;
+  private readonly clearingListeners = new Set<() => void>();
+
+  /** Whether the pointer marks trees for the laborers to fell. */
+  public get clearingTrees() {
+    return this.clearing;
+  }
+
+  public setClearingTrees(clearing: boolean) {
+    if (clearing === this.clearing) return;
+    if (clearing) game.inspectBuilding(null);
+    this.clearing = clearing;
+    this.finishMarking();
+    this.footprintOutline.visible = false;
+    this.renderer.domElement.style.cursor = clearing ? "crosshair" : "";
+    for (const listener of this.clearingListeners) listener();
+  }
+
+  public onClearingTrees = (listener: () => void) => {
+    this.clearingListeners.add(listener);
+    return () => { this.clearingListeners.delete(listener); };
+  };
+
+  private finishMarking() {
+    if (!this.marking) return;
+    this.marking = null;
+    this.controls.enabled = true;
+  }
+
+  /** Marks (or with Shift, unmarks) the trees in the three-tile square under the pointer. */
+  private markTrees(event: { clientX: number; clientY: number }) {
+    this.raycaster.setFromCamera(new THREE.Vector2(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1), this.camera);
+    const hit = this.groundHit(this.raycaster.ray);
+    if (!hit) { this.footprintOutline.visible = false; return; }
+    const brush = footprintAt(hit.point.x, hit.point.z, 3, 3);
+    this.showFootprint(brush, false);
+    if (!this.marking) return;
+    const { markedTrees } = this.residents;
+    const before = markedTrees.size;
+    for (const tree of this.trees) {
+      if (!footprintIntersectsCircle(brush, tree.x, tree.y, 0.5)) continue;
+      if (this.marking === "mark") markedTrees.add(tree);
+      else markedTrees.delete(tree);
+    }
+    if (markedTrees.size !== before) this.showTreeMarks();
+  }
+
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
+    if (this.clearing) {
+      this.marking = event.shiftKey ? "unmark" : "mark";
+      this.controls.enabled = false;
+      this.markTrees(event);
+      return;
+    }
     this.pointerDown = { x: event.clientX, y: event.clientY };
     if (game.getSnapshot().selected === "road") {
       this.roadStroke = true;
@@ -1758,6 +1979,7 @@ class GameScene {
   }
 
   private onPointerUp = (event: PointerEvent) => {
+    if (this.marking && event.button === 0) { this.finishMarking(); return; }
     if (this.roadStroke && event.button === 0) { this.finishRoadStroke(); return; }
     const down = this.pointerDown;
     this.pointerDown = null;
@@ -1816,6 +2038,7 @@ class GameScene {
   };
 
   private onPointerLeave = () => {
+    this.finishMarking();
     this.finishRoadStroke();
     this.pointerDown = null;
     this.placement = null;

@@ -29,6 +29,7 @@ import { currentWeather, newWeather, repairCost, repairMonths, stormDamage, weat
 import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
+import { suitedTo } from "./aptitude";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrain, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
@@ -192,11 +193,11 @@ export const buildings: BuildingDefinition[] = [
   { id: "prison", name: "Prison", icon: "★", cost: 3000, upkeep: 60, jobs: 2, housing: 0, food: 0, revenue: 0, tiles: [4, 3], description: "Two high-school policemen guard 8 cells. Needs a police station." },
   { id: "army-base", name: "Army Base", icon: "★", cost: 6000, upkeep: 150, jobs: 3, housing: 0, food: 0, revenue: 0, tiles: [5, 4], description: "Houses 15 soldiers and generals, greatly increasing military strength." },
   { id: "colonial-fort", name: "Colonial Fort", icon: "★", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "A Spanish fort from colonial days that draws visitors.", unique: true, landmark: true },
-  { id: "church", name: "Church", icon: "✚", cost: 6000, upkeep: 60, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [2, 4], description: "Four high-school priests serve the faithful (quality 60)." },
+  { id: "church", name: "Church", icon: "✚", cost: 6000, upkeep: 60, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [2, 4], description: "Four high-school priests, devout men all, serve the faithful (quality 60)." },
   { id: "high-school", name: "High School", icon: "✚", cost: 8000, upkeep: 100, jobs: 6, housing: 0, food: 0, revenue: 0, tiles: [4, 3], description: "Six high-school teachers educate 12 students to high-school level." },
   { id: "hospital", name: "Hospital", icon: "✚", cost: 12000, upkeep: 200, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "Four college doctors provide high-quality healthcare (quality 90). Needs a clinic and power." },
   { id: "college", name: "College", icon: "✚", cost: 12000, upkeep: 200, jobs: 8, housing: 0, food: 0, revenue: 0, tiles: [4, 4], description: "Eight college professors educate 16 high-school graduates to college level. Needs a high school; electricity is not required." },
-  { id: "cathedral", name: "Cathedral", icon: "✚", cost: 20000, upkeep: 200, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [6, 4], description: "Four high-school bishops serve the faithful with the island's best religious service (quality 95). Needs a church; electricity is not required." },
+  { id: "cathedral", name: "Cathedral", icon: "✚", cost: 20000, upkeep: 200, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [6, 4], description: "Four high-school bishops, devout men all, serve the faithful with the island's best religious service (quality 95). Needs a church; electricity is not required." },
   { id: "gourmet-restaurant", name: "Gourmet Restaurant", icon: "♫", cost: 3000, upkeep: 80, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [3, 2], description: "Four cooks serve 12 diners upscale meals (quality 80). Needs a restaurant and power." },
   { id: "cabaret", name: "Cabaret", icon: "♫", cost: 4000, upkeep: 80, jobs: 3, housing: 0, food: 0, revenue: 0, tiles: [3, 3], description: "Three showgirls entertain 9 visitors (quality 60)." },
   { id: "movie-theater", name: "Movie Theater", icon: "♫", cost: 3500, upkeep: 70, jobs: 3, housing: 0, food: 0, revenue: 0, tiles: [3, 3], description: "Three ushers show films to 16 visitors (quality 50). Needs power." },
@@ -314,6 +315,8 @@ export interface PlacedBuilding {
   workerLimit?: number;
   /** Farms: surveyed suitability 0–1 of the land for each crop. */
   soil?: Partial<Record<FarmCrop, number>>;
+  /** Farms: share 0–1 of the fields still under trees. */
+  fieldTrees?: number;
   /** Farms: month the newly planted crop starts producing. */
   cropReadyAt?: number;
   /** Farms: month the fields were last sown; the crop is drawn growing from bare soil after it. */
@@ -1168,6 +1171,19 @@ export class GameState {
     const current = this.state.laborersOnSite;
     if (current && current.length === next.length && current.every((id, index) => id === next[index])) return;
     this.update({ laborersOnSite: next });
+  }
+
+  /** How much of each farm's fields is still under trees, as the scene finds them. */
+  setFieldTrees(shares: ReadonlyMap<number, number>) {
+    let changed = false;
+    const placed = this.state.placed.map((building) => {
+      const share = shares.get(building.id);
+      const next = share === undefined ? undefined : Math.round(share * 100) / 100 || undefined;
+      if (share === undefined || next === building.fieldTrees) return building;
+      changed = true;
+      return { ...building, fieldTrees: next };
+    });
+    if (changed) this.update({ placed, ...this.simulate(placed) });
   }
 
   /** An officer on the beat stopped by this building: homes around it are safer for a while. */
@@ -2947,7 +2963,16 @@ export class GameState {
     return null;
   }
 
+  /** Told each edict as it is issued. */
+  readonly edictListeners = new Set<(id: EdictId) => void>();
+
   issueEdict(id: string, citizenId?: number): string | null {
+    const problem = this.enactEdict(id, citizenId);
+    if (problem === null) for (const listener of this.edictListeners) listener(id as EdictId);
+    return problem;
+  }
+
+  private enactEdict(id: string, citizenId?: number): string | null {
     const edict = edictDefinitions.find((entry) => entry.id === id);
     if (!edict) return `Unknown edict: ${id}`;
     const edictId = edict.id;
@@ -3529,8 +3554,9 @@ export class GameState {
     if (aid.paid) this.note("aid", aid.paid);
     // Inventory economies stock goods and earn export income only from freighter sales.
     const inventory = this.state.economyMode === "inventory" ? advanceInventory({ ...this.state, ...current }, currentMonthIndex(this.state)) : null;
+    const dockingFees = (inventory?.dockingFees ?? 0) + (tourism?.dockingFees ?? 0);
     if (tourism?.flow.rioters) this.note("raids", -tourism.flow.rioters * riotDamage);
-    const monthlyBalance = -(tourism?.flow.rioters ?? 0) * riotDamage + aid.paid + (tourism ? tourism.flow.revenue - current.tourismIncome : 0) + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0)
+    const monthlyBalance = -(tourism?.flow.rioters ?? 0) * riotDamage + aid.paid + (tourism ? tourism.flow.revenue - current.tourismIncome : 0) + current.balance - (inventory ? current.exportIncome : 0) + (inventory ? inventory.revenue - inventory.importCost : 0) + dockingFees
       - (this.state.paidServices ? current.serviceIncomeEstimate : 0);
     const loads = (goods: Partial<Record<Commodity, number>>) => Object.entries(goods).map(([good, amount]) => `${(amount ?? 0).toFixed(1)} ${good}`).join(", ");
     if (inventory && (inventory.revenue > 0 || inventory.importCost > 0)) notice = [
@@ -3573,6 +3599,8 @@ export class GameState {
         citizenProfiles[id] = createImmigrantProfile(id, nextMonthIndex, { employmentMode: this.state.employmentMode, placed, modifiers, buildingOperation: current.buildingOperation });
       }
       for (const order of dueRecruits) {
+        // Only someone who can do the job answers the advertisement.
+        while (!suitedTo(this.nextCitizenId, order.buildingType)) this.nextCitizenId++;
         const id = this.nextCitizenId++;
         citizenIds.push(id);
         citizenProfiles[id] = { ...createCitizenProfile(id, nextMonthIndex, "Overseas", order.education), arrivalDockId: dock.id };
@@ -3589,6 +3617,7 @@ export class GameState {
     }
     if (tourism) this.note("tourism", tourism.flow.revenue);
     this.note("exports", inventory ? inventory.revenue : breakdown.exports);
+    this.note("docking", dockingFees);
     this.note("imports", inventory ? -inventory.importCost : 0);
     this.note("services", this.state.paidServices ? 0 : breakdown.services);
     this.note("raids", -raided);

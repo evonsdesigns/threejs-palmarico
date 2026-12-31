@@ -37,12 +37,12 @@ function assertStaffing(state) {
 test("one qualified job per citizen drives staffing, service capacity and wages; higher pay recruits real applicants", () => {
   const game = normalIsland();
   const bank = add(game, "bank", 60);
-  const church = add(game, "church", 90);
+  const post = add(game, "immigration-office", 90);
   add(game, "pub", 120);
   const state = game.getSnapshot();
   assert.equal(state.employmentMode, "individual");
   assert.equal(state.citizenWorkplaces[1], bank.id);
-  assert.equal(state.citizenWorkplaces[2], church.id);
+  assert.equal(state.citizenWorkplaces[2], post.id);
   assert.equal(state.citizenProfiles[1].education, "college");
   assert.equal(state.citizenProfiles[2].education, "high-school");
   assertStaffing(state);

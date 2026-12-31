@@ -19,7 +19,7 @@ function schoolIsland(course = "high-school") {
   assert.equal(game.place("apartment", 0, 30), true);
   assert.equal(game.place("high-school", 60, 0), true);
   if (course === "college") assert.equal(game.place("college", 100, 0), true);
-  assert.equal(game.place(course === "college" ? "bank" : "church", 140, 0), true);
+  assert.equal(game.place(course === "college" ? "bank" : "jewelry-factory", 140, 0), true);
   const save = game.createSave();
   const teachers = course === "college" ? 8 : 6;
   const ids = Array.from({ length: teachers + 2 }, (_, i) => i + 1);
@@ -153,7 +153,7 @@ test("partial staffing slows learning and retained students keep progress throug
 
 test("prospective vacancies require higher pay and respect inbound hires; existing students are not expelled when demand changes", () => {
   const { game, id, school } = schoolIsland();
-  const employer = game.getSnapshot().placed.find((site) => site.type === "church");
+  const employer = game.getSnapshot().placed.find((site) => site.type === "jewelry-factory");
   assert.equal(game.setBuildingWage(employer.id, 6), null);
   assert.equal(game.getSnapshot().citizenSchools[id], school.id);
   const legacy = game.createSave();

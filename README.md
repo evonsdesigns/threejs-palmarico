@@ -200,6 +200,29 @@ coverage, service reach (staffed food, health, religion and entertainment nearby
 ore. Profit colours only the ground under each building by its monthly income minus
 upkeep and wages. They update as you build.
 
+**Close-up.** The round window over the treasury shows whoever or whatever you clicked last, up
+close. The padlock keeps it on them while you click elsewhere; clicking the picture takes you
+there. Issuing an edict plays its scene there for a moment.
+
+**Thought bubbles.** Zoom in close and people show what they crave: food, a doctor, church, fun,
+rest, work or school.
+
+**Yearly almanac.** The Almanac has pages, and opens by itself each January once you have nothing
+else in hand. Treasury opens its Economics page, the date and slush fund the Overview, population
+the Lists and the star Happiness.
+
+**Clearing trees.** The axe in the Landscape and Infrastructure menus marks trees (drag; Shift
+unmarks). Laborers fell them between jobs, or idle adults if there is no Construction Office. Trees left
+in a farm's fields shrink its harvest; its farmers clear about one a month themselves.
+
+**Who does what.** Only women work as showgirls and only devout men as priests. Citizens need
+the wits for high school or college. Soldiers, and other men a little, enjoy their work more with a cabaret on the island.
+
+**Docks and mines.** Every ship that calls pays a $20 docking fee. Wharves dump their waste
+unless set to clean disposal, which costs more. Iron and bauxite mines slowly scar the land around them.
+
+**Lost elections.** The end-of-reign page lists what voters held against you.
+
 **Keyboard shortcuts.** Press **H** or **?** for the list. Space pauses, 1–5 set the
 speed, B/E/V open the Build, Edicts and View panels, O opens Options, N names a place, the arrow keys or
 WASD pan, comma and period rotate, + and − zoom, [ and ] rotate a building before placing,

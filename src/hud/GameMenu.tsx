@@ -8,6 +8,7 @@ import { sound } from "../sound/game-sound";
 import { difficulties, difficultyDetails, islandSizeDetails, islandSizeOf, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupDifficulty, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
 import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
 import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
+import { defeatReport } from "../logic/elections";
 import { factionName } from "../logic/politics";
 import { circumstanceIds, circumstances, decrees, goalIds, goals, reckoningYear, type GoalId } from "../logic/rules";
 import { mapDefinitions, mapIds, type MapId } from "../logic/maps";
@@ -38,6 +39,7 @@ const GameMenu: React.FC<{
   const [graphics, setGraphics] = useState<GraphicsQuality>(() => GameScene.instance.graphicsQuality);
   const [volume, setVolume] = useState(sound.volume);
   const [decree, setDecree] = useState("");
+  const defeat = state.gameOver && state.lastElectionResult?.won === false ? defeatReport(state) : null;
   const score = page === "main" ? reignScore(state) : null;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -125,7 +127,14 @@ const GameMenu: React.FC<{
             <p>{state.gameOver}</p>
             <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.approval}%</p>
             <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
-            {state.lastElectionResult && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
+            {state.lastElectionResult && !defeat && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
+            {defeat && <>
+              <h4>{defeat.opponents} of {defeat.voters} voters opposed you</h4>
+              <ul>
+                {defeat.reasons.map((reason) => <li key={reason.text}><b>{reason.voters}</b> {reason.text}</li>)}
+                {defeat.factions.map((faction) => <li key={faction.name}>The {faction.name.toLowerCase()} turned against you (respect {faction.respect})</li>)}
+              </ul>
+            </>}
           </section>}
           {score && <p>{goals[state.rules.goal].label}: {(state.rules.finalScore ?? score.total).toLocaleString()} points{state.rules.finalScore === undefined && !state.gameOver ? ` so far, judged in ${reckoningYear}` : ""} · {score.happy} happy, {score.content} content, {score.unhappy} unhappy</p>}
           <div className="game-menu__grid">

@@ -119,6 +119,7 @@ export function parseGameSave(value: unknown): GameSave {
     vacantSince: optional(monthIndex),
     repairedAt: optional(monthIndex),
     deposit: optional(dictionaryValue(numberValue(0, 100000), (key) => mineResources.some((resource) => resource === key))),
+    fieldTrees: optional(numberValue(0, 1)),
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
     fishing: optional(numberValue(0, 2)),
@@ -482,7 +483,7 @@ export function parseGameSave(value: unknown): GameSave {
 }
 
 const nameValue: Parser<string> = (value, path) => typeof value === "string" && cleanName(value) === value && value ? value : invalidSave(path, "expected a name");
-const trueValue: Parser<true> = (value, path) => value === true ? true : invalidSave(path, "expected true");
+export const trueValue: Parser<true> = (value, path) => value === true ? true : invalidSave(path, "expected true");
 
 export const savedGameStateKeys: readonly (keyof SavedGameState)[] = [
   "money", "slushFund", "population", "month", "year", "paused", "speed", "placed",

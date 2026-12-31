@@ -73,3 +73,4 @@
   font: 9px/1.1 Arial, sans-serif;
 }
 .build-tiles__error { grid-column: 1 / -1; margin: 0; padding: 3px; color: #ffd1b9; background: #4a3028; font: 11px Arial, sans-serif; }
+.build-tile__tool { width: 80%; height: 80%; margin: auto; }

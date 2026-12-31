@@ -3,7 +3,7 @@ import Paper from "@mui/material/Paper";
 import MenuBuild from "./MenuBuild";
 import { Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import MenuEdicts from "./MenuEdicts";
-import Almanac from "../Almanac";
+import Almanac, { type AlmanacPage } from "../Almanac";
 import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
 import TouristDetails from "../TouristDetails";
@@ -17,7 +17,9 @@ export type ActionMenu = "build" | "edicts" | "viewMenu";
 const ActionHud: React.FC<{
   selectedMenu: ActionMenu;
   onSelectMenu: (menu: ActionMenu) => void;
-}> = ({ selectedMenu, onSelectMenu }) => {
+  almanacPage: AlmanacPage;
+  onAlmanacPage: (page: AlmanacPage) => void;
+}> = ({ selectedMenu, onSelectMenu, almanacPage, onAlmanacPage }) => {
   const inspecting = useGame((state) => state.inspectedBuilding !== null || state.inspectedCitizen !== null || state.inspectedTourist !== null);
   const reading = selectedMenu === "viewMenu" && !inspecting;
   useEffect(() => {
@@ -32,7 +34,7 @@ const ActionHud: React.FC<{
       case 'edicts':
         return <MenuEdicts />;
       case 'viewMenu':
-        return <Almanac />;
+        return <Almanac page={almanacPage} onPage={onAlmanacPage} />;
       default:
         return null;
     }

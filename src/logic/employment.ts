@@ -9,6 +9,8 @@ import { GRID_TILE_SIZE } from "./grid";
 import { workConditionSatisfaction } from "./work-conditions";
 import { upgradeSatisfaction } from "./building-upgrades";
 import { policyOf } from "./building-policies";
+import { suitedTo } from "./aptitude";
+import { isFemale } from "./households";
 
 export type CitizenWorkplaces = Record<number, number | null>;
 export interface CitizenWorkEvent {
@@ -93,6 +95,16 @@ export function mismatchPenalty(education: CitizenEducation, building: PlacedBui
   return educationRank[education] - educationRank[effectOf(building).education ?? "none"] >= 2 ? mismatchLoss : 0;
 }
 
+const soldierPosts = new Set<BuildingType>(["guard-station", "army-base", "armory"]);
+/** Job satisfaction an open cabaret adds for soldiers, and for other working men (priests included). */
+export const cabaretCheer = { soldiers: 12, men: 4 };
+export function cabaretSatisfaction(state: Pick<GameSnapshot, "placed" | "buildingOperation">, citizenId: number, workplace: BuildingType): number {
+  const soldier = soldierPosts.has(workplace);
+  if (!soldier && isFemale(citizenId)) return 0;
+  return state.placed.some((building, index) => building.type === "cabaret" && state.buildingOperation[index] > 0)
+    ? soldier ? cabaretCheer.soldiers : cabaretCheer.men : 0;
+}
+
 export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): number | null {
   if (state.employmentMode === "pooled" || state.citizenSchools[citizenId] !== null
     || state.prisoners.some((entry) => entry.citizenId === citizenId) || !canWork(state, citizenId)) return null;
@@ -101,7 +113,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   const building = state.placed.find((building) => building.id === workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * buildingWage(building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
-  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
+  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + cabaretSatisfaction(state, citizenId, building.type) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {
@@ -170,7 +182,7 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
       && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
     return !detained.has(id) && canWork(state, id) && !building.underConstruction && !building.ally && !state.modifiers.closedBuildingTypes.includes(building.type)
       && !studying && (!state.citizenProfiles[id].draft || state.citizenProfiles[id].draft!.buildingId === building.id) && !barred.get(id)?.has(building.id)
-      && qualifiedForBuilding(state.citizenProfiles[id], building);
+      && qualifiedForBuilding(state.citizenProfiles[id], building) && suitedTo(id, building.type);
   };
   const limit = (building: GameSnapshot["placed"][number]) => building.workerLimit ?? definitionOf(building).jobs;
   state.citizenIds.forEach((id) => {

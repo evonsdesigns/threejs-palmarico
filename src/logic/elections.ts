@@ -1,7 +1,10 @@
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { isAdult } from "./households";
-import { electionTally, personalPolitics } from "./politics";
+import { citizenBeliefs, electionTally, electionVoters, factionName, membershipThreshold, personalPolitics, voterLean } from "./politics";
+import { factionIds } from "./island";
+import { happinessCategories, type HappinessCategory } from "./happiness";
+import { unhappyBelow } from "./citizen-ratings";
 
 export type ElectionConduct = "fair" | "rigged";
 export type ElectionResponse = "hold" | "refuse" | "fair" | "rig";
@@ -66,4 +69,45 @@ export function electionVote(state: GameSnapshot, conduct: ElectionConduct): num
 
 export function electionDate(monthIndex: number): string {
   return new Date(Math.floor(monthIndex / 12), monthIndex % 12, 1).toLocaleDateString("en", { month: "short", year: "numeric" });
+}
+
+const complaints: Record<HappinessCategory, string> = {
+  food: "went hungry", health: "could not see a doctor", religion: "had no church to go to", entertainment: "had nothing to do",
+  housing: "lived in poor homes", job: "were unhappy at work or had none", environment: "lived among filth and ugliness",
+  safety: "feared crime", liberty: "did not feel free",
+};
+
+export interface DefeatReport {
+  voters: number;
+  opponents: number;
+  /** What those who voted against El Presidente were upset about, the most shared first. */
+  reasons: { text: string; voters: number }[];
+  factions: { name: string; respect: number }[];
+}
+
+/** Why people voted against El Presidente, from everyone who did. */
+export function defeatReport(state: GameSnapshot): DefeatReport {
+  const voters = electionVoters(state);
+  const opponents = personalPolitics(state) ? voters.filter((id) => voterLean(state, id) < 50)
+    : voters.filter((id) => citizenStatus(state, id)!.respect < 50);
+  const counts = new Map<string, number>();
+  const angry = new Map<string, number>();
+  const count = (text: string) => counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const id of opponents) {
+    const status = citizenStatus(state, id)!;
+    for (const category of happinessCategories) if ((status.satisfaction[category] ?? 100) < unhappyBelow) count(complaints[category]);
+    if (status.crimeAdjustment < 0) count("were robbed and saw nobody caught");
+    if (status.evictionAdjustment < 0) count("were put out of their homes");
+    if (state.outrages.some((entry) => entry.citizenId === id)) count("saw security take someone");
+    if (!personalPolitics(state)) continue;
+    const beliefs = citizenBeliefs(state, id);
+    for (const faction of factionIds) if (beliefs[faction] >= membershipThreshold && state.factions[faction].respect < unhappyBelow) angry.set(faction, (angry.get(faction) ?? 0) + 1);
+  }
+  return {
+    voters: voters.length, opponents: opponents.length,
+    // A complaint only a handful share did not decide anything.
+    reasons: [...counts].filter(([, voters]) => voters >= opponents.length * 0.1).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([text, voters]) => ({ text, voters })),
+    factions: factionIds.filter((id) => (angry.get(id) ?? 0) >= opponents.length * 0.1).sort((a, b) => angry.get(b)! - angry.get(a)!).slice(0, 3)
+      .map((id) => ({ name: factionName(id), respect: Math.round(state.factions[id].respect) })),
+  };
 }

@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import GameScene from "../../scene/GameScene";
 import { buildings, type BuildingType, buildingCost, game, missingRequirement, upkeepScale } from "../../logic/game";
 import type { Rotation } from "../../logic/grid";
 import { ButtonData } from "./button-data";
@@ -9,6 +10,8 @@ import "./build-tiles.css";
 interface BuildTilesProps {
   buttons: ButtonData[];
   availableBuildings: Record<string, BuildingType>;
+  /** Offers to mark trees for felling too. */
+  clearTrees?: boolean;
 }
 
 interface BuildTileProps {
@@ -95,7 +98,26 @@ const BuildTile = React.memo<BuildTileProps>(({ id, name, type, onImageError }) 
   );
 });
 
-const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) => {
+/** Not a building: turns the pointer into a brush that marks trees for the laborers. */
+const ClearTreesTile: React.FC = () => {
+  const active = useSyncExternalStore(GameScene.instance.onClearingTrees, () => GameScene.instance.clearingTrees);
+  return (
+    <div className="build-tile-wrap" title="Mark trees for the laborers to fell.">
+      <button type="button" id="clear-trees" className="build-tile" aria-label="Clear trees" aria-pressed={active}
+        onClick={() => GameScene.instance.setClearingTrees(!active)}>
+        <svg className="build-tile__tool" viewBox="0 0 80 50" aria-hidden="true">
+          <path d="M34 45V24h8v21Z" fill="#8a5a32" />
+          <path d="M38 4c12 0 19 7 19 13s-7 11-19 11-19-5-19-11S26 4 38 4Z" fill="#4c7a3a" />
+          <path d="M32 30h12v4H32Z" fill="#d8342c" />
+          <path d="m50 44 14-22" stroke="#b98a55" strokeWidth="3" />
+          <path d="m58 18 12 7c0 4-2 7-5 8l-9-9Z" fill="#c9ccd0" stroke="#4b4f55" />
+        </svg>
+      </button>
+    </div>
+  );
+};
+
+const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings, clearTrees }) => {
   const [imageError, setImageError] = useState(false);
   const onImageError = React.useCallback(() => setImageError(true), []);
   return (
@@ -104,6 +126,7 @@ const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings }) 
       {buttons.map((button) => (
         <BuildTile key={button.id} id={button.id} name={button.name} type={availableBuildings[button.id]} onImageError={onImageError} />
       ))}
+      {clearTrees && <ClearTreesTile />}
     </div>
   );
 };

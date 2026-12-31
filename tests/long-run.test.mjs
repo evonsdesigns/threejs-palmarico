@@ -18,11 +18,13 @@ const buildOrder = {
   18: [["tenement", -110, 130], ["pub", 90, 130]],
   26: [["cigar-factory", 150, 130], ["teamsters-office", 150, 70]],
   36: [["high-school", -170, 70], ["house", -170, 130]],
+  40: [["farm", -230, 70]],
   50: [["apartment", -60, 190], ["restaurant", 40, 190]],
   // Services keep pace as the island grows; neglected needs would cost the election.
   56: [["clinic", -170, 190], ["pub", 150, 190], ["market", -110, 190]],
   64: [["church", -170, 250], ["apartment", -60, 250], ["tenement", 40, 250]],
   // A hospital now would hold up the homes and services behind it for months.
+  66: [["farm", -230, 130]],
   72: [["pub", -110, 250], ["market", -10, 310]],
   80: [["apartment", -170, 310], ["restaurant", 90, 310], ["clinic", 150, 310]],
   88: [["tenement", -110, 310], ["pub", 40, 370], ["market", -60, 370]],

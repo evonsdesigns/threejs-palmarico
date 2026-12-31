@@ -47,6 +47,8 @@
 .game-menu__cancel { display: block; width: 62%; margin: 16px auto 0; }
 .game-menu__summary { margin-bottom: 12px; padding: 8px; border: 1px solid #d5a660; }
 .game-menu__summary h3 { margin: 0 0 4px; font: bold 14px Georgia, serif; }
+.game-menu__summary h4 { margin: 8px 0 3px; font: bold 13px Georgia, serif; }
+.game-menu__summary ul { margin: 0; padding-left: 16px; }
 .game-menu__body > .game-menu__check { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .game-menu p { margin: 0 0 6px; }
 .game-menu button { border: 2px ridge #ad9c78; background: #4a4035; color: #f0dfb6; cursor: pointer; font: inherit; padding: 3px 6px; }

@@ -13,12 +13,20 @@ import { buildingIndexRemap } from "../logic/building-identity";
 import type { ResidentSave } from "../logic/world-save";
 import { schoolAttendanceBlock, schoolCourse, type CitizenSchoolEvent } from "../logic/education";
 import { workAttendanceBlock, type CitizenWorkEvent } from "../logic/employment";
-import { lifeStage } from "../logic/households";
+import { citizenCraving, type Craving } from "../logic/thoughts";
+import { citizenLifeStage, lifeStage } from "../logic/households";
 import { currentMonthIndex } from "../logic/edicts";
 import { citizenRatings, ratingColor } from "../logic/citizen-ratings";
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
+const TREE_CLEARANCE = 0.7;
+/** The ground a tree keeps people off: every tile its trunk comes near. */
+function treeBounds(tree: THREE.Vector2): WalkBounds {
+  const low = (value: number) => Math.floor((value - TREE_CLEARANCE) / GRID_TILE_SIZE) * GRID_TILE_SIZE;
+  const high = (value: number) => (Math.floor((value + TREE_CLEARANCE) / GRID_TILE_SIZE) + 1) * GRID_TILE_SIZE - 0.01;
+  return { minX: low(tree.x), maxX: high(tree.x), minZ: low(tree.y), maxZ: high(tree.y) };
+}
 type CitizenVisitEvent = CitizenServiceEvent | CitizenSchoolEvent | CitizenWorkEvent;
 
 /** An emigrant walking down to the Dock to sail away; no longer a citizen. */
@@ -85,6 +93,11 @@ interface Resident {
   working: number | null;
   /** Spot against the site's edge the laborer steps up to before starting to hammer. */
   approach: { x: number; z: number } | null;
+  /** Marked tree this laborer is walking to, and then the one they are felling. */
+  felling: THREE.Vector2 | null;
+  chopping: THREE.Vector2 | null;
+  /** Trees felled on this outing. */
+  felled: number;
   /** Protest placard carried in the left hand, shown while marching and demonstrating. */
   placard: THREE.Group;
   /** Demonstrating outside the palace right now. */
@@ -175,6 +188,11 @@ export class Residents {
   /** Told the citizen IDs of laborers working on construction sites whenever that set changes. */
   /** Called for each hammer blow. */
   onHammer: ((x: number, z: number) => void) | null = null;
+  /** Trees marked for felling, and what to do when one comes down. */
+  readonly markedTrees = new Set<THREE.Vector2>();
+  onFelled: ((tree: THREE.Vector2) => void) | null = null;
+  /** Marked trees nobody found a way to, until the map changes. */
+  private readonly lostTrees = new Set<THREE.Vector2>();
   onCrewOnSite: ((citizenIds: number[]) => void) | null = null;
   private readonly shoe = new THREE.SphereGeometry(0.1, 8, 6);
   private readonly faceDetail = new THREE.SphereGeometry(0.022, 8, 6);
@@ -230,7 +248,7 @@ export class Residents {
           : person.visit.type === "work" ? { buildingId: state.placed[person.visit.buildingIndex].id, profession: state.placed[person.visit.buildingIndex].type }
           : { buildingId: state.placed[person.visit.buildingIndex].id, need: person.visit.need } : null,
         // Beats are not saved: an officer out on one heads home after loading.
-        path: person.beat.length ? null : pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding,
+        path: person.beat.length || person.felling ? null : pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding,
         retreating: person.beat.length ? false : person.retreating,
       })),
       officers: Array.from(this.officers, ([orderId, { person, retry }]) => ({
@@ -451,6 +469,7 @@ export class Residents {
       if (hair) hair.material = stage === "elder" ? this.grayHairMaterial : this.hairMaterial;
       if (routeChanged) {
         person.stepOut = null;
+        person.felling = null;
         person.beat = [];
         person.path = null;
         person.avoiding = false;
@@ -633,6 +652,28 @@ export class Residents {
     person.wait = Math.max(person.wait, seconds);
   }
 
+  /** What the people out and about near a spot are craving. */
+  cravingsAround(state: GameSnapshot, x: number, z: number, reach: number): Map<THREE.Object3D, Craving> {
+    const found = new Map<THREE.Object3D, Craving>();
+    for (const person of this.people) {
+      const { position, visible } = person.model;
+      if (!visible || person.arrow.visible || person.tag.visible || Math.hypot(position.x - x, position.z - z) > reach) continue;
+      const craving = citizenCraving(state, person.model.userData.citizenId)
+        // Otherwise content, on the way home.
+        ?? (person.working === null && !person.chopping && (person.step === 0 || person.step === 2) ? "rest" : null);
+      if (craving) found.set(person.model, craving);
+    }
+    return found;
+  }
+
+  /** The figure of someone out in the open, and the building anyone else is in. */
+  whereabouts(citizenId: number): THREE.Object3D | null {
+    const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
+    if (!person || (person.plan.home === null && !person.detained)) return null;
+    for (const officer of this.officers.values()) if (officer.staff === citizenId) return officer.person.model;
+    return person.model.visible ? person.model : person.inside === null ? null : this.buildingModel(person.inside);
+  }
+
   positionOf(citizenId: number): THREE.Vector3 | null {
     const person = this.people.find((entry) => entry.model.userData.citizenId === citizenId);
     if (!person || (person.plan.home === null && !person.detained)) return null;
@@ -713,13 +754,14 @@ export class Residents {
       if (person.working !== null && !this.siteActive(state, person.working)) person.wait = 0;
       if (person.wait > 0) {
         person.wait = Math.max(0, person.wait - delta);
-        if (person.working !== null && person.approach) this.stepUpToSite(person, delta);
-        else if (person.working !== null) this.swingHammer(person, delta);
+        if (person.approach) this.stepUpToSite(person, delta);
+        else if (person.working !== null || person.chopping) this.swingHammer(person, delta);
         else if (person.protesting) this.chant(person, delta);
         else person.limbs.forEach((limb) => { limb.rotation.x = 0; });
         return;
       }
       if (person.working !== null) this.stopWorking(person);
+      if (person.chopping) this.fell(person);
       if (person.stepOut) { this.stepIntoOpen(person, delta); return; }
       if (person.protesting) person.protesting = false;
       // The placard goes everywhere with a marcher until the unrest is over.
@@ -749,9 +791,12 @@ export class Residents {
       const stop = person.beat.length ? person.beat[0] : null;
       if (stop !== null) route[person.step] = stop;
       if (person.path === null) {
+        const looking = person.step === 1 && site === null && school === null && march === null;
+        person.felling = looking && this.fells(state, person, work) ? this.nearestMarked(person) : null;
+        const tree = person.felling;
         const buildingIndex = route[person.step];
-        const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
-        if (!roaming && person.unreachable.has(buildingIndex)) {
+        const roaming = !tree && ((person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null));
+        if (!tree && !roaming && person.unreachable.has(buildingIndex)) {
           if (stop !== null) { person.beat.shift(); return; }
           person.step = (person.step + 1) % route.length;
           person.wait = 1;
@@ -759,7 +804,7 @@ export class Residents {
         }
         const building = state.placed[buildingIndex];
         const definition = buildings.find((item) => item.id === building.type)!;
-        const bounds = this.bounds[buildingIndex];
+        const bounds = tree ? treeBounds(tree) : this.bounds[buildingIndex];
         const min = this.tileAt(bounds.minX, bounds.minZ);
         const max = this.tileAt(bounds.maxX, bounds.maxZ);
         const goals: GridTile[] = [];
@@ -835,6 +880,11 @@ export class Residents {
               person.wait = 0.4 + this.random() * 0.4;
               return;
             }
+          } else if (tree) {
+            this.lostTrees.add(tree);
+            person.felling = null;
+            person.wait = 0.5;
+            return;
           } else {
             if (!roaming && this.reachableFromTown(state, buildingIndex)) {
               // Others can get there, so it is this person who is cut off: bring them back to town.
@@ -898,6 +948,18 @@ export class Residents {
               person.wait = 2 + this.random() * 2;
               person.model.rotation.y = this.siteFacing(this.bounds[stop], person.model.position);
               this.onPatrol?.(state.placed[stop].id);
+              return;
+            }
+            if (person.felling) {
+              const tree = person.felling;
+              person.felling = null;
+              person.avoiding = false;
+              if (!this.markedTrees.has(tree)) return;
+              person.chopping = tree;
+              person.hammer.visible = true;
+              person.wait = 5 + this.random() * 2;
+              const away = Math.hypot(person.model.position.x - tree.x, person.model.position.z - tree.y) || 1;
+              person.approach = { x: tree.x + (person.model.position.x - tree.x) / away * 1.2, z: tree.y + (person.model.position.z - tree.y) / away * 1.2 };
               return;
             }
             const roaming = (person.step === 1 && work === null && school === null && site === null && march === null) || (person.step === 3 && service === null);
@@ -974,6 +1036,34 @@ export class Residents {
     return events;
   }
 
+  /** Laborers fell marked trees between jobs; on an island without an office, whoever is idle does. */
+  private fells(state: GameSnapshot, person: Resident, work: number | null): boolean {
+    if (!this.markedTrees.size || person.felled >= 4) return false;
+    if (work !== null) return state.placed[work].type === "construction-office" && !state.placed[work].underConstruction;
+    return !state.placed.some((building) => building.type === "construction-office" && !building.underConstruction)
+      && citizenLifeStage(state, person.model.userData.citizenId) === "adult";
+  }
+
+  private nearestMarked(person: Resident): THREE.Vector2 | null {
+    const taken = new Set(this.people.flatMap((other) => other === person ? [] : [other.felling, other.chopping]));
+    let best: THREE.Vector2 | null = null;
+    let nearest = Infinity;
+    for (const tree of this.markedTrees) {
+      const distance = Math.hypot(tree.x - person.model.position.x, tree.y - person.model.position.z);
+      if (distance < nearest && !taken.has(tree) && !this.lostTrees.has(tree)) { best = tree; nearest = distance; }
+    }
+    return best;
+  }
+
+  /** The tree comes down; after a few of them the laborer goes home for a while. */
+  private fell(person: Resident) {
+    const tree = person.chopping!;
+    this.stopWorking(person);
+    person.felled++;
+    if (person.felled >= 4) { person.step = 2; person.felled = 0; }
+    if (this.markedTrees.has(tree)) this.onFelled?.(tree);
+  }
+
   /** Whether a building still has construction or demolition work left. */
   private siteActive(state: GameSnapshot, index: number): boolean {
     const building = state.placed[index];
@@ -1023,7 +1113,8 @@ export class Residents {
     }
     if (distance - step <= 0.001) {
       person.approach = null;
-      person.model.rotation.y = this.siteFacing(this.bounds[person.working!], position);
+      person.model.rotation.y = person.chopping ? Math.atan2(person.chopping.x - position.x, person.chopping.y - position.z)
+        : this.siteFacing(this.bounds[person.working!], position);
       this.indexPerson(person);
     }
   }
@@ -1089,6 +1180,7 @@ export class Residents {
   private stopWorking(person: Resident) {
     person.working = null;
     person.approach = null;
+    person.chopping = null;
     person.hammer.visible = false;
     person.limbs.forEach((limb) => { limb.rotation.x = 0; });
   }
@@ -1483,8 +1575,22 @@ export class Residents {
   /** Forget cached walkability after the ground under some tiles was graded. */
   invalidateTerrain() {
     this.townRoutes.clear();
+    this.lostTrees.clear();
     this.terrain.clear();
     this.walkTiles.clear();
+  }
+
+  /** Open ground again where a tree stood. */
+  treeGone(tree: THREE.Vector2) {
+    this.markedTrees.delete(tree);
+    this.lostTrees.delete(tree);
+    const forget = (tiles: Map<string, boolean>, size: number, reach: number) => {
+      const x = Math.floor(tree.x / size);
+      const z = Math.floor(tree.y / size);
+      for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) tiles.delete(`${x + dx},${z + dz}`);
+    };
+    forget(this.terrain, GRID_TILE_SIZE, 1);
+    forget(this.walkTiles, WALK_TILE_SIZE, 4);
   }
 
   private indexPerson(person: Resident) {
@@ -1521,7 +1627,7 @@ export class Residents {
     const key = `${tile.x},${tile.z}`;
     if (!this.terrain.has(key)) {
       const footprint = { minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 };
-      const tree = this.trees.some((position) => footprintIntersectsCircle(footprint, position.x, position.y, 0.7));
+      const tree = this.trees.some((position) => footprintIntersectsCircle(footprint, position.x, position.y, TREE_CLEARANCE));
       const center = { x: (tile.x + 0.5) * GRID_TILE_SIZE, z: (tile.z + 0.5) * GRID_TILE_SIZE };
       const samples = [[0, 0], [-2, -2], [-2, 2], [2, -2], [2, 2]];
       const dry = samples.every(([x, z]) => {
@@ -1799,6 +1905,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, felling: null, chopping: null, felled: 0, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
   }
 }

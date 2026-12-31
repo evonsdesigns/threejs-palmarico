@@ -5,14 +5,14 @@
  * "other", which should stay at zero.
  */
 export const ledgerCategories = [
-  "exports", "rent", "services", "media", "tourism", "interest", "grant", "aid", "buildings",
+  "exports", "docking", "rent", "services", "media", "tourism", "interest", "grant", "aid", "buildings",
   "construction", "upkeep", "payroll", "imports", "edicts", "security", "recruitment", "raids", "storms", "swiss", "other",
 ] as const;
 export type LedgerCategory = typeof ledgerCategories[number];
 export type LedgerEntries = Partial<Record<LedgerCategory, number>>;
 
 export const ledgerLabels: Record<LedgerCategory, string> = {
-  exports: "Exports", rent: "Rent", services: "Service visits", media: "Broadcasts and papers", tourism: "Tourism", interest: "Bank income",
+  exports: "Exports", docking: "Docking fees", rent: "Rent", services: "Service visits", media: "Broadcasts and papers", tourism: "Tourism", interest: "Bank income",
   grant: "Monthly grant", aid: "Aid and trade deals", buildings: "Markets, ranches and other buildings",
   construction: "Construction and upgrades", upkeep: "Building upkeep", payroll: "Wages", imports: "Imports",
   edicts: "Edicts and orders", security: "Policy costs per resident and guard", recruitment: "Overseas recruitment",

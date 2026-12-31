@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildings, GameState } from "../src/logic/game.ts";
 import { currentMonthIndex } from "../src/logic/edicts.ts";
-import { electionSupport, electionVote, eligibleElectionOpponent } from "../src/logic/elections.ts";
+import { defeatReport, electionSupport, electionVote, eligibleElectionOpponent } from "../src/logic/elections.ts";
 import { factionIds } from "../src/logic/island.ts";
 
 function island() {
@@ -249,4 +249,23 @@ test("another defeat on election day cannot be overwritten by an election victor
   const before = defeated.getSnapshot();
   assert.match(defeated.issueEdict("early-elections"), /marines have landed/i);
   assert.equal(defeated.getSnapshot(), before);
+});
+
+test("a lost election is explained by what those who voted against were upset about", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", population: 30 });
+  game.setSimulationModifiers({ approvalModifier: -60, populationGrowthMultiplier: 0 });
+  assert.equal(game.issueEdict("early-elections"), null);
+  finish(game, "fair");
+  const state = game.getSnapshot();
+  assert.equal(state.lastElectionResult.won, false);
+  const report = defeatReport(state);
+  assert.ok(report.opponents > report.voters / 2);
+  assert.ok(report.reasons.length > 0 && report.reasons.length <= 5);
+  // Hardly anyone found food or a decent home here.
+  assert.ok(report.reasons.some((reason) => /hungry|homes/.test(reason.text)), JSON.stringify(report));
+  for (const [index, reason] of report.reasons.entries()) {
+    assert.ok(reason.voters <= report.opponents);
+    if (index) assert.ok(reason.voters <= report.reasons[index - 1].voters, "most shared first");
+  }
 });

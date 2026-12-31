@@ -1,5 +1,5 @@
 import PlaceNames, { namePlace } from "./PlaceNames";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import Minimap from "./minimap/Minimap";
 import StatsPanel from "./stats/StatsPanel";
@@ -7,6 +7,7 @@ import ActionHud, { type ActionMenu } from "./action-hud/ActionHud";
 import GameMenu from "./GameMenu";
 import NotificationsPanel from "./notifications/NotificationsPanel";
 import { buildings, game, gameSpeeds, type GameSpeed } from "../logic/game";
+import type { AlmanacPage } from "./Almanac";
 import { shortcutList, typingTarget } from "./shortcuts";
 import { edictDefinitions } from "../logic/edicts";
 import ElectionPanel from "./ElectionPanel";
@@ -24,12 +25,14 @@ const StatusLine: React.FC = () => {
   const [selected, targetingEdict, inspectedType, inspectedCitizen, inspectedTourist, placementSurvey] = useGame((state) => [
     state.selected, state.targetingEdict, state.inspectedBuilding === null ? null : state.placed[state.inspectedBuilding].type,
     state.inspectedCitizen, state.inspectedTourist, state.placementSurvey] as const);
+  const clearing = useSyncExternalStore(GameScene.instance.onClearingTrees, () => GameScene.instance.clearingTrees);
   const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
   const building = buildings.find((item) => item.id === selected);
   const inspectedName = inspectedType === null ? null : buildings.find((item) => item.id === inspectedType)!.name;
   return (
     <Box component="div" className="hud-status" role="status" aria-label="Building selection">
-      {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
+      {clearing ? "Drag over trees to mark them for felling, Shift-drag to unmark · Esc cancels"
+        : targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
         : building ? `${building.name} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
         : inspectedName ? `${inspectedName} · Building details · Esc to close`
         : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
@@ -42,6 +45,31 @@ const StatusLine: React.FC = () => {
 const HUD: React.FC = () => {
   const [gameMenuOpen, setGameMenuOpen] = useState(false);
   const [selectedMenu, setSelectedMenu] = useState<ActionMenu>("build");
+  const [almanacPage, setAlmanacPage] = useState<AlmanacPage>("overview");
+  const openAlmanac = (page: AlmanacPage) => {
+    game.inspectBuilding(null);
+    setAlmanacPage(page);
+    setSelectedMenu("viewMenu");
+  };
+  // Each January the almanac opens by itself, once the player has nothing else in hand.
+  useEffect(() => {
+    let year = game.getSnapshot().year;
+    let due = false;
+    const unsubscribe = game.subscribe(() => {
+      const state = game.getSnapshot();
+      if (state.year !== year) {
+        due = state.year === year + 1 && state.month === 1;
+        year = state.year;
+      }
+      const busy = state.selected || state.targetingEdict || state.inspectedBuilding !== null || state.inspectedCitizen !== null
+        || state.inspectedTourist !== null || GameScene.instance.clearingTrees || typingTarget(document.activeElement);
+      if (!due || busy || state.gameOver) return;
+      due = false;
+      setAlmanacPage("overview");
+      setSelectedMenu("viewMenu");
+    });
+    return () => { unsubscribe(); };
+  }, []);
   const [helpOpen, setHelpOpen] = useState(false);
   // Keyboard shortcuts (listed in shortcuts.ts); the scene keeps its own keys for grids and rotation.
   useEffect(() => {
@@ -147,8 +175,8 @@ const HUD: React.FC = () => {
         <dl>{shortcutList.map((entry) => <React.Fragment key={entry.keys}><dt>{entry.keys}</dt><dd>{entry.action}</dd></React.Fragment>)}</dl>
         <small>Click or press H to close.</small>
       </section>}
-      <StatsPanel onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
-      <ActionHud selectedMenu={selectedMenu} onSelectMenu={setSelectedMenu} />
+      <StatsPanel onAlmanac={openAlmanac} onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
+      <ActionHud selectedMenu={selectedMenu} onSelectMenu={setSelectedMenu} almanacPage={almanacPage} onAlmanacPage={setAlmanacPage} />
       {gameMenuOpen && <GameMenu onClose={closeGameMenu}
         onAlmanac={() => { closeGameMenu(); game.inspectBuilding(null); setSelectedMenu("viewMenu"); }}
         autosaveEnabled={autosaveEnabled} onAutosaveChange={(enabled) => {
