@@ -742,6 +742,10 @@ lookups are cached, with invalidation when terrain, buildings or snapshots chang
 Citizen and election inspectors plan only their displayed citizen's service trip.
 Simulation frequency and visual detail are unchanged.
 
+Building pictures share one renderer and are drawn one at a time in idle moments after
+loading, so build tabs open with them ready. HUD parts read only what they show through
+`useGame` (`src/hud/use-game.ts`), so an update of the game does not redraw the whole HUD.
+
 Run the synthetic CPU benchmark with:
 
 ```sh

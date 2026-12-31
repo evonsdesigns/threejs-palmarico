@@ -1,30 +1,5 @@
 import React from "react";
-import { ToggleButton, ToggleButtonGroup, Tooltip } from "@mui/material";
-
-const tropicoButton = {
-  background: 'linear-gradient(to bottom, #e0d8b0 0%, #c8c090 100%)',
-  color: '#4a4a4a',
-  border: '1px solid #a09870',
-  boxShadow: 'inset 0 0 5px rgba(0,0,0,0.2), 2px 2px 5px rgba(0,0,0,0.2)',
-  textShadow: '1px 1px 0 rgba(255,255,255,0.3)',
-  fontWeight: 700,
-  borderRadius: 2,
-  fontSize: '10px',
-  '&:hover': {
-    filter: 'brightness(1.05)',
-    transform: 'translateY(-1px)',
-  },
-  '&:active': {
-    transform: 'translateY(0)',
-    boxShadow: 'inset 0 0 8px rgba(0,0,0,0.3)',
-  },
-};
-
-const subMenuStyles = {
-  fontSize: 16,
-  px: 1.75,
-  py: 0
-};
+import "./build-tiles.css";
 
 interface MenuBuildSubMenuProps {
   subMenu: BuildMenuSubMenuId | null;
@@ -63,51 +38,15 @@ const menus: BuildMenuSubMenuItem[] = [
   { id: BuildMenuSubMenuId.Landscape, label: 'Landscape', icon: '🌴' }
 ]
 
-const MenuBuildSubMenu = (props: MenuBuildSubMenuProps) => {
-  const { subMenu, setSubMenu } = props;
-
-  const handleSubMenuChange = (_event: React.MouseEvent<HTMLElement>, newSubMenu: BuildMenuSubMenuId | null) => {
-    if (newSubMenu !== null) {
-      setSubMenu(newSubMenu);
-    }
-  };
-
-  return (
-    <>
-      <ToggleButtonGroup
-        value={subMenu}
-        exclusive
-        onChange={handleSubMenuChange}
-        aria-label="text alignment"
-        sx={{
-          alignItems: 'center',
-          height: 48,
-          flexShrink: 0,
-          maxWidth: '100%',
-          overflowX: 'auto',
-        }}
-      >
-        {menus.map((menu) => (
-            <Tooltip key={menu.id} title={menu.label} placement="top">
-              <ToggleButton
-                value={menu.id}
-                aria-label={menu.label}
-                sx={{
-                  ...tropicoButton,
-                  ...subMenuStyles,
-                  background: subMenu === menu.id ? '#e0b84c' : tropicoButton.background,
-                  color: subMenu === menu.id ? '#222' : tropicoButton.color,
-                  boxShadow: 'none',
-                  border: 'none',
-                }}
-              >
-                {menu.icon}
-              </ToggleButton>
-            </Tooltip>
-        ))}
-      </ToggleButtonGroup>
-    </>
-  );
-};
+const MenuBuildSubMenu: React.FC<MenuBuildSubMenuProps> = ({ subMenu, setSubMenu }) => (
+  <div className="build-tabs" role="group" aria-label="Building types">
+    {menus.map((menu) => (
+      <button key={menu.id} type="button" className="build-tab" aria-label={menu.label} title={menu.label}
+        aria-pressed={subMenu === menu.id} onClick={() => setSubMenu(menu.id)}>
+        {menu.icon}
+      </button>
+    ))}
+  </div>
+);
 
 export default MenuBuildSubMenu;

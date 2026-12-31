@@ -1,5 +1,5 @@
 import PlaceNames, { namePlace } from "./PlaceNames";
-import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Minimap from "./minimap/Minimap";
 import StatsPanel from "./stats/StatsPanel";
@@ -15,7 +15,29 @@ import { launch } from "../scene/launch";
 import GameScene from "../scene/GameScene";
 import { currentMonthIndex } from "../logic/edicts";
 import { writeSave } from "../logic/save-storage";
+import { useGame } from "./use-game";
+import { warmThumbnails } from "./action-hud/building-thumbnails";
 import "./hud-frame.css";
+
+/** What is selected, along the bottom edge. */
+const StatusLine: React.FC = () => {
+  const [selected, targetingEdict, inspectedType, inspectedCitizen, inspectedTourist, placementSurvey] = useGame((state) => [
+    state.selected, state.targetingEdict, state.inspectedBuilding === null ? null : state.placed[state.inspectedBuilding].type,
+    state.inspectedCitizen, state.inspectedTourist, state.placementSurvey] as const);
+  const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
+  const building = buildings.find((item) => item.id === selected);
+  const inspectedName = inspectedType === null ? null : buildings.find((item) => item.id === inspectedType)!.name;
+  return (
+    <Box component="div" className="hud-status" role="status" aria-label="Building selection">
+      {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
+        : building ? `${building.name} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
+        : inspectedName ? `${inspectedName} · Building details · Esc to close`
+        : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
+        : inspectedTourist !== null ? `Tourist #${inspectedTourist} · Tourist details · Esc to close`
+        : "Select a building to build"}
+    </Box>
+  );
+};
 
 const HUD: React.FC = () => {
   const [gameMenuOpen, setGameMenuOpen] = useState(false);
@@ -101,28 +123,19 @@ const HUD: React.FC = () => {
     });
     return () => { active = false; unsubscribe(); };
   }, [autosaveEnabled]);
-  const { selected, targetingEdict, inspectedBuilding, inspectedCitizen, inspectedTourist, placed, gameOver, placementSurvey } = useSyncExternalStore(game.subscribe, game.getSnapshot);
+  const gameOver = useGame((state) => state.gameOver);
+  useEffect(() => warmThumbnails(), []);
   useEffect(() => {
     if (gameOver) {
       game.inspectBuilding(null);
       setGameMenuOpen(true);
     }
   }, [gameOver]);
-  const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
-  const building = buildings.find((item) => item.id === selected);
-  const inspectedName = inspectedBuilding === null ? null : buildings.find((item) => item.id === placed[inspectedBuilding].type)!.name;
   return (
     <Box className="hud-interface" sx={{ width: '100vw', height: '100vh', pointerEvents: 'none', position: 'fixed', top: 0, left: 0, zIndex: 10 }}>
       <PlaceNames />
       <div className="hud-foundation" aria-hidden="true" />
-      <Box component="div" className="hud-status" role="status" aria-label="Building selection">
-        {targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
-          : building ? `${building.name} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
-          : inspectedName ? `${inspectedName} · Building details · Esc to close`
-          : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
-          : inspectedTourist !== null ? `Tourist #${inspectedTourist} · Tourist details · Esc to close`
-          : "Select a building to build"}
-      </Box>
+      <StatusLine />
       <Minimap />
       {launch.scenario && <ScenarioPanel scenario={launch.scenario} />}
       <NotificationsPanel />

@@ -1,4 +1,4 @@
-import React, { useEffect, useSyncExternalStore } from "react";
+import React, { useEffect } from "react";
 import Paper from "@mui/material/Paper";
 import MenuBuild from "./MenuBuild";
 import { Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
@@ -8,6 +8,7 @@ import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
 import TouristDetails from "../TouristDetails";
 import { game } from "../../logic/game";
+import { useGame } from "../use-game";
 import { sound } from "../../sound/game-sound";
 import "../almanac.css";
 
@@ -17,8 +18,7 @@ const ActionHud: React.FC<{
   selectedMenu: ActionMenu;
   onSelectMenu: (menu: ActionMenu) => void;
 }> = ({ selectedMenu, onSelectMenu }) => {
-  const { inspectedBuilding, inspectedCitizen, inspectedTourist } = useSyncExternalStore(game.subscribe, game.getSnapshot);
-  const inspecting = inspectedBuilding !== null || inspectedCitizen !== null || inspectedTourist !== null;
+  const inspecting = useGame((state) => state.inspectedBuilding !== null || state.inspectedCitizen !== null || state.inspectedTourist !== null);
   const reading = selectedMenu === "viewMenu" && !inspecting;
   useEffect(() => {
     if (!reading) return;

@@ -1,18 +1,16 @@
 import * as THREE from "three";
-import { BuildingType } from "../../logic/game";
+import { buildings, type BuildingType } from "../../logic/game";
 import type { Rotation } from "../../logic/grid";
 import { createBuilding } from "../../scene/buildings";
 
 const cache = new Map<string, string>();
 const key = (type: BuildingType, rotation: Rotation) => `${type}:${rotation}`;
 
-/** Menu images, each drawn at the building's remembered placement rotation. */
-export function buildingThumbnails(types: readonly BuildingType[], rotations: Partial<Record<BuildingType, Rotation>> = {}): Map<BuildingType, string> {
-  const rotationOf = (type: BuildingType) => rotations[type] ?? 0;
-  const result = () => new Map(types.map((type) => [type, cache.get(key(type, rotationOf(type)))!]));
-  const missing = Array.from(new Set(types)).filter((type) => !cache.has(key(type, rotationOf(type))));
-  if (!missing.length) return result();
-
+// One renderer for every picture: starting one takes far longer than drawing with it.
+let studio: { renderer: THREE.WebGLRenderer; scene: THREE.Scene } | null = null;
+function openStudio() {
+  if (studio && !studio.renderer.getContext().isContextLost()) return studio;
+  studio?.renderer.dispose();
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(180, 120);
   renderer.setClearColor(0x000000, 0);
@@ -21,36 +19,84 @@ export function buildingThumbnails(types: readonly BuildingType[], rotations: Pa
   const sun = new THREE.DirectionalLight(0xffffff, 1.5);
   sun.position.set(20, 40, 30);
   scene.add(sun);
+  return studio = { renderer, scene };
+}
 
+/** The menu picture of a building turned this way, if it has been drawn. */
+export const drawnThumbnail = (type: BuildingType, rotation: Rotation = 0) => cache.get(key(type, rotation));
+
+/** The menu picture of a building, drawn now if need be. */
+export function buildingThumbnail(type: BuildingType, rotation: Rotation = 0): string {
+  const drawn = drawnThumbnail(type, rotation);
+  if (drawn) return drawn;
+  const { renderer, scene } = openStudio();
+  const model = createBuilding(type);
+  model.rotation.y = rotation * Math.PI / 2;
+  scene.add(model);
   try {
-    for (const type of missing) {
-      const model = createBuilding(type);
-      model.rotation.y = rotationOf(type) * Math.PI / 2;
-      scene.add(model);
-      try {
-        model.updateMatrixWorld(true);
-        const bounds = new THREE.Box3().setFromObject(model);
-        const size = bounds.getSize(new THREE.Vector3());
-        const center = bounds.getCenter(new THREE.Vector3());
-        const height = Math.max((size.x + size.z) * 0.8 / 1.5, (size.x + size.z) * 0.38 + size.y * 0.85) * 1.1;
-        const camera = new THREE.OrthographicCamera(-height * 0.75, height * 0.75, height / 2, -height / 2, 0.1, 200);
-        camera.position.copy(center).add(new THREE.Vector3(40, 50, 40));
-        camera.lookAt(center);
-        renderer.render(scene, camera);
-        cache.set(key(type, rotationOf(type)), renderer.domElement.toDataURL("image/png"));
-      } finally {
-        scene.remove(model);
-        model.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            child.geometry.dispose();
-            const materials = Array.isArray(child.material) ? child.material : [child.material];
-            materials.forEach((material) => material.dispose());
-          }
-        });
-      }
-    }
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const height = Math.max((size.x + size.z) * 0.8 / 1.5, (size.x + size.z) * 0.38 + size.y * 0.85) * 1.1;
+    const camera = new THREE.OrthographicCamera(-height * 0.75, height * 0.75, height / 2, -height / 2, 0.1, 200);
+    camera.position.copy(center).add(new THREE.Vector3(40, 50, 40));
+    camera.lookAt(center);
+    renderer.render(scene, camera);
+    const image = renderer.domElement.toDataURL("image/png");
+    cache.set(key(type, rotation), image);
+    return image;
   } finally {
-    renderer.dispose();
+    scene.remove(model);
+    model.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.forEach((material) => material.dispose());
+      }
+    });
   }
-  return result();
+}
+
+const whenIdle = (work: () => void): (() => void) => {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(work, { timeout: 1000 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(work, 60);
+  return () => clearTimeout(id);
+};
+
+/** Draws a picture that is likely to be wanted next. */
+export function prepareThumbnail(type: BuildingType, rotation: Rotation): () => void {
+  if (drawnThumbnail(type, rotation)) return () => {};
+  return whenIdle(() => {
+    try {
+      buildingThumbnail(type, rotation);
+    } catch (error) {
+      // The menu itself reports pictures that cannot be drawn.
+      console.error("Unable to draw a building picture ahead of time:", error);
+    }
+  });
+}
+
+/** Draws every building's picture in spare moments, one at a time, so menus open with them ready. */
+export function warmThumbnails(): () => void {
+  const waiting = buildings.map((item) => item.id);
+  let cancel = () => {};
+  const next = () => {
+    let type = waiting.shift();
+    while (type && drawnThumbnail(type)) type = waiting.shift();
+    if (!type) return;
+    try {
+      buildingThumbnail(type);
+    } catch (error) {
+      // The menu itself reports pictures that cannot be drawn.
+      console.error("Unable to draw building pictures ahead of time:", error);
+      return;
+    }
+    cancel = whenIdle(next);
+  };
+  cancel = whenIdle(next);
+  return () => cancel();
 }
