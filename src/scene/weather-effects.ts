@@ -3,6 +3,7 @@ import type { GameSnapshot } from "../logic/game";
 import { currentMonthIndex } from "../logic/edicts";
 import { currentWeather, type WeatherKind } from "../logic/weather";
 import { treeWind } from "./palms";
+import { crowdLayer } from "./crowd";
 
 /** How hard it rains, how dark the clouds are, how strong the wind is and how parched the land, each 0–1. */
 export interface WeatherLevels { rain: number; cloud: number; wind: number; drought: number }
@@ -122,6 +123,8 @@ export function setStormDamage(model: THREE.Object3D, damaged: boolean, width: n
   group.name = "storm-damage";
   const inverse = model.matrixWorld.clone().invert();
   const ray = new THREE.Raycaster();
+  // Buildings drawn in batches keep their own parts on this layer.
+  ray.layers.enable(crowdLayer);
   const span = Math.min(width, depth);
   /** The topmost part of the building at this spot. */
   const surface = (x: number, z: number) => {

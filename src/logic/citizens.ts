@@ -63,8 +63,26 @@ export function citizenOrderBlock(state: GameSnapshot, order: CitizenOrder): "wa
 /** Every island is founded in January 1950. */
 const foundingMonth = 1950 * 12;
 
+const present = new WeakMap<object, Set<number>>();
+const settled = new WeakMap<GameSnapshot, Map<number, ReturnType<typeof rateCitizen>>>();
+/** Marks a snapshot as final, so each citizen on it need only be rated once. */
+export function settleRatings(state: GameSnapshot) {
+  settled.set(state, new Map());
+}
+
+/** How a citizen is faring and what they think of El Presidente, or null if they are not on the island. */
 export function citizenStatus(state: GameSnapshot, citizenId: number) {
-  if (!state.citizenIds.includes(citizenId)) return null;
+  const ratings = settled.get(state);
+  if (!ratings) return rateCitizen(state, citizenId);
+  let status = ratings.get(citizenId);
+  if (status === undefined) ratings.set(citizenId, status = rateCitizen(state, citizenId));
+  return status;
+}
+
+function rateCitizen(state: GameSnapshot, citizenId: number) {
+  let islanders = present.get(state.citizenIds);
+  if (!islanders) present.set(state.citizenIds, islanders = new Set(state.citizenIds));
+  if (!islanders.has(citizenId)) return null;
   const month = currentMonthIndex(state);
   const effects = state.activeEdicts.filter((entry) => entry.citizenId === citizenId);
   const bribe = effects.find((entry) => entry.id === "bribe");

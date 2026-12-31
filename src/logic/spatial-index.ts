@@ -49,6 +49,20 @@ export class SpatialIndex<T> {
     this.ranges.delete(item);
   }
 
+  get size() {
+    return this.ranges.size;
+  }
+
+  /** Goes over the items around a point; an item spanning several cells may come up more than once. */
+  visit(x: number, z: number, radius: number, see: (item: T) => void) {
+    const maxX = Math.floor((x + radius) / this.cellSize);
+    const minZ = Math.floor((z - radius) / this.cellSize);
+    const maxZ = Math.floor((z + radius) / this.cellSize);
+    for (let cx = Math.floor((x - radius) / this.cellSize); cx <= maxX; cx++) {
+      for (let cz = minZ; cz <= maxZ; cz++) this.cells.get(cellKey(cx, cz))?.forEach(see);
+    }
+  }
+
   query(bounds: WalkBounds): Set<T> {
     const range = this.cellRange(bounds);
     if ((range.maxX - range.minX + 1) * (range.maxZ - range.minZ + 1) > this.ranges.size) {

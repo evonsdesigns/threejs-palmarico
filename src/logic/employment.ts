@@ -1,4 +1,4 @@
-import { definitionOf, effectOf } from "./building-form";
+import { definitionOf, effectOf, siteOf } from "./building-form";
 import { type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import type { CitizenEducation, CitizenProfile } from "./citizen-profiles";
 import { currentMonthIndex } from "./edicts";
@@ -116,7 +116,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
     || state.prisoners.some((entry) => entry.citizenId === citizenId) || !canWork(state, citizenId)) return null;
   const workplace = state.citizenWorkplaces[citizenId];
   if (workplace === null) return 20;
-  const building = state.placed.find((building) => building.id === workplace);
+  const building = siteOf(state.placed, workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * buildingWage(building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
   return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + cabaretSatisfaction(state, citizenId, building.type) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
@@ -214,22 +214,22 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
   }));
   const candidates = state.citizenIds.slice().sort((a, b) =>
     educationRank[state.citizenProfiles[b].education] - educationRank[state.citizenProfiles[a].education] || a - b);
-  const score = (id: number, building: GameSnapshot["placed"][number]) => {
-    const home = homeByCitizen.get(id);
-    const distance = home ? Math.hypot(building.x - home.x, building.z - home.z) : 0;
-    return buildingWage(building) * 4 + (effectOf(building).quality ?? 40) * 0.02 - distance / 40;
-  };
-  const employers = state.placed.filter((building) => isOpen(building) && limit(building) > 0);
+  const appeal = (building: GameSnapshot["placed"][number]) => buildingWage(building) * 4 + (effectOf(building).quality ?? 40) * 0.02;
+  const score = (building: GameSnapshot["placed"][number], appeal: number, home: { x: number; z: number } | null | undefined) =>
+    appeal - (home ? Math.hypot(building.x - home.x, building.z - home.z) : 0) / 40;
+  const employers = state.placed.filter((building) => isOpen(building) && limit(building) > 0)
+    .map((building) => ({ building, limit: limit(building), appeal: appeal(building) }));
   const recruit = (id: number) => {
     if (!canStart(id)) return;
     const workplace = workplaces[id];
     const current = workplace === null ? undefined : sites.get(workplace);
     let best = current;
-    let bestScore = current ? score(id, current) + 1 : -Infinity;
-    for (const building of employers) {
-      if ((counts.get(building.id) ?? 0) >= limit(building) || !qualifies(id, building)) continue;
-      const value = score(id, building);
-      if (value > bestScore) { best = building; bestScore = value; }
+    const home = homeByCitizen.get(id);
+    let bestScore = current ? score(current, appeal(current), home) + 1 : -Infinity;
+    for (const { building, limit, appeal } of employers) {
+      if ((counts.get(building.id) ?? 0) >= limit) continue;
+      const value = score(building, appeal, home);
+      if (value > bestScore && qualifies(id, building)) { best = building; bestScore = value; }
     }
     if (!best || best === current) return;
     if (current) counts.set(current.id, counts.get(current.id)! - 1);

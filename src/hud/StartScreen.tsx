@@ -1,6 +1,7 @@
 import React from "react";
 import ScenarioPicker from "./ScenarioPicker";
 import { scenarioUrl } from "../logic/scenarios";
+import { startAt } from "../logic/resume";
 import "./start-screen.css";
 
 /** Shown before any island is built, when no scenario has been chosen. */
@@ -12,14 +13,14 @@ const StartScreen: React.FC = () => (
       <button type="button" className="start-screen__quick" onClick={() => {
         const url = new URL(window.location.href);
         url.search = "?normal-start";
-        window.location.assign(url.href);
+        startAt(url.href);
       }}>Generated island: start right away</button>
       <button type="button" className="start-screen__quick" onClick={() => {
         const url = new URL(window.location.href);
         url.search = "?editor";
-        window.location.assign(url.href);
+        startAt(url.href);
       }}>Island editor</button>
-      <ScenarioPicker onPick={(scenario) => window.location.assign(scenarioUrl(scenario.id, window.location.href))} />
+      <ScenarioPicker onPick={(scenario) => startAt(scenarioUrl(scenario.id, window.location.href))} />
     </div>
   </main>
 );

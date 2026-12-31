@@ -53,9 +53,15 @@ export function citizenPriorities(state: Pick<GameSnapshot, "citizenProfiles" | 
   return priorities;
 }
 
+// Priorities are kept from month to month, so what follows from them is too.
+const ranking = new WeakMap<object, HappinessCategory[]>();
+const serviceWeights = new WeakMap<object, Record<CitizenNeed, number>>();
+
 /** The categories a citizen weighs most, highest first. */
 export function topPriorities(priorities: Record<HappinessCategory, number>, count = 2): HappinessCategory[] {
-  return [...happinessCategories].sort((a, b) => priorities[b] - priorities[a] || happinessCategories.indexOf(a) - happinessCategories.indexOf(b)).slice(0, count);
+  let ranked = ranking.get(priorities);
+  if (!ranked) ranking.set(priorities, ranked = [...happinessCategories].sort((a, b) => priorities[b] - priorities[a] || happinessCategories.indexOf(a) - happinessCategories.indexOf(b)));
+  return ranked.slice(0, count);
 }
 
 /**
@@ -63,8 +69,12 @@ export function topPriorities(priorities: Record<HappinessCategory, number>, cou
  * levels give the same wellbeing as before, but a citizen's favourite service counts more.
  */
 export function needWeights(priorities: Record<HappinessCategory, number>): Record<CitizenNeed, number> {
+  const known = serviceWeights.get(priorities);
+  if (known) return known;
   const total = citizenNeedIds.reduce((sum, need) => sum + needImportance[need] * priorities[need], 0);
-  return Object.fromEntries(citizenNeedIds.map((need) => [need, needImportance[need] * priorities[need] / total])) as Record<CitizenNeed, number>;
+  const weights = Object.fromEntries(citizenNeedIds.map((need) => [need, needImportance[need] * priorities[need] / total])) as Record<CitizenNeed, number>;
+  serviceWeights.set(priorities, weights);
+  return weights;
 }
 
 /** Wellbeing 0–100 from service levels, weighted by personal priorities when given. */

@@ -141,7 +141,7 @@ const HUD: React.FC = () => {
       saving = true;
       queueMicrotask(async () => {
         try {
-          if (active) await writeSave("autosave", GameScene.instance.createSave());
+          if (active) await writeSave("autosave", GameScene.instance.createSave(), window.location.search);
         } catch (error) {
           game.notify(`Autosave failed; your previous save is unchanged: ${String(error)}`);
         } finally {

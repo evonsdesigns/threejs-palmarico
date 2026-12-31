@@ -20,6 +20,12 @@ function plain(material: THREE.Material | THREE.Material[]): material is THREE.M
       .every((map) => !(material as THREE.MeshStandardMaterial)[map]);
 }
 
+function flat(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, size: number): Float32Array {
+  const values = new Float32Array(attribute.count * size);
+  for (let i = 0; i < attribute.count; i++) for (let part = 0; part < size; part++) values[i * size + part] = attribute.getComponent(i, part);
+  return values;
+}
+
 function join(parts: Part[], mapped: boolean): THREE.BufferGeometry {
   let vertices = 0;
   let corners = 0;
@@ -32,20 +38,40 @@ function join(parts: Part[], mapped: boolean): THREE.BufferGeometry {
   const colors = new Float32Array(vertices * 3);
   const uvs = mapped ? new Float32Array(vertices * 2) : null;
   const index = new Uint32Array(corners);
-  const point = new THREE.Vector3();
   const turn = new THREE.Matrix3();
   let vertex = 0;
   let corner = 0;
   for (const { geometry, matrices, color } of parts) {
     const { position, normal, uv } = geometry.attributes;
+    const points = flat(position, 3);
+    const directions = flat(normal, 3);
+    const spots = uvs && uv ? flat(uv, 2) : null;
+    const { r, g, b } = color;
     for (const matrix of matrices) {
       turn.getNormalMatrix(matrix);
+      // Fields and buildings come to a hundred thousand corners, so this is written out in full.
+      const m = matrix.elements;
+      const n = turn.elements;
       for (let i = 0; i < position.count; i++) {
-        point.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(positions, (vertex + i) * 3);
-        point.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize().toArray(normals, (vertex + i) * 3);
-        color.toArray(colors, (vertex + i) * 3);
-        if (uvs && uv) { uvs[(vertex + i) * 2] = uv.getX(i); uvs[(vertex + i) * 2 + 1] = uv.getY(i); }
+        const from = i * 3;
+        const to = (vertex + i) * 3;
+        const x = points[from], y = points[from + 1], z = points[from + 2];
+        positions[to] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        positions[to + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        positions[to + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+        const nx = directions[from], ny = directions[from + 1], nz = directions[from + 2];
+        const tx = n[0] * nx + n[3] * ny + n[6] * nz;
+        const ty = n[1] * nx + n[4] * ny + n[7] * nz;
+        const tz = n[2] * nx + n[5] * ny + n[8] * nz;
+        const length = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+        normals[to] = tx / length;
+        normals[to + 1] = ty / length;
+        normals[to + 2] = tz / length;
+        colors[to] = r;
+        colors[to + 1] = g;
+        colors[to + 2] = b;
       }
+      if (uvs && spots) uvs.set(spots, vertex * 2);
       const count = (geometry.index ?? position).count;
       // A mirrored part would come out inside out.
       const mirrored = matrix.determinant() < 0;

@@ -230,6 +230,9 @@ export function avoidResidents(start: GridTile, end: GridTile, others: GridTile[
   return fraction;
 }
 
+/** How far off somebody can be and still turn a walker aside in `residentStep`: up to 5 ahead and 2 to the side. */
+export const sidestepReach = Math.hypot(5, 2);
+
 export function residentStep(
   start: GridTile, target: GridTile, distance: number, others: GridTile[],
   clear: (start: GridTile, end: GridTile) => boolean,

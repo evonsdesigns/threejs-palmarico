@@ -18,6 +18,7 @@ import { customIsland, launch } from "../scene/launch";
 import ScenarioPicker from "./ScenarioPicker";
 import { graphicsPresets, graphicsQualities, saveGraphicsQuality, type GraphicsQuality } from "../scene/graphics";
 import "./game-menu.css";
+import { markFreshStart, startAt } from "../logic/resume";
 
 type MenuPage = "main" | "settings" | "save" | "load" | "new" | "scenarios" | "restart";
 
@@ -153,7 +154,7 @@ const GameMenu: React.FC<{
               params.delete("normal-start");
               params.set("editor", "");
               url.search = params.toString();
-              window.location.assign(url.href);
+              startAt(url.href);
             }}>Island editor</button>
           </div>
           <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={onClose}>Back to island</button>
@@ -481,23 +482,23 @@ const GameMenu: React.FC<{
               const params = setupParams(setup);
               leaderParams(setup.goal === "fortune" ? { ...leader, traits: leader.traits.filter((id) => id !== "incorruptible") } : leader, params);
               url.search = params.toString().replace(/=(&|$)/g, "$1");
-              window.location.assign(url.href);
+              startAt(url.href);
             }}>Start new island</button>
             <button type="button" onClick={() => setPage("main")}>Cancel</button>
             {import.meta.env.DEV && <button type="button" onClick={() => {
               const url = new URL(window.location.href);
               url.search = "?showcase";
-              window.location.assign(url.href);
+              startAt(url.href);
             }}>Developer showcase</button>}
           </div>
         </div>}
         {page === "scenarios" && <div className="game-menu__confirmation" role="group" aria-label="Scenarios">
           <p>Unsaved progress will be lost; browser save slots are kept.</p>
-          <ScenarioPicker onPick={(scenario) => window.location.assign(scenarioUrl(scenario.id, window.location.href))} />
+          <ScenarioPicker onPick={(scenario) => startAt(scenarioUrl(scenario.id, window.location.href))} />
         </div>}
         {page === "restart" && <div className="game-menu__confirmation" role="status">
           <p>Restart this island's starting setup? Unsaved progress will be lost. Browser save slots are kept.</p>
-          <button type="button" onClick={() => window.location.reload()}>Confirm restart</button>
+          <button type="button" onClick={() => { markFreshStart(); window.location.reload(); }}>Confirm restart</button>
           <button type="button" onClick={() => setPage("main")}>Cancel</button>
         </div>}
         {busy && <p role="status">Working...</p>}

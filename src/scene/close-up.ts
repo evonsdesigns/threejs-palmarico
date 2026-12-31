@@ -31,7 +31,8 @@ export class CloseUp {
     return true;
   }
 
-  draw(view: CloseUpView, from: THREE.Vector3) {
+  /** `prepare` is told the camera before the picture is taken. */
+  draw(view: CloseUpView, from: THREE.Vector3, prepare?: (camera: THREE.Camera) => void) {
     const { canvas, pen, camera, renderer } = this;
     if (!canvas || !pen) return;
     // Seen from the same side as the island, a little lower down.
@@ -42,6 +43,7 @@ export class CloseUp {
     // Whatever stands in the way is cut off, so nobody is lost behind a house.
     camera.near = Math.max(0.5, distance - view.radius * view.clearance);
     camera.updateProjectionMatrix();
+    prepare?.(camera);
     const ratio = renderer.getPixelRatio();
     const size = canvas.width / ratio;
     const full = renderer.getSize(new THREE.Vector2());

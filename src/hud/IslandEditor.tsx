@@ -11,6 +11,7 @@ import { mineralRichnesses, Terrain, terrainStyles, type MineralRichness, type T
 import { launch } from "../scene/launch";
 import "./game-menu.css";
 import "./island-editor.css";
+import { startAt } from "../logic/resume";
 
 const shaping: { tool: EditorTool; label: string }[] = [
   { tool: { tool: "raise" }, label: "Raise" }, { tool: { tool: "lower" }, label: "Lower" },
@@ -196,7 +197,7 @@ const IslandEditor: React.FC = () => {
     if (!island) return;
     const url = new URL(window.location.href);
     url.search = setupParams({ ...parseSetup(new URLSearchParams()), size: islandSizeOf(island.terrain.size)!, custom: island.id }).toString();
-    window.location.assign(url.href);
+    startAt(url.href);
   };
   const exportFile = () => {
     const island = draft.createIsland();
@@ -254,7 +255,7 @@ const IslandEditor: React.FC = () => {
       </div>
       <div className="island-editor__row">
         <button type="button" className="island-editor__play" onClick={() => void play()}>Play</button>
-        <button type="button" onClick={() => window.location.assign(window.location.pathname)}>Exit</button>
+        <button type="button" onClick={() => startAt(window.location.pathname)}>Exit</button>
       </div>
     </section>}
     {message && <p className="island-editor__message" role="alert">{message}</p>}
@@ -265,7 +266,7 @@ const IslandEditor: React.FC = () => {
         {page === "new" ? <NewIsland onDone={done} onCancel={started ? close : undefined} /> : <OpenIsland onDone={done} onError={(text) => { close(); setMessage(text); if (!started) setPage("new"); }} />}
         {!started && <div className="island-editor__row">
           <button type="button" onClick={() => setPage(page === "new" ? "open" : "new")}>{page === "new" ? "Open island" : "New island"}</button>
-          <button type="button" onClick={() => window.location.assign(window.location.pathname)}>Exit</button>
+          <button type="button" onClick={() => startAt(window.location.pathname)}>Exit</button>
         </div>}
         {started && page === "open" && <button type="button" onClick={close}>Cancel</button>}
       </div>

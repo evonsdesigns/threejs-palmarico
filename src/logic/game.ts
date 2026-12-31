@@ -4,7 +4,7 @@ import { buildingEffects, type Good } from "./building-effects";
 import { calculateIsland, defaultIslandModifiers, type FactionStateMap, type IslandModifiers, type IslandRatings } from "./island";
 import { combineEdictModifiers, currentMonthIndex, citizenOrderSource, detentionSite, edictDefinitions, edictCost, edictUnavailableReason, type EdictId } from "./edicts";
 import { calculatePower, type PowerSummary } from "./power";
-import { citizenStatus, citizenOrderBlock, citizenOrderStatusLabels, type CitizenOrder, type CitizenOrderStatus, type Prisoner } from "./citizens";
+import { citizenStatus, settleRatings, citizenOrderBlock, citizenOrderStatusLabels, type CitizenOrder, type CitizenOrderStatus, type Prisoner } from "./citizens";
 import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequired, electionSupport, electionVote, eligibleElectionOpponent, type Election, type ElectionResponse, type ElectionResult } from "./elections";
 import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, citizenServiceQuality, serviceNeglect, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
 import { buildingIndexRemap } from "./building-identity";
@@ -1412,6 +1412,8 @@ export class GameState {
           currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next)));
       }
     }
+    // Nothing below changes what a citizen's rating rests on, so each is worked out once from here on.
+    settleRatings(next);
     // Recount the headline respect when homes or citizens change (founders moving into their
     // first shacks, say), not only at the month's turn; roads and other buildings leave it be.
     if (next.housingMode === "market" && (next.citizenIds !== this.state.citizenIds
@@ -1475,15 +1477,16 @@ export class GameState {
   /** Closes the month's books and opens the next month at the current treasury. */
   private closeLedgerMonth() {
     const closed: ClosedLedgerMonth = { ...this.state.ledger, closing: this.state.money };
+    const support = electionSupport(this.state);
     this.state = {
       ...this.state,
-      politicalHistory: recordPoliticalMonth(this.state.politicalHistory, this.state.ledger.month, electionSupport(this.state), this.state.factions),
+      politicalHistory: recordPoliticalMonth(this.state.politicalHistory, this.state.ledger.month, support, this.state.factions),
       islandHistory: recordIslandMonth(this.state.islandHistory, {
         month: this.state.ledger.month, population: this.state.population, approval: this.state.approval, treasury: Math.round(this.state.money),
         net: Math.round(closed.closing - closed.opening), harvested: Math.round(this.state.goodsFlow.harvested * 10) / 10,
         tourists: personalTourism(this.state) ? this.state.visitors.length : this.state.tourists,
         educated: Math.round((this.state.educated.highSchool + this.state.educated.college) / Math.max(1, this.state.population) * 100),
-        support: electionSupport(this.state),
+        support,
       }),
       ledger: { month: currentMonthIndex(this.state), opening: this.state.money, entries: {} },
       ledgerHistory: [...this.state.ledgerHistory, closed].slice(-ledgerHistoryMonths),

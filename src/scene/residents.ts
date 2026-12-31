@@ -5,7 +5,7 @@ import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outf
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
-import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
@@ -772,7 +772,7 @@ export class Residents {
     const events: (CitizenOrderEvent | CitizenVisitEvent)[] = [];
     this.routeTiles = routeTilesPerFrame;
     this.updateLeavers(delta);
-    this.rebuildPeopleIndex();
+    this.refreshPeopleIndex();
     this.people.forEach((person) => {
       if (person.detained) return;
       const { home, work } = person.plan;
@@ -786,7 +786,7 @@ export class Residents {
         if (person.approach) this.stepUpToSite(person, delta);
         else if (person.working !== null || person.chopping) this.swingHammer(person, delta);
         else if (person.protesting) this.chant(person, delta);
-        else person.limbs.forEach((limb) => { limb.rotation.x = 0; });
+        else for (const limb of person.limbs) if (limb.rotation.x !== 0) limb.rotation.x = 0;
         return;
       }
       if (person.working !== null) this.stopWorking(person);
@@ -957,8 +957,7 @@ export class Residents {
       const desiredTravel = this.travelDistance(person, target, delta);
       let travel = 0;
       if (distance > 0.001) {
-        const others = this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3))
-          .filter((other) => other !== person && person.jams < 3).map((other) => other.model.position);
+        const others = person.jams < 3 ? this.inTheWay(person, desiredTravel) : [];
         travel = this.movePerson(person, target, delta, others);
         this.indexPerson(person);
         if (travel < desiredTravel * 0.1) {
@@ -1716,6 +1715,28 @@ export class Residents {
   private rebuildPeopleIndex() {
     this.peopleIndex.clear();
     for (const person of this.people) this.indexPerson(person);
+  }
+
+  /** Catches up with everyone's whereabouts, starting over only if somebody has left the island. */
+  private refreshPeopleIndex() {
+    let outside = 0;
+    for (const person of this.people) {
+      this.indexPerson(person);
+      if (person.model.visible) outside++;
+    }
+    if (this.peopleIndex.size !== outside) this.rebuildPeopleIndex();
+  }
+
+  /** Where others stand close enough to matter for this person's next step. */
+  private inTheWay(person: Resident, travel: number): THREE.Vector3[] {
+    const { x, z } = person.model.position;
+    const reach = Math.max(sidestepReach, travel + 1.3) + 0.01;
+    const found: THREE.Vector3[] = [];
+    this.peopleIndex.visit(x, z, reach, (other) => {
+      const { position, visible } = other.model;
+      if (other !== person && visible && (position.x - x) ** 2 + (position.z - z) ** 2 <= reach * reach) found.push(position);
+    });
+    return found;
   }
 
   /** How many people are out of doors around a place, and how many of them are protesting. */

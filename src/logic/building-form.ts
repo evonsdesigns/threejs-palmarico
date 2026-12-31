@@ -31,6 +31,14 @@ export function isTimeShare(building: Pick<PlacedBuilding, "type" | "policy">): 
   return building.type === "condominium" && hasPolicy(building, "time-share");
 }
 
+const sites = new WeakMap<object, Map<number, unknown>>();
+/** The building with an ID, looked up once for each list of buildings. */
+export function siteOf<T extends { id: number }>(placed: readonly T[], id: number): T | undefined {
+  let known = sites.get(placed);
+  if (!known) sites.set(placed, known = new Map(placed.map((building) => [building.id, building])));
+  return known.get(id) as T | undefined;
+}
+
 export function definitionOf(building: Formed): BuildingDefinition {
   const form = building.development ?? (isTimeShare(building) ? "time-share" : "");
   const key = form ? `${building.type}:${form}` : building.type;

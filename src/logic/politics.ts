@@ -1,5 +1,5 @@
 import { religiousNature } from "./aptitude";
-import { definitionOf } from "./building-form";
+import { definitionOf, siteOf } from "./building-form";
 import type { GameSnapshot } from "./game";
 import { citizenStatus } from "./citizens";
 import { factionIds, type FactionId, type FactionStateMap } from "./island";
@@ -33,7 +33,7 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number, respect =
   const month = state.year * 12 + state.month - 1;
   const disposition = (salt: number) => lifeRoll(0, citizenId, 100 + salt);
   const workplace = state.citizenWorkplaces[citizenId];
-  const job = workplace === null || workplace === undefined ? undefined : state.placed.find((building) => building.id === workplace);
+  const job = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
   const wage = job ? buildingWage(job) : 0;
   const home = state.housingMode === "market" ? citizenHome(state, citizenId) : null;
   const housed = home !== null && isHome(state.placed[home].type);

@@ -507,6 +507,8 @@ JSON backup (up to 16 MB); **Load island** restores a slot, the autosave or an i
 file; **New island** and **Restart** start over; **Back to island** closes it.
 Loading or replacing a slot requires confirmation. Autosave runs every three game
 months and can be turned off in Settings; the preference is kept in this browser.
+Opening the page picks up an autosave from the last two hours (`src/logic/resume.ts`),
+unless a new island, scenario or restart was chosen since, or that reign is over.
 Settings also chooses **graphics quality**: High (sharp, soft shadows, smoke), Balanced
 (slightly softer image, lighter shadows) or Performance (no shadows or smoke, standard
 resolution). It changes only the drawing, never the simulation.
@@ -656,7 +658,7 @@ point (up to 20), so housing near jobs keeps workers content.
 Detained citizens and enrolled students receive no extra unemployment penalty; pooled islands retain their
 previous ratings. Educated-worker delegation rewards create two real high-school
 graduates in individual mode; these delegation gifts still arrive immediately.
-Educated workplaces also offer confirmed overseas recruitment, with estimated
+Educated workplaces also hire from abroad with one click, with estimated
 escalating fees and a saved next-month arrival queue. Recruits enter near an open
 dock as real qualified citizens; missing docks delay them. Fees are charged once,
 and closing/demolishing the intended workplace does not cancel paid travel or
@@ -774,6 +776,11 @@ A building's plain parts are joined into a few meshes (`src/scene/bake.ts`); mod
 type share that geometry, flagged `sharedGeometry`, which must never be disposed of. All
 the people in view are drawn together (`src/scene/crowd.ts`), trees are drawn in patches
 with sparser leaves from far off, and only the crop fields that changed are drawn again.
+
+Like parts of all finished buildings are drawn together too (`src/scene/building-batches.ts`);
+whatever adds to or takes from a finished model must call `redecorated`. The scene, finished
+buildings and trees are not placed anew each frame, so moving one needs `updateMatrixWorld`.
+Citizens are rated once per snapshot (`settleRatings`).
 
 Building pictures share one renderer and are drawn one at a time in idle moments after
 loading, so build tabs open with them ready. HUD parts read only what they show through

@@ -59,6 +59,10 @@ export class SkySunController {
         this.sunlight.target.updateMatrixWorld();
     }
 
+    public get shadowExtent() {
+        return this.sunlight.shadow.camera.right;
+    }
+
     public setShadowExtent(extent: number) {
         const camera = this.sunlight.shadow.camera;
         if (camera.right === extent) return;

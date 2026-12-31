@@ -3,11 +3,11 @@ import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
 import { frontDirection, Terrain } from "../logic/terrain";
 import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, setupRules, stabilityDetails, startingMoney } from "../logic/setup";
-import { takePendingLoad, writePendingLoad } from "../logic/save-storage";
+import { writePendingLoad } from "../logic/save-storage";
 import { defaultRules } from "../logic/rules";
 import { parseLeader } from "../logic/leader";
 import { createMapTerrain, mapDefinitions } from "../logic/maps";
-import { customIsland, launch } from "./launch";
+import { customIsland, launch, prepareResume } from "./launch";
 import { landAnchor, terrainOf } from "../logic/custom-island";
 import { climateAt, tradeWind, windForSeed, type Climate } from "../logic/climate";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
@@ -28,6 +28,7 @@ import { Residents } from "./residents";
 import { InteriorOccupants } from "./interior-occupants";
 import { bake } from "./bake";
 import { Crowd, crowdLayer } from "./crowd";
+import { BuildingBatches } from "./building-batches";
 import { CloseUp, type CloseUpSubject, type CloseUpView } from "./close-up";
 import { ThoughtBubbles } from "./thought-bubbles";
 import { TreeMarks } from "./tree-marks";
@@ -147,7 +148,7 @@ class GameScene {
   /** Each farm's field, and what it was drawn from. */
   private readonly cropFields = new Map<number, { look: string; field: THREE.Group }>();
   private fieldTiles = new Set<string>();
-  private lastFieldPlaced: PlacedBuilding[] | null = null;
+  private lastFieldLayout: string | null = null;
   private lastFieldStages = "";
   /** Trees standing in each farm's fields, nearest the farmhouse first. */
   private readonly fieldTrees = new Map<number, THREE.Vector2[]>();
@@ -160,13 +161,15 @@ class GameScene {
   private readonly treeMarks = new TreeMarks(this.scene);
   private lastMonth = -1;
   private oreOutcrops: THREE.InstancedMesh | null = null;
-  private lastOutcropPlaced: PlacedBuilding[] | null = null;
+  private lastOutcropLayout: string | null = null;
   private placement: THREE.Vector3 | null = null;
   private readonly trees: THREE.Vector2[] = [];
   private readonly treeSlots = new WeakMap<THREE.Vector2, { instance: number; tileX: number; tileZ: number }>();
   private readonly treeDescriptions = new WeakMap<THREE.Vector2, TreePosition>();
   private treeGrove: ReturnType<typeof createTreeGrove> | null = null;
   private readonly placedModels: THREE.Group[] = [];
+  private readonly batches = new BuildingBatches(this.scene);
+  private batchesStale = true;
   private lastModelPlaced: WorldBuilding[] | null = null;
   private readonly residents = new Residents(this.scene, (x, z) => this.terrainHeight(x, z), this.trees, (index) => this.placedModels[index]);
   private readonly carts = new Carts(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
@@ -298,6 +301,7 @@ class GameScene {
       this.placement = null;
       this.footprintOutline.visible = false;
       this.placedModels.splice(0, this.placedModels.length, ...models);
+      this.batchesStale = true;
       this.trees.length = 0;
       this.residents.markedTrees.clear();
       save.trees.forEach(({ marked, ...description }, instance) => {
@@ -312,7 +316,7 @@ class GameScene {
       this.subjectLocked = false;
       this.setSubject(null);
       this.treeGrove = grove;
-      this.scene.add(grove.group);
+      this.plantGrove(grove.group);
       this.terrain.restoreSave(save.terrain); this.weather.clear();
       this.water.refreshDepth();
       models.forEach((model, index) => {
@@ -333,7 +337,7 @@ class GameScene {
       this.touristWalkers.clear(game.getSnapshot());
       this.lastModelPlaced = game.getSnapshot().placed;
       this.syncRoadSurface();
-      this.lastFieldPlaced = null;
+      this.lastFieldLayout = null;
       this.residents.restoreSave(save.residents, game.getSnapshot());
       this.dayElapsed = save.view.dayElapsed;
       this.camera.position.set(save.view.camera.x, save.view.camera.y, save.view.camera.z);
@@ -348,7 +352,7 @@ class GameScene {
     }
     this.syncGhost();
     this.syncCropFields();
-    this.lastOutcropPlaced = null;
+    this.lastOutcropLayout = null;
     this.syncOreOutcrops();
     this.syncConstruction(true);
     this.updateDaylight(0);
@@ -360,6 +364,8 @@ class GameScene {
     const target = document.querySelector<HTMLDivElement>("#app");
     if (!target) throw new Error("Unable to find game container");
     this.raycaster.layers.enable(crowdLayer);
+    // The scene itself never moves. Were it placed anew each frame, so would be everything in it.
+    this.scene.matrixAutoUpdate = false;
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -432,12 +438,25 @@ class GameScene {
     this.syncOreOutcrops();
     this.syncGhost();
     this.syncResidents();
+    // A recent autosave, or a save parked before this page loaded at its size.
+    const save = await prepareResume();
+    if (save) await this.restoreOrReload(save).catch((error) => game.notify(`Load failed: ${String(error)}`));
     this.renderer.domElement.dataset.ready = "true";
-    // A save from a different-sized island was parked before this page loaded at its size.
-    takePendingLoad().then((save) => {
-      if (save) this.restoreSave(save);
-    }).catch((error) => game.notify(`Load failed: ${String(error)}`));
+    this.warmShaders();
   };
+
+  /** Gets the graphics card ready for previews and building sites, which would otherwise hold up the first of each. */
+  private warmShaders() {
+    const samples = new THREE.Group();
+    samples.visible = false;
+    for (const type of ["house", "farm", "palace"] as const) samples.add(createBuilding(type, true));
+    samples.add(createConstructionSite(createBuilding("house"), 2, 2));
+    this.scene.add(samples);
+    this.renderer.compileAsync(samples, this.camera, this.scene).finally(() => {
+      this.scene.remove(samples);
+      samples.children.forEach((sample) => this.disposeBuilding(sample as THREE.Group));
+    }).catch((error) => console.warn("Unable to prepare shaders:", error));
+  }
 
   public render = () => {
     requestAnimationFrame(this.render);
@@ -480,6 +499,7 @@ class GameScene {
     const inspectedBuilding = game.getSnapshot().inspectedBuilding;
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     if (this.fieldsChanged) this.syncCropFields();
+    this.growNextField();
     this.updateFollow(delta);
     this.controls.update();
     if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
@@ -493,9 +513,13 @@ class GameScene {
     }
     if (this.ready) this.updateBubbles(delta);
     // The close-up may be looking at someone out of the main view.
-    if (this.ready) this.crowd.draw(this.residents.figures(), this.subject ? null : this.camera);
+    const pixel = (this.camera.top - this.camera.bottom) / this.camera.zoom / this.renderer.domElement.height;
+    if (this.ready) this.crowd.draw(this.residents.figures(), this.subject ? null : this.camera, this.subject ? 0 : pixel / 2);
     this.treeGrove?.detail((this.camera.top - this.camera.bottom) / this.camera.zoom);
+    if (this.batchesStale) { this.batches.sync(this.placedModels); this.batchesStale = false; }
     if (this.ready) this.updateCloseUp(delta);
+    // The shadows' square reaches furthest at its corners.
+    this.batches.update(this.camera, this.controls.target, this.sky.shadowExtent * Math.SQRT2);
     this.crowd.aside(() => this.renderer.render(this.scene, this.camera));
   };
 
@@ -742,7 +766,8 @@ class GameScene {
     if (!figure) { this.setSubject(null); return; }
     if (!this.closeUp.due(delta)) return;
     const view = this.closeUpView(figure);
-    this.crowd.aside(() => this.closeUp.draw(view, this.camera.position.clone().sub(this.controls.target)));
+    this.crowd.aside(() => this.closeUp.draw(view, this.camera.position.clone().sub(this.controls.target),
+      (camera) => this.batches.update(camera, view.center, 0)));
   }
 
   /** Where a spot on the ground appears on screen, in pixels; null when out of view. */
@@ -899,6 +924,7 @@ class GameScene {
     const model = this.makePlacedModel(index, building, site);
     this.placedModels[index] = model;
     this.scene.add(model);
+    this.batchesStale = true;
     const definition = buildings.find((item) => item.id === building.type)!;
     // Unfinished sites have no lit windows; lights are added when the finished model replaces them.
     if (!building.underConstruction && !building.demolishing) this.buildingLights.add(model, definition.tiles[1] * GRID_TILE_SIZE / 2 - 0.6);
@@ -929,6 +955,7 @@ class GameScene {
         removedPad = true;
       }
       this.scene.remove(model);
+      this.batchesStale = true;
       this.buildingLights.remove(model);
       this.disposeBuilding(model);
     }
@@ -948,7 +975,7 @@ class GameScene {
         if (!model.userData.underConstruction && model.userData.upgrades !== upgradeKey(building.upgrades)) {
           const definition = buildings.find((item) => item.id === building.type)!;
           setUpgradeAdditions(model, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
-          this.renderer.shadowMap.needsUpdate = true;
+          this.redecorated(model);
         }
       } else {
         const definition = buildings.find((item) => item.id === building.type)!;
@@ -965,7 +992,7 @@ class GameScene {
       if (Boolean(this.placedModels[index].userData.stormDamage) !== (building.repairedAt !== undefined)) {
         const { tiles } = buildings.find((item) => item.id === building.type)!;
         setStormDamage(this.placedModels[index], building.repairedAt !== undefined, tiles[0] * GRID_TILE_SIZE, tiles[1] * GRID_TILE_SIZE);
-        this.renderer.shadowMap.needsUpdate = true;
+        this.redecorated(this.placedModels[index]);
       }
       this.placedModels[index].userData.buildingId = building.id;
       this.placedModels[index].userData.buildingIndex = index;
@@ -976,6 +1003,13 @@ class GameScene {
     this.syncConstruction(true);
   };
 
+  /** Something was added to a building or taken off it. */
+  private redecorated(model: THREE.Group) {
+    this.batches.touch(model);
+    this.batchesStale = true;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   /** Fells trees once a site's clearing phase ends and raises each structure with its progress. */
   private syncConstruction = (immediate: boolean | unknown = false) => {
     if (this.restoring || !this.ready) return;
@@ -984,8 +1018,10 @@ class GameScene {
     for (const model of this.placedModels) {
       const id = model.userData.buildingId as number;
       const mark = model.getObjectByName("condemned");
-      if (doomed.has(id) && !mark) model.add(createCondemnedMark());
-      else if (mark && !doomed.has(id)) model.remove(mark);
+      if (doomed.has(id) === Boolean(mark)) continue;
+      if (mark) model.remove(mark);
+      else model.add(createCondemnedMark());
+      this.redecorated(model);
     }
     if (!constructionSites.length) {
       this.clearedSites.clear();
@@ -1308,7 +1344,7 @@ class GameScene {
       return description;
     });
     this.treeGrove = createTreeGrove(trees);
-    this.scene.add(this.treeGrove.group);
+    this.plantGrove(this.treeGrove.group);
   }
 
   // Construction crews clear trees standing on the new building's footprint.
@@ -1636,7 +1672,7 @@ class GameScene {
         dug = this.terrain.scar(buildingFootprint(building), 5, 6, seededRandom(building.id * 7919 + month), (tx, tz) => this.fieldTiles.has(`${tx},${tz}`)) || dug;
       }
     });
-    if (dug) { this.lastOutcropPlaced = null; this.syncOreOutcrops(); }
+    if (dug) { this.lastOutcropLayout = null; this.syncOreOutcrops(); }
   };
 
   /** Plants saplings on free tiles near a camp, at deterministic positions. */
@@ -1677,6 +1713,13 @@ class GameScene {
     return planted > 0;
   }
 
+  /** Trees stand still, so the scene need not go over them every frame. */
+  private plantGrove(group: THREE.Object3D) {
+    this.scene.add(group);
+    group.updateMatrixWorld(true);
+    group.matrixWorldAutoUpdate = false;
+  }
+
   /** Recreates the instanced tree meshes from the current tree list. */
   private rebuildGrove() {
     const descriptions = this.trees.map((tree, instance) => {
@@ -1689,7 +1732,7 @@ class GameScene {
       this.disposeBuilding(this.treeGrove.group);
     }
     this.treeGrove = createTreeGrove(descriptions);
-    this.scene.add(this.treeGrove.group);
+    this.plantGrove(this.treeGrove.group);
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -1716,13 +1759,22 @@ class GameScene {
     return null;
   }
 
+  private layoutSeen: { placed: readonly WorldBuilding[]; layout: string } | null = null;
+  /** What stands where. Buildings also change in ways that leave the land around them alone, several times a month. */
+  private layoutOf(placed: readonly WorldBuilding[]): string {
+    if (this.layoutSeen?.placed !== placed) this.layoutSeen = { placed, layout: placed.map((building) =>
+      [building.id, building.type, building.x, building.z, building.rotation, building.underConstruction, building.crop].join()).join(";") };
+    return this.layoutSeen!.layout;
+  }
+
   // Farms plant their crops on nearby open tiles, giving way to any building later placed over them.
   /** Boulders marking scattered ore veins, cleared from under buildings. */
   private syncOreOutcrops = () => {
     if (this.restoring || !this.ready) return;
     const { placed } = game.getSnapshot();
-    if (placed === this.lastOutcropPlaced) return;
-    this.lastOutcropPlaced = placed;
+    const layout = this.layoutOf(placed);
+    if (layout === this.lastOutcropLayout) return;
+    this.lastOutcropLayout = layout;
     if (this.oreOutcrops) {
       this.scene.remove(this.oreOutcrops);
       this.oreOutcrops.geometry.dispose();
@@ -1735,6 +1787,17 @@ class GameScene {
     this.renderer.shadowMap.needsUpdate = true;
   };
 
+  /** Fields still to be redrawn a stage taller, by farm. */
+  private readonly growth = new Map<number, () => void>();
+  private growNextField() {
+    for (const [id, plant] of this.growth) {
+      this.growth.delete(id);
+      plant();
+      this.renderer.shadowMap.needsUpdate = true;
+      return;
+    }
+  }
+
   private syncCropFields = () => {
     if (this.restoring) return;
     const state = game.getSnapshot();
@@ -1743,9 +1806,12 @@ class GameScene {
     // Fields are rebuilt when buildings change or a farm's crop reaches its next growth stage.
     const month = currentMonthIndex(state);
     const stages = placed.map((building) => building.type === "farm" ? cropGrowthStage(building, month).toFixed(2) : "").join(",");
-    if (placed === this.lastFieldPlaced && stages === this.lastFieldStages && !this.fieldsChanged) return;
+    const layout = this.layoutOf(placed);
+    if (layout === this.lastFieldLayout && stages === this.lastFieldStages && !this.fieldsChanged) return;
+    const growing = layout === this.lastFieldLayout;
+    this.growth.clear();
     this.fieldsChanged = false;
-    this.lastFieldPlaced = placed;
+    this.lastFieldLayout = layout;
     this.lastFieldStages = stages;
     const treesByTile = new Map<string, THREE.Vector2[]>();
     for (const tree of this.trees) {
@@ -1798,16 +1864,21 @@ class GameScene {
         [[-2, -2], [2, -2], [-2, 2], [2, 2]].map(([dx, dz]) => this.terrainHeight(tile.x + dx, tile.z + dz)?.toFixed(2)).join()}`)].join("|");
       const last = this.cropFields.get(building.id);
       if (last?.look === look) return;
-      if (last) { this.scene.remove(last.field); this.disposeBuilding(last.field); }
-      const kit = createKit(false);
-      buildCropField(kit, building.crop ?? "corn", tiles.map(({ tile }) => tile), (x, z) => {
-        const height = this.terrainHeight(x, z);
-        if (height === null) throw new Error("A crop tile extends beyond the island terrain.");
-        return height;
-      }, stage);
-      const field = bake(kit.finish());
-      this.cropFields.set(building.id, { look, field });
-      this.scene.add(field);
+      const plant = () => {
+        if (last) { this.scene.remove(last.field); this.disposeBuilding(last.field); }
+        const kit = createKit(false);
+        buildCropField(kit, building.crop ?? "corn", tiles.map(({ tile }) => tile), (x, z) => {
+          const height = this.terrainHeight(x, z);
+          if (height === null) throw new Error("A crop tile extends beyond the island terrain.");
+          return height;
+        }, stage);
+        const field = bake(kit.finish());
+        this.cropFields.set(building.id, { look, field });
+        this.scene.add(field);
+      };
+      // The month's growth shows on one farm after another rather than on all at once.
+      if (last && growing) this.growth.set(building.id, plant);
+      else plant();
     });
     for (const [id, { field }] of this.cropFields) {
       if (drawn.has(id)) continue;

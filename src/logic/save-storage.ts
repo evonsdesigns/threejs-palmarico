@@ -1,5 +1,5 @@
 import { parseWorldSave, type WorldSave } from "./world-save";
-import { enumValue, numberValue, objectValue, stringValue } from "./save-validation";
+import { enumValue, numberValue, objectValue, optional, stringValue } from "./save-validation";
 
 export const saveSlots = ["1", "2", "3", "autosave"] as const;
 export type SaveSlot = typeof saveSlots[number];
@@ -9,6 +9,8 @@ export interface SaveHeader {
   year: number;
   month: number;
   population: number;
+  /** The address (its `?…` part) of the page the island was played on. */
+  page?: string;
 }
 
 const listeners = new Set<() => void>();
@@ -52,7 +54,7 @@ export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-export async function writeSave(slot: SaveSlot, value: WorldSave): Promise<void> {
+export async function writeSave(slot: SaveSlot, value: WorldSave, page?: string): Promise<void> {
   enumValue(saveSlots)(slot, "slot");
   const save = parseWorldSave(value);
   const database = await openDatabase();
@@ -61,7 +63,7 @@ export async function writeSave(slot: SaveSlot, value: WorldSave): Promise<void>
     const finished = transactionFinished(transaction);
     const header: SaveHeader = {
       slot, savedAt: save.savedAt, year: save.game.state.year, month: save.game.state.month,
-      population: save.game.state.population,
+      population: save.game.state.population, ...(page === undefined ? {} : { page }),
     };
     transaction.objectStore("islands").put(save, slot);
     transaction.objectStore("headers").put(header);
@@ -124,7 +126,7 @@ export async function listSaveHeaders(): Promise<SaveHeader[]> {
     if (!Array.isArray(value)) throw new Error("Invalid save-slot listing.");
     const parser = objectValue({
       slot: enumValue(saveSlots), savedAt: stringValue, year: numberValue(1950, 50000, true),
-      month: numberValue(1, 12, true), population: numberValue(0, 100000, true),
+      month: numberValue(1, 12, true), population: numberValue(0, 100000, true), page: optional(stringValue),
     });
     return value.map((header) => parser(header, "save slot"));
   } finally {
