@@ -137,9 +137,11 @@ const HUD: React.FC = () => {
       <div className="hud-foundation" aria-hidden="true" />
       <StatusLine />
       <Minimap />
-      {launch.scenario && <ScenarioPanel scenario={launch.scenario} />}
+      <div className="hud-corner">
+        {launch.scenario && <ScenarioPanel scenario={launch.scenario} />}
+        <ElectionPanel />
+      </div>
       <NotificationsPanel />
-      <ElectionPanel />
       {helpOpen && <section className="hud-shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(false)}>
         <strong>Keyboard shortcuts</strong>
         <dl>{shortcutList.map((entry) => <React.Fragment key={entry.keys}><dt>{entry.keys}</dt><dd>{entry.action}</dd></React.Fragment>)}</dl>

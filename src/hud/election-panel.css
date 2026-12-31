@@ -56,9 +56,6 @@
 .election-letter__link { text-decoration: underline; }
 .election-letter__actions { display: flex; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; gap: 10px 18px; margin-top: 12px; }
 .election-campaign-toggle {
-  position: absolute;
-  top: 12px;
-  left: 12px;
   pointer-events: auto;
   padding: 7px 10px;
   color: #514d43;
