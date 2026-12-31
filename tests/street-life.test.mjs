@@ -135,3 +135,24 @@ test("marchers called out mid-month walk to the palace with placards, then put t
   for (let i = 0; i < 600; i++) residents.update(0.05, { ...state, marchers: [] });
   assert.equal(person.placard.visible, false);
 });
+
+test("a staffed clinic is seldom left empty, and its staff gain experience", () => {
+  const { game } = town();
+  assert.ok(game.place("clinic", 60, 130));
+  const save = game.createSave();
+  const post = save.state.placed.findIndex((building) => building.type === "clinic");
+  const clinic = save.state.placed[post].id;
+  const loaded = new GameState();
+  loaded.restoreSave(save);
+  loaded.setBuildingWage(clinic, 60);
+  const { residents } = sceneFor(loaded);
+  assert.ok(staffOf(loaded.getSnapshot(), clinic).length > 1, "the clinic has staff");
+  let covered = 0;
+  let shifts = 0;
+  for (let i = 0; i < 9000; i++) {
+    for (const event of residents.update(0.05, loaded.getSnapshot())) if (event.type === "work" && event.buildingIndex === post) shifts++;
+    if (i >= 4000 && residents.people.some((person) => person.inside === post && person.insideRole === "staff")) covered++;
+  }
+  assert.ok(covered / 5000 > 0.9, `someone is in ${Math.round(covered / 50)}% of the time`);
+  assert.ok(shifts > 5, `${shifts} shifts completed`);
+});

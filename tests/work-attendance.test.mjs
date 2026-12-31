@@ -175,7 +175,7 @@ test("workers must walk to their job and complete an unpaused indoor shift befor
   assert.match(game.completeCitizenWork(id, index), /Resume/);
   game.togglePause();
   let completions = 0;
-  for (let frame = 0; frame < 100; frame++) {
+  for (let frame = 0; frame < 300; frame++) {
     for (const event of residents.update(0.1, game.getSnapshot())) {
       assert.deepEqual(event, { type: "work", citizenId: id, buildingIndex: index });
       assert.equal(game.completeCitizenWork(id, index), null);

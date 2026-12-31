@@ -4,7 +4,7 @@ import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
-import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
+import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
@@ -17,6 +17,9 @@ import { citizenCraving, type Craving } from "../logic/thoughts";
 import { citizenLifeStage, lifeStage } from "../logic/households";
 import { currentMonthIndex } from "../logic/edicts";
 import { citizenRatings, ratingColor } from "../logic/citizen-ratings";
+
+/** Shifts worked in a row before going home for a rest; twice this without relief at a service. */
+const shiftsInARow = 2;
 
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
@@ -122,6 +125,8 @@ interface Resident {
   jams: number;
   /** Extra services visited since last at home. */
   errands: number;
+  /** Shifts worked back to back since last leaving work. */
+  shifts: number;
 }
 
 export class Residents {
@@ -797,8 +802,11 @@ export class Residents {
       person.placard.visible = (person.plan.march ?? null) !== null;
       if (person.visit) {
         const errand = person.visit.type === "service";
+        const worked = person.visit.type === "work";
         events.push(person.visit);
         person.visit = null;
+        // The next shift is planned once this one has counted, so it cannot count twice.
+        if (worked && this.atPost(person, state)) return;
         if (errand && person.step === 0 && person.errands < maxErrands) {
           // Already out: see to anything else that is pressing, once this visit has counted.
           person.errands++;
@@ -808,6 +816,24 @@ export class Residents {
         }
       }
       const offShift = work !== null && person.inside === work && person.insideRole === "staff" && state.placed[work].type === "police-station";
+      // Everyone else stays at their post until a need presses, then sees to it straight from
+      // work. Where people come for a service, someone stays behind the counter if they can.
+      if (this.atPost(person, state)) {
+        const id = person.model.userData.citizenId;
+        const serves = citizenServiceNeeds(state.placed[work!]).length > 0;
+        person.shifts++;
+        const relieved = !serves || person.shifts >= shiftsInARow * 2
+          || (person.shifts >= 2 && this.people.some((other) => other !== person && other.inside === work && other.insideRole === "staff"));
+        const pressing = relieved && chooseCitizenService(state, id, person.model.position, new Set([...person.unreachable, ...person.full]), pressingNeed) !== null;
+        if (pressing) {
+          person.step = 3;
+          person.errands = 1;
+        } else if (!relieved || person.shifts < shiftsInARow) {
+          person.wait = this.shiftLength();
+          if (workAttendanceBlock(state, id, work!) === null) person.visit = { type: "work", citizenId: id, buildingIndex: work! };
+          return;
+        }
+      }
       if (person.inside !== null && !this.exitBuilding(person, state)) {
         person.wait = 0.3;
         return;
@@ -1067,8 +1093,9 @@ export class Residents {
               if (workVisit && workAttendanceBlock(state, person.model.userData.citizenId, arrivedAt) === null) {
                 person.visit = { type: "work", citizenId: person.model.userData.citizenId, buildingIndex: arrivedAt };
               }
+              person.shifts = 0;
               const [min, max] = schoolVisit ? [4, 6] : serviceVisit ? [2, 4] : arrivedAt === work ? [5, 9] : [3, 6];
-              person.wait = min + this.random() * (max - min);
+              person.wait = this.atPost(person, state) ? this.shiftLength() : min + this.random() * (max - min);
             }
           }
         }
@@ -1078,6 +1105,19 @@ export class Residents {
     this.syncSelection();
     this.reportCrew();
     return events;
+  }
+
+  /** At work with nothing calling them away. Policemen instead alternate short spells with a beat. */
+  private atPost(person: Resident, state: GameSnapshot): boolean {
+    const { work, school, site, march } = person.plan;
+    return work !== null && person.inside === work && person.insideRole === "staff"
+      && (school ?? null) === null && (site ?? null) === null && (march ?? null) === null
+      && state.placed[work].type !== "police-station";
+  }
+
+  /** Seconds in one shift, long against the walk to work so that posts are seldom empty. */
+  private shiftLength(): number {
+    return 16 + this.random() * 8;
   }
 
   /** Laborers fell marked trees between jobs; on an island without an office, whoever is idle does. */
@@ -2052,7 +2092,7 @@ export class Residents {
     placard.visible = false;
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
-    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), errands: 0, hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
+    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), errands: 0, shifts: 0, hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
       speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, felling: null, chopping: null, felled: 0, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
   }
 }

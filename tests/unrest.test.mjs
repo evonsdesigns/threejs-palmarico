@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GameState } from "../src/logic/game.ts";
 import { parseGameSave } from "../src/logic/game-save.ts";
-import { advanceUnrest, calmUnrest, raidLoot, rebelRecruits, rebelsCaptured, strikeProductivity } from "../src/logic/unrest.ts";
+import { advanceUnrest, calmUnrest, patientMonths, raidLoot, rebelRecruits, rebelsCaptured, strikeProductivity } from "../src/logic/unrest.ts";
 
 function island(approval) {
   const game = new GameState();
@@ -14,11 +14,11 @@ function island(approval) {
 
 test("strike pressure builds with widespread unhappiness, strikes at 100, and fades when people are content", () => {
   let unrest = calmUnrest;
-  const input = { unhappy: 0.8, militaristRespect: 60, military: 0, month: 100, protestModifier: 0 };
+  const input = { unhappy: 0.8, militaristRespect: 60, military: 0, month: 1960 * 12, protestModifier: 0 };
   const warned = [];
   let strike = null;
   for (let step = 0; step < 3 && !strike; step++) {
-    const result = advanceUnrest(unrest, { ...input, month: 100 + step });
+    const result = advanceUnrest(unrest, { ...input, month: input.month + step });
     warned.push(...result.warnings);
     unrest = result.unrest;
     if (result.strikeStarted) strike = unrest.strikeUntil;
@@ -27,6 +27,13 @@ test("strike pressure builds with widespread unhappiness, strikes at 100, and fa
   assert.ok(strike !== null, "the strike breaks out");
   assert.equal(unrest.protest, 0, "pressure resets once the strike begins");
   assert.equal(advanceUnrest({ ...unrest, protest: 40 }, { ...input, unhappy: 0.1 }).unrest.protest, 25);
+});
+
+test("settlers give a new island three years before they protest", () => {
+  const input = { unhappy: 1, militaristRespect: 60, military: 0, protestModifier: 0 };
+  const start = 1950 * 12;
+  assert.equal(advanceUnrest(calmUnrest, { ...input, month: start + patientMonths - 1 }).unrest.protest, 0);
+  assert.ok(advanceUnrest(calmUnrest, { ...input, month: start + patientMonths }).unrest.protest > 0);
 });
 
 test("coups build only while militarists are unhappy and an army exists, with warnings before they strike", () => {

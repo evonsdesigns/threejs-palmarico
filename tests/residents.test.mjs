@@ -579,6 +579,8 @@ test("work and home arrivals retain the citizen identity and distinguish staff f
   assert.deepEqual(residents.occupantsOf(person.plan.work), [{ citizenId: id, role: "staff" }]);
   const workplace = person.plan.work;
   person.wait = 0;
+  person.shifts = 100;
+  person.visit = null;
   residents.update(0.1, game.getSnapshot());
   assert.deepEqual(residents.occupantsOf(workplace), []);
   person.step = 2;

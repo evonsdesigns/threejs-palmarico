@@ -5,6 +5,7 @@ import { factionIds } from "./island";
 import { childrenOf, isAdult, lifeRoll } from "./households";
 import { conscriptFlight, citizenBeliefs, membershipThreshold } from "./politics";
 import { citizenAge } from "./citizen-profiles";
+import { citizenServiceNeeds, neglectedServices } from "./citizen-needs";
 
 /**
  * Rebels, protests and coups as developing threats. Rebels are former citizens who
@@ -55,6 +56,9 @@ export interface Unrest {
 
 export const recruitmentChance = 0.05;
 export const maxRecruitsPerMonth = 2;
+/** Settlers give a new island this long to put up its first services before they protest. */
+export const patientMonths = 36;
+const founded = 1950 * 12;
 export const strikeMonths = 2;
 export const strikeProductivity = 0.6;
 export const protestWarning = 60;
@@ -95,7 +99,7 @@ export function unhappyShare(state: GameSnapshot): number {
 /** Next month's protest and coup pressure, and whether a strike or coup breaks out. */
 export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number }) {
   // Growth is capped so a strike is always preceded by a warning month.
-  let protest = input.unhappy > 0.3 ? unrest.protest + Math.min(40, (input.unhappy - 0.3) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
+  let protest = input.unhappy > 0.3 && input.month >= founded + patientMonths ? unrest.protest + Math.min(40, (input.unhappy - 0.3) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
   protest = Math.max(0, Math.min(100, protest));
   let strikeUntil = unrest.strikeUntil !== null && unrest.strikeUntil > input.month ? unrest.strikeUntil : null;
   let strikeStarted = false;
@@ -125,15 +129,18 @@ export const marchRespect = 30;
 /**
  * Who takes to the streets: once workers talk of a general strike (protest at the warning
  * level) and throughout a strike, the most disgruntled adults march on the palace instead
- * of going to work, worst first. Prisoners and anyone wanted by the police stay away.
+ * of going to work, worst first. Prisoners and anyone wanted by the police stay away, and
+ * clinics, churches and places of entertainment keep their staff: people march for want of them.
  */
 export function chooseMarchers(state: GameSnapshot, month: number): number[] {
   const striking = state.unrest.strikeUntil !== null && state.unrest.strikeUntil > month;
   if (!striking && state.unrest.protest < protestWarning) return [];
   if (!state.placed.some((building) => building.type === "palace")) return [];
   const away = new Set([...state.prisoners.map((entry) => entry.citizenId), ...state.citizenOrders.map((order) => order.citizenId)]);
+  const posts = new Set(state.placed.flatMap((building) =>
+    citizenServiceNeeds(building).some((need) => (neglectedServices as readonly string[]).includes(need)) ? [building.id] : []));
   return state.citizenIds
-    .filter((id) => !away.has(id) && isAdult(state, id))
+    .filter((id) => !away.has(id) && !posts.has(state.citizenWorkplaces[id] ?? -1) && isAdult(state, id))
     .map((id) => ({ id, respect: citizenStatus(state, id)?.respect ?? 50 }))
     .filter((entry) => entry.respect < marchRespect)
     .sort((a, b) => a.respect - b.respect || a.id - b.id)

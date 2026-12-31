@@ -149,6 +149,11 @@ and entertainment the island does not provide for its people (one seat looks aft
 four citizens a month). The penalty grows with the island, so a new colony has time to
 build, but a growing island left without a clinic, church or pub drifts toward protests
 and a general strike. Hover the ★ to see which services are short.
+Nobody protests in the first three years, and clinic, church and entertainment staff never
+leave their posts to march. At work, people put in shift after shift until a need falls
+below 50, then see to it straight from work; where a service is offered, they wait for a
+colleague to be in before leaving, unless they have been on for four shifts. After two
+shifts with nothing pressing they go home to rest.
 Each rented home also has a **maintenance** level (minimal upkeep −10 quality at half
 upkeep, well kept +10 quality at 1.75× upkeep) and a one-time **modern amenities**
 upgrade (half the home's price, +15 quality, 25% more upkeep). Households also weigh
