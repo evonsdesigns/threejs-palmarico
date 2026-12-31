@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildings, GameState, planCitizen, planCitizens } from "../src/logic/game.ts";
 import { citizenStatus } from "../src/logic/citizens.ts";
-import { citizenServiceBlock, citizenServiceCapacity, chooseCitizenService, dietBonus } from "../src/logic/citizen-needs.ts";
+import { citizenServiceBlock, citizenServiceCapacity, chooseCitizenService, dietBonus, visitSatisfaction } from "../src/logic/citizen-needs.ts";
 import { electionSupport } from "../src/logic/elections.ts";
 
 function island() {
@@ -95,7 +95,7 @@ test("completed visits improve only the served person's need without charging or
   game.togglePause();
   assert.equal(game.completeCitizenService(id, market, "food"), null);
   const after = game.getSnapshot();
-  const food = 55 + dietBonus(before);
+  const food = 50 + (55 + dietBonus(before)) / 2;
   assert.equal(after.citizenNeeds[id].levels.food, food);
   assert.deepEqual(after.citizenNeeds[id].levels, { ...before.citizenNeeds[id].levels, food });
   assert.equal(after.citizenNeeds[other], before.citizenNeeds[other]);
@@ -121,9 +121,20 @@ test("clinic care, worship and entertainment require their own completed visits 
     const previous = game.getSnapshot().citizenNeeds[id];
     assert.ok(previous.levels[need] < quality);
     assert.equal(game.completeCitizenService(id, indexOf(before, type), need), null);
-    assert.deepEqual(game.getSnapshot().citizenNeeds[id].levels, { ...previous.levels, [need]: quality });
+    assert.deepEqual(game.getSnapshot().citizenNeeds[id].levels, { ...previous.levels, [need]: 50 + quality / 2 });
   }
   assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, before.citizenNeeds[id].levels.food);
+});
+
+test("a plain clinic helps the moderately unwell, not only the desperate, and a hospital helps more", () => {
+  const game = island();
+  const state = game.getSnapshot();
+  const id = state.citizenIds[0];
+  const feeling = (health) => ({ ...state, citizenNeeds: { ...state.citizenNeeds, [id]: { levels: { food: 100, health, religion: 100, entertainment: 100 }, lastVisits: {} } } });
+  const clinic = indexOf(state, "clinic");
+  assert.equal(citizenServiceBlock(feeling(50), id, clinic, "health"), null);
+  assert.match(citizenServiceBlock(feeling(70), id, clinic, "health"), /cannot improve/);
+  assert.ok(visitSatisfaction(state, indexOf(state, "hospital"), "health") > visitSatisfaction(state, clinic, "health"));
 });
 
 test("services have seats, not monthly caps: completed visits are counted but never refused for volume", () => {

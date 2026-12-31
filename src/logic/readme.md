@@ -325,7 +325,7 @@ the dossier from the URL (`background`, `rise`, `traits`, `flaws`).
 spoils stored meals (×0.8), adds each farm, ranch or wharf's meals at its productivity
 (cap 40) and lets staffed markets buy from the nearest producers (cap 80). Completed food
 visits at a pantry eat one meal (`mealsEaten`), and `citizenServiceBlock` refuses a
-visit to an empty pantry. Food satisfaction decays 2.5× faster on these islands.
+visit to an empty pantry. Food satisfaction decays 1.75× faster on these islands.
 `advanceHunger` lets anyone below 25 food without a visit last month take a meal from
 the nearest stocked pantry, then counts consecutive months below 15 (`profile.hunger`),
 removes 8 health per hungry month and, after two grace months, kills with a monthly risk
@@ -977,8 +977,8 @@ dwell finishes does the scene emit a typed `service` event. `completeCitizenServ
 rechecks identity, detention, facility type, operation (including electricity),
 food availability, dress code, current capacity and repeat eligibility. Errors
 return explanatory strings and the scene displays them through the normal notice.
-Successful attendance raises only that person's selected score to the facility's
-quality; restaurants honor their table setting. Basic food collection quality is
+Successful attendance raises only that person's selected score to 50 plus half the
+facility's quality (`visitSatisfaction`); restaurants honor their table setting. Basic food collection quality is
 55, with food-policy quality applied when higher.
 
 `citizenServiceUsage` counts completed visits at each facility this month and resets

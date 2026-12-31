@@ -742,7 +742,8 @@ their **happiness** (satisfaction in each part of life, weighted by those priori
 the two things they care about most, their political **respect**, and any **temporary**
 effects such as a bribe, prison or an unsolved robbery, with months left. Unmet
 favourite needs cost more respect; a bribe raises respect but not happiness.
-While out at a service, people go on to any other need that has fallen below 50
+A completed visit leaves that need at 50 plus half the building's quality, so a plain clinic
+(35) gives 67 and a good hospital (90) 95. While out, people go on to any other need below 70
 (up to three more stops) before heading home. Needs pause while detained and resume after release. Decay, capacity rounding and
 wellbeing weights are prototype balance values; individual inventories, illnesses
 and starvation deaths are not yet simulated. The existing aggregate approval and

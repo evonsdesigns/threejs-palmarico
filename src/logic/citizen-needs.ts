@@ -102,6 +102,15 @@ export function citizenServiceQuality(state: GameSnapshot, buildingIndex: number
 }
 
 /**
+ * How satisfied a visit leaves someone: even a plain clinic or pub sees to most of what
+ * they came for, and quality makes up the rest.
+ */
+export function visitSatisfaction(state: GameSnapshot, buildingIndex: number, need: CitizenNeed): number {
+  const quality = citizenServiceQuality(state, buildingIndex, need);
+  return quality > 0 ? 50 + quality / 2 : 0;
+}
+
+/**
  * Seats: how many visitors fit inside at once at current staffing. There are no queues
  * or monthly caps; a visitor who finds every seat taken goes somewhere else.
  */
@@ -128,7 +137,7 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (price > (state.citizenProfiles[citizenId]?.wealth ?? 0)) return `This citizen cannot afford the $${price} visit.`;
   const needs = state.citizenNeeds[citizenId];
   if (needs.lastVisits[need]?.month === currentMonthIndex(state)) return "This need has already been served this month.";
-  if (citizenServiceQuality(state, buildingIndex, need) <= needs.levels[need]) return "This service cannot improve the citizen's current satisfaction.";
+  if (visitSatisfaction(state, buildingIndex, need) <= needs.levels[need]) return "This service cannot improve the citizen's current satisfaction.";
   return null;
 }
 
@@ -141,14 +150,16 @@ export function citizenServiceNeed(state: GameSnapshot, citizenId: number, build
   let best = 0;
   for (const need of citizenServiceNeeds(building)) {
     if (citizenServiceBlock(state, citizenId, buildingIndex, need)) continue;
-    const benefit = (citizenServiceQuality(state, buildingIndex, need) - needs.levels[need]) * importance[need];
+    const benefit = (visitSatisfaction(state, buildingIndex, need) - needs.levels[need]) * importance[need];
     if (benefit > best) { best = benefit; chosen = need; }
   }
   return chosen;
 }
 
-/** While out, people see to every other need that has fallen below this before heading home. */
+/** People leave their work for a need that has fallen below this. */
 export const pressingNeed = 50;
+/** Already out, they see to every other need below this before heading home. */
+export const outingNeed = 70;
 
 /** The best service to visit next; `below` keeps to needs that have fallen under that level. */
 export function chooseCitizenService(state: GameSnapshot, citizenId: number, origin: { x: number; z: number }, excluded: ReadonlySet<number> = new Set(), below = Infinity): number | null {
@@ -161,7 +172,7 @@ export function chooseCitizenService(state: GameSnapshot, citizenId: number, ori
     if (excluded.has(index)) continue;
     const need = citizenServiceNeed(state, citizenId, index);
     if (need === null || state.citizenNeeds[citizenId].levels[need] >= below) continue;
-    const benefit = (citizenServiceQuality(state, index, need) - state.citizenNeeds[citizenId].levels[need]) * importance[need];
+    const benefit = (visitSatisfaction(state, index, need) - state.citizenNeeds[citizenId].levels[need]) * importance[need];
     const score = benefit / (1 + Math.hypot(building.x - origin.x, building.z - origin.z) / 40);
     if (score > best) { best = score; chosen = index; }
   }

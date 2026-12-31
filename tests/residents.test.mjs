@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { buildings, GameState } from "../src/logic/game.ts";
 import { Residents } from "../src/scene/residents.ts";
 import { residentStep } from "../src/logic/grid.ts";
-import { createCitizenNeeds, citizenServiceQuality } from "../src/logic/citizen-needs.ts";
+import { createCitizenNeeds, visitSatisfaction } from "../src/logic/citizen-needs.ts";
 import { BuildingOccupants } from "../src/logic/building-occupants.ts";
 import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
 
@@ -520,7 +520,7 @@ test("needs improve only after walking to a useful service and completing the in
     }
   }
   assert.equal(visits, 1, "A completed dwell must not emit repeated service events.");
-  assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, citizenServiceQuality(game.getSnapshot(), market, "food"));
+  assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, visitSatisfaction(game.getSnapshot(), market, "food"));
   assert.deepEqual(residents.occupantsOf(market), []);
 });
 

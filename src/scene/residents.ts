@@ -4,7 +4,7 @@ import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
-import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
+import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, outingNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
@@ -847,7 +847,7 @@ export class Residents {
       if (person.path === null && this.routeTiles <= 0) return;
       if (person.path === null && person.step === 3) {
         person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position,
-          new Set([...person.unreachable, ...person.full]), person.errands ? pressingNeed : undefined);
+          new Set([...person.unreachable, ...person.full]), person.errands ? outingNeed : undefined);
         if (person.errands && person.plan.service === null) person.step = 0;
       }
       const { service } = person.plan;

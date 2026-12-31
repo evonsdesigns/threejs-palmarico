@@ -288,7 +288,7 @@ test("professional experience improves completed services, follows workers, and 
   const quality = citizenServiceQuality(experienced, index, "entertainment");
   assert.ok(quality > initialQuality);
   assert.equal(game.completeCitizenService(7, index, "entertainment"), null);
-  assert.equal(game.getSnapshot().citizenNeeds[7].levels.entertainment, quality);
+  assert.equal(game.getSnapshot().citizenNeeds[7].levels.entertainment, 50 + quality / 2);
   const second = add(game, "restaurant", 90);
   const recruits = game.getSnapshot().citizenIds.filter((id) => game.getSnapshot().citizenWorkplaces[id] === second.id);
   for (const id of recruits) assert.equal(game.dismissCitizenWorker(id, second.id, true), null);

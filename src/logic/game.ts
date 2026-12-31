@@ -6,7 +6,7 @@ import { combineEdictModifiers, currentMonthIndex, citizenOrderSource, detention
 import { calculatePower, type PowerSummary } from "./power";
 import { citizenStatus, settleRatings, citizenOrderBlock, citizenOrderStatusLabels, type CitizenOrder, type CitizenOrderStatus, type Prisoner } from "./citizens";
 import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequired, electionSupport, electionVote, eligibleElectionOpponent, type Election, type ElectionResponse, type ElectionResult } from "./elections";
-import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, citizenServiceQuality, serviceNeglect, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
+import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, serviceNeglect, visitSatisfaction, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
 import { citizenAge, createChildProfile, createCitizenProfile, type CitizenEducation, type CitizenProfile } from "./citizen-profiles";
@@ -3462,7 +3462,7 @@ export class GameState {
       citizenNeeds: {
         ...this.state.citizenNeeds,
         [citizenId]: {
-          levels: { ...needs.levels, [need]: citizenServiceQuality(this.state, buildingIndex, need) },
+          levels: { ...needs.levels, [need]: visitSatisfaction(this.state, buildingIndex, need) },
           lastVisits: { ...needs.lastVisits, [need]: {
             month: currentMonthIndex(this.state), buildingIndex,
             buildingId: this.state.placed[buildingIndex].id, buildingType: this.state.placed[buildingIndex].type,
@@ -3666,7 +3666,7 @@ export class GameState {
       prisoners,
       citizenNeeds: Object.fromEntries(this.state.citizenIds.map((id) => [id,
         this.state.prisoners.some((entry) => entry.citizenId === id) ? this.state.citizenNeeds[id]
-          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier * (this.state.housingMode === "market" ? 2.5 : 1), healthDecay, modifiers.churchNeed)])),
+          : decayCitizenNeeds(this.state.citizenNeeds[id], modifiers.foodConsumptionMultiplier * (this.state.housingMode === "market" ? 1.75 : 1), healthDecay, modifiers.churchNeed)])),
       citizenServiceUsage: {},
       serviceReceipts: {}, lastServiceRevenue: Object.values(this.state.serviceReceipts).reduce((sum, amount) => sum + amount, 0),
       ...(careers ?? {}),
