@@ -1,5 +1,6 @@
 import { isPlant } from "./landscaping";
 import { buildings, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
+import { monthSeconds } from "./calendar";
 import { rotatedTiles } from "./grid";
 import { canWork } from "./households";
 import { workConditionOutput } from "./work-conditions";
@@ -62,9 +63,10 @@ export const constructionCrewLimit = 8;
 export const laborerPointsPerMonth = 40;
 /**
  * How much more a laborer gets done while standing on the site, making up for the part of
- * the month spent walking, eating and sleeping (in the scene, crews are there about a quarter of it).
+ * the month spent walking, eating and sleeping. It grows with the length of the month, so a
+ * spell on the site is worth the same however fast the calendar runs.
  */
-export const onSitePace = 4;
+export const onSitePace = 0.8 * monthSeconds;
 /** Laborer-equivalents the palace staff provide when no construction office is working. */
 export const palaceCrewLaborers = 2;
 export const treeClearingPoints = 40;

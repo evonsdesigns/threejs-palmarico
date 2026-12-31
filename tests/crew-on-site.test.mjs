@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { GameState } from "../src/logic/game.ts";
 import { constructionCrews, laborerPointsPerMonth, onSitePace } from "../src/logic/construction.ts";
 import { buildingStatus } from "../src/logic/building-status.ts";
+import { monthSeconds } from "../src/logic/calendar.ts";
 import { Residents } from "../src/scene/residents.ts";
 
 function island() {
@@ -36,7 +37,7 @@ test("a site only advances while its laborers are physically on it", () => {
   assert.equal(crews.rates.get(id) ?? 0, 0, "but builds nothing from afar");
   assert.match(buildingStatus(game.getSnapshot(), index).issues[0].detail, /none is on site/);
   const before = progress(game, id);
-  game.advanceTime(5);
+  game.advanceTime(monthSeconds);
   assert.equal(progress(game, id), before, "a month passes with nobody on site and nothing is built");
 
   game.setLaborersOnSite([drafted[0]]);
@@ -139,4 +140,32 @@ test("laborers go on from site to site; standing against one never makes the nex
   assert.deepEqual(reports, []);
   assert.equal(laborer.working, second);
   assert.ok(id);
+});
+
+test("crews get as much built per month, and walk as far, at every game speed", () => {
+  const results = [1, 3, 5].map((speed) => {
+    const { game, id } = island();
+    const state = game.getSnapshot();
+    const models = state.placed.map((building) => {
+      const model = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 6));
+      model.position.set(building.x, 2, building.z);
+      return model;
+    });
+    const residents = new Residents(new THREE.Scene(), () => 2, [], (i) => models[i]);
+    residents.onCrewOnSite = (ids) => game.setLaborersOnSite(ids);
+    residents.sync(state);
+    game.setSpeed(speed);
+    // Stop short of the month's end, when people come and go.
+    const frames = Math.floor(monthSeconds * 0.98 * 60 / speed);
+    const crew = residents.people.filter((person) => person.plan.site !== null);
+    for (const person of crew) {
+      person.model.position.set(-9, 2, 60);
+      person.step = 1;
+      person.wait = 0;
+    }
+    for (let frame = 0; frame < frames; frame++) residents.update(game.advanceTime(1 / 60), game.getSnapshot());
+    return progress(game, id);
+  });
+  assert.ok(results[0] > 0, "the crew arrives and builds within the month");
+  for (const built of results) assert.ok(Math.abs(built - results[0]) <= results[0] * 0.3, `about the same is built: ${results}`);
 });

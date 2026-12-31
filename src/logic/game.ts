@@ -43,6 +43,7 @@ import { auctionIncome, cadetExperience, careCoverage, hasPolicy, policyOf, poli
 import { definitionOf, developments, effectOf, type DevelopmentId } from "./building-form";
 import { classroomChance, mediaIncome } from "./media";
 import { hasWorkConditions, workConditionDetails, workConditionOutput, workConditions, type WorkCondition } from "./work-conditions";
+import { monthSeconds } from "./calendar";
 import { advanceSite, clearable, demolitionWait, shacksMakingWay, constructionCrews, constructionPoints, demolitionPoints, constructionRefund, constructionTotal, instantConstruction, isBuilt, type ConstructionMode, type ConstructionSite } from "./construction";
 
 export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "market" | "clinic"
@@ -1218,7 +1219,7 @@ export class GameState {
     this.nextTouristId = save.nextTouristId;
     this.nextCitizenOrderId = save.nextCitizenOrderId;
     this.nextBuildingId = save.nextBuildingId;
-    this.constructionApplied = save.elapsed / 5;
+    this.constructionApplied = save.elapsed / monthSeconds;
     this.initialized = true;
     this.state = {
       ...this.state, ...state, ...calculated,
@@ -1928,7 +1929,7 @@ export class GameState {
 
   /** How far the current month has run, 0–1. */
   get monthFraction() {
-    return Math.min(1, this.elapsed / 5);
+    return Math.min(1, this.elapsed / monthSeconds);
   }
 
   /** The most disgruntled march on the palace while workers talk of, or hold, a general strike. */
@@ -3282,8 +3283,8 @@ export class GameState {
     const elapsed = seconds * this.state.speed;
     this.waitForDemolitions(seconds);
     this.elapsed += elapsed;
-    while (this.elapsed >= 5) {
-      this.elapsed -= 5;
+    while (this.elapsed >= monthSeconds) {
+      this.elapsed -= monthSeconds;
       this.advanceMonth();
       if (this.state.paused || this.state.gameOver) {
         this.elapsed = 0;
@@ -3291,7 +3292,7 @@ export class GameState {
       }
     }
     // Crews work through the month; apply labor in fifth-of-a-month steps to limit updates.
-    const monthFraction = this.elapsed / 5;
+    const monthFraction = this.elapsed / monthSeconds;
     if (monthFraction - this.constructionApplied >= 0.2 && !this.state.paused && !this.state.gameOver) {
       this.advanceConstruction(monthFraction - this.constructionApplied);
       this.constructionApplied = monthFraction;

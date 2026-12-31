@@ -85,7 +85,7 @@ test("save/load preserves clocks, RNG, policy and election state, reservations, 
   assert.equal(original.issueEdict("capture", 2), null);
   original.setCitizenOrderStatus(original.getSnapshot().citizenOrders[0].id, "en-route");
   assert.equal(original.issueEdict("early-elections"), null);
-  original.advanceTime(2.3);
+  original.advanceTime(4.6);
   const house = original.getSnapshot().placed.find((building) => building.type === "house");
   assert.equal(original.demolishBuilding(house.id), null);
   const save = original.createSave();
@@ -97,9 +97,9 @@ test("save/load preserves clocks, RNG, policy and election state, reservations, 
   assert.deepEqual(loaded.createSave(), save);
   assert.equal(loaded.getSnapshot().prisoners.length, 0);
   for (const game of [original, loaded]) {
-    game.advanceTime(2.6);
+    game.advanceTime(5.2);
     assert.equal(game.getSnapshot().month, save.state.month);
-    game.advanceTime(0.2);
+    game.advanceTime(0.4);
     assert.equal(game.getSnapshot().month, save.state.month + 1);
     assert.equal(game.place("house", house.x, house.z), true);
     assert.ok(game.getSnapshot().placed.at(-1).id > house.id);

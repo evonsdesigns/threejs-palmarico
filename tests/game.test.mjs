@@ -110,14 +110,14 @@ test("speed controls scale elapsed simulation time while preserving pause and pa
   assert.equal(game.getSnapshot().speed, 1);
   assert.equal(game.advanceTime(0.5), 0.5);
   game.setSpeed(2);
-  assert.equal(game.advanceTime(2.25), 4.5);
+  assert.equal(game.advanceTime(4.75), 9.5);
   assert.equal(game.getSnapshot().month, 2);
   game.togglePause();
   game.setSpeed(5);
   assert.equal(game.advanceTime(10), 0);
   assert.equal(game.getSnapshot().month, 2);
   game.togglePause();
-  assert.equal(game.advanceTime(2), 10);
+  assert.equal(game.advanceTime(4), 20);
   assert.equal(game.getSnapshot().month, 4);
   assert.throws(() => game.setSpeed(0), /Invalid game speed/);
   assert.throws(() => game.advanceTime(-1), /Invalid elapsed time/);

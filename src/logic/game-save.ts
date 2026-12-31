@@ -7,6 +7,7 @@ import { workConditions } from "./work-conditions";
 import { upgradeIds, upgradesFor } from "./building-upgrades";
 import { policyIds, policySetOf } from "./building-policies";
 import { harvestModes } from "./resources";
+import { monthSeconds } from "./calendar";
 import { bankModes, buildings, farmCrops, gameSpeeds, immigrationOptions, mineResources, pubDressCodes, restaurantTableSettings, teamsterWorkModes, type GameSnapshot } from "./game";
 import { citizenOrderStatusLabels } from "./citizens";
 import { citizenNeedIds } from "./citizen-needs";
@@ -290,7 +291,7 @@ export function parseGameSave(value: unknown): GameSave {
   });
   const save = parser(value, "game");
   const state = save.state;
-  if (save.elapsed >= 5) invalidSave("game.elapsed", "a partial month must be less than five seconds");
+  if (save.elapsed >= monthSeconds) invalidSave("game.elapsed", `a partial month must be less than ${monthSeconds} seconds`);
   const living = new Set(state.citizenIds);
   const buildingAt = (index: number) => state.placed[index] ?? invalidSave("game.state", "missing building reference");
   uniqueIds(state.citizenIds, "game.state.citizenIds");

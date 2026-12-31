@@ -587,8 +587,8 @@ gold but not iron or bauxite. Existing mines default to gold. This selector is
 provisional: mineral deposits, depletion and deposit-dependent placement are
 not yet simulated.
 
-At 1× speed, one month passes every five seconds; higher speeds accelerate
-both the calendar and resident movement. Construction costs are paid immediately;
+At 1× speed, one month passes every ten seconds (`monthSeconds` in `src/logic/calendar.ts`);
+higher speeds accelerate the calendar, walking and building work alike. Construction costs are paid immediately;
 each month the treasury receives a $100 grant plus building revenue minus
 operating upkeep and active edict costs, with recurring edict income added. Farms
 supply food, houses provide capacity, and clinics improve approval. Ranches also
