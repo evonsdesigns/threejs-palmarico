@@ -51,6 +51,35 @@ export function buildingWage(building: PlacedBuilding): number {
   return building.wage ?? educationWages[effectOf(building).education ?? "none"];
 }
 
+/** Two years in a row in the same line of work make a senior. */
+export const seniorMonths = 24;
+export const seniorPay = 1.25;
+export const seniorOutput = 1.7;
+
+export function isSenior(profile: Pick<CitizenProfile, "job">, type: BuildingType): boolean {
+  return profile.job?.type === type && profile.job.months >= seniorMonths;
+}
+
+export function seniorWage(building: PlacedBuilding): number {
+  return Math.round(buildingWage(building) * seniorPay);
+}
+
+/** What this person earns, or would earn, at a building. */
+export function citizenWage(profile: Pick<CitizenProfile, "job">, building: PlacedBuilding): number {
+  return isSenior(profile, building.type) ? seniorWage(building) : buildingWage(building);
+}
+
+/** Seniors on the staff of each building. */
+export function buildingSeniors(state: Pick<GameSnapshot, "placed" | "citizenIds" | "citizenWorkplaces" | "citizenProfiles">): number[] {
+  const counts = new Map<number, number>();
+  for (const id of state.citizenIds) {
+    const workplace = state.citizenWorkplaces[id];
+    const building = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
+    if (building && isSenior(state.citizenProfiles[id], building.type)) counts.set(building.id, (counts.get(building.id) ?? 0) + 1);
+  }
+  return state.placed.map((building) => counts.get(building.id) ?? 0);
+}
+
 export function workAttendanceBlock(state: GameSnapshot, citizenId: number, index: number): string | null {
   if (state.employmentMode !== "individual" || state.workExperienceMode !== "attendance") return "Enable work attendance in the Game menu first.";
   const building = state.placed[index];
@@ -118,7 +147,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   if (workplace === null) return 20;
   const building = siteOf(state.placed, workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
-  const pay = 50 * buildingWage(building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
+  const pay = 50 * citizenWage(state.citizenProfiles[citizenId], building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
   return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + cabaretSatisfaction(state, citizenId, building.type) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
@@ -225,10 +254,12 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
     const current = workplace === null ? undefined : sites.get(workplace);
     let best = current;
     const home = homeByCitizen.get(id);
-    let bestScore = current ? score(current, appeal(current), home) + 1 : -Infinity;
+    // Seniors keep their higher pay only in their own line of work.
+    const extra = (building: GameSnapshot["placed"][number]) => (citizenWage(state.citizenProfiles[id], building) - buildingWage(building)) * 4;
+    let bestScore = current ? score(current, appeal(current) + extra(current), home) + 1 : -Infinity;
     for (const { building, limit, appeal } of employers) {
       if ((counts.get(building.id) ?? 0) >= limit) continue;
-      const value = score(building, appeal, home);
+      const value = score(building, appeal + extra(building), home);
       if (value > bestScore && qualifies(id, building)) { best = building; bestScore = value; }
     }
     if (!best || best === current) return;
@@ -246,11 +277,18 @@ export function advanceCareers(state: GameSnapshot, highSchoolTeaching: number, 
   const profiles = { ...state.citizenProfiles };
   state.citizenIds.forEach((id) => {
     const workplace = state.citizenWorkplaces[id];
-    if (workplace === null) return;
+    if (workplace === null) {
+      if (profiles[id].job) {
+        profiles[id] = { ...profiles[id] };
+        delete profiles[id].job;
+      }
+      return;
+    }
     const building = sites.get(workplace);
     if (!building) throw new Error("An employed citizen has no workplace.");
     const profile = profiles[id];
-    profiles[id] = { ...profile, wealth: profile.wealth + buildingWage(building),
+    profiles[id] = { ...profile, wealth: profile.wealth + citizenWage(profile, building),
+      job: { type: building.type, months: profile.job?.type === building.type ? profile.job.months + 1 : 1 },
       experience: state.workExperienceMode === "attendance" ? profile.experience
         : { ...profile.experience, [building.type]: (profile.experience[building.type] ?? 0) + 1 } };
   });

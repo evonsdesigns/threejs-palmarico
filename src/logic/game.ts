@@ -35,7 +35,7 @@ import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrai
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, commodityLabels, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
-import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
+import { advanceCareers, buildingSeniors, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, seniorOutput, seniorWage, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeExperience, upgradeInput, upgradeOutput } from "./building-upgrades";
@@ -533,6 +533,8 @@ export interface GameSnapshot {
   /** Operating fraction after staffing, edict closures and required electricity. */
   buildingOperation: number[];
   buildingSkill: number[];
+  /** How much more each building's staff get done for having seniors: 1 to `seniorOutput`. */
+  buildingSeniority: number[];
   buildingProductivity: number[];
   buildingIncome: number[];
   /** Part of each building's gross income that comes from exports (aggregate estimate). */
@@ -775,13 +777,13 @@ function foodOnHand(state: Pick<GameSnapshot, "cropMode" | "citizenIds" | "citiz
   return state.citizenIds.reduce((sum, id) => sum + (state.citizenNeeds[id]?.levels.food ?? 0), 0) / state.citizenIds.length / 100;
 }
 
-function calculate(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number) {
+function calculate(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, seniors = placed.map(() => 0)) {
   if (!placed.some((building) => building.underConstruction)) {
-    return calculateBuilt(placed, population, educated, modifiers, money, superpowers, powerMonth, workforce, assignedStaffing, buildingSkill, foodOnHand);
+    return calculateBuilt(placed, population, educated, modifiers, money, superpowers, powerMonth, workforce, assignedStaffing, buildingSkill, foodOnHand, seniors);
   }
   const built = placed.flatMap((building, index) => building.underConstruction ? [] : [index]);
   const result = calculateBuilt(built.map((index) => placed[index]), population, educated, modifiers, money, superpowers, powerMonth, workforce,
-    assignedStaffing && built.map((index) => assignedStaffing[index]), built.map((index) => buildingSkill[index] ?? 0), foodOnHand);
+    assignedStaffing && built.map((index) => assignedStaffing[index]), built.map((index) => buildingSkill[index] ?? 0), foodOnHand, built.map((index) => seniors[index] ?? 0));
   const expand = <T>(values: T[], empty: T): T[] => {
     const full = placed.map(() => empty);
     built.forEach((index, position) => { full[index] = values[position]; });
@@ -791,7 +793,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
     ...result,
     pubVisitors: expand(result.pubVisitors, 0), restaurantVisitors: expand(result.restaurantVisitors, 0),
     buildingStaffing: expand(result.buildingStaffing, 0), buildingPayroll: expand(result.buildingPayroll, 0),
-    buildingOperation: expand(result.buildingOperation, 0), buildingSkill: expand(result.buildingSkill, 0),
+    buildingOperation: expand(result.buildingOperation, 0), buildingSkill: expand(result.buildingSkill, 0), buildingSeniority: expand(result.buildingSeniority, 1),
     buildingProductivity: expand(result.buildingProductivity, 0), buildingIncome: expand(result.buildingIncome, 0),
     buildingExportIncome: expand(result.buildingExportIncome, 0),
     buildingServiceEstimate: expand(result.buildingServiceEstimate, 0),
@@ -800,7 +802,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
   };
 }
 
-function calculateBuilt(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number) {
+function calculateBuilt(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, seniors = placed.map(() => 0)) {
   const defs = placed.map(definitionOf);
   const housing = defs.reduce((sum, item) => sum + item.housing, 0);
   const production = placed.map((building, index) => building.type === "farm" ? farmCropProduction[building.crop ?? "corn"] : defs[index]);
@@ -833,8 +835,10 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const { powered, power } = calculatePower(placed, buildingStaffing, powerMonth);
   const buildingOperation = buildingStaffing.map((staff, index) =>
     effectOf(placed[index]).powerDemand && !powered[index] ? 0 : staff);
+  const staffAt = (index: number) => assignedStaffing && !placed[index].ally ? Math.round(defs[index].jobs * buildingStaffing[index]) : 0;
+  const buildingSeniority = placed.map((_, index) => staffAt(index) ? 1 + (seniorOutput - 1) * Math.min(1, seniors[index] / staffAt(index)) : 1);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
-    ? operation * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) * upgradeOutput(placed[index], powered[index]) : operation);
+    ? operation * buildingSeniority[index] * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) * upgradeOutput(placed[index], powered[index]) : operation);
 
   const goods = Object.fromEntries(goodNames.map((good) => [good, { produced: 0, processed: 0 }])) as Record<Good, { produced: number; processed: number }>;
   placed.forEach((building, index) => {
@@ -922,7 +926,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const hasSchool = placed.some((building) => building.type === "high-school" || building.type === "college");
   const newEntertainmentCount = placed.reduce((sum, building, index) => sum + (entertainmentTypes.includes(building.type) ? buildingOperation[index] : 0), 0);
   const mediaBonus = Math.min(4, island.media / 20 * 2);
-  const neglect = serviceNeglect(placed, buildingOperation, population);
+  const neglect = serviceNeglect(placed, buildingOperation.map((operation, index) => operation * buildingSeniority[index]), population);
   const approvalModifiers = (hasReligiousBuilding ? island.ratings.religion / 100 * 8 : 0)
     + Math.min(6, newEntertainmentCount * 1.5)
     + (placed.some((building, i) => building.type === "hospital" && buildingOperation[i] > 0) ? 5 : 0)
@@ -1000,7 +1004,8 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff + soldiers * (modifiers.monthlyCostPerSoldier ?? 0);
-  const buildingPayroll = placed.map((building, index) => assignedStaffing && !building.ally ? Math.round(defs[index].jobs * buildingStaffing[index]) * buildingWage(building) : 0);
+  const buildingPayroll = placed.map((building, index) => staffAt(index) * buildingWage(building)
+    + Math.min(staffAt(index), seniors[index]) * (seniorWage(building) - buildingWage(building)));
   const scale = upkeepScale({ population, employmentMode: assignedStaffing ? "individual" : "pooled" });
   const upkeepOf = (index: number) => {
     const building = placed[index];
@@ -1031,7 +1036,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   return {
     balanceBreakdown: breakdown,
     housing, food: staffedFood, jobs, approval, neglect, balance, pubVisitors, pubStaffedCapacity,
-    restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingProductivity, buildingIncome,
+    restaurantVisitors, restaurantStaffedCapacity, haulingBonus, buildingStaffing, buildingPayroll, buildingOperation, buildingSkill, buildingSeniority, buildingProductivity, buildingIncome,
     buildingExportIncome, exportIncome: exportTotal,
     buildingServiceEstimate, serviceIncomeEstimate: serviceTotal,
     goods, powered, power, ratings: island.ratings, factions: island.factions, military: island.military,
@@ -1209,7 +1214,7 @@ export class GameState {
     const modifiers = modifiersFor(save.baseModifiers, state, currentMonthIndex(state));
     const calculated = calculate(state.placed, state.population, state.educated, modifiers,
       state.money, state.superpowers, currentMonthIndex(state), state.population - state.prisoners.length,
-      state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state));
+      state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state), buildingSeniors(state));
     if (state.touristGuests.some((guests, index) => guests.length !== calculated.buildingTourists[index])) {
       throw new Error("Invalid save: tourist registrations do not match operating accommodations.");
     }
@@ -1244,7 +1249,7 @@ export class GameState {
   private simulate(placed: WorldBuilding[] = this.state.placed, population = this.state.population, money = this.state.money, educated = this.state.educated, modifiers = this.state.modifiers) {
     return calculate(placed, population, educated, modifiers, money, this.state.superpowers, currentMonthIndex(this.state), population - this.state.prisoners.length,
       this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, placed, modifiers }) : undefined,
-      buildingWorkerSkill({ ...this.state, placed }), foodOnHand(this.state));
+      buildingWorkerSkill({ ...this.state, placed }), foodOnHand(this.state), buildingSeniors({ ...this.state, placed }));
   }
 
   /** Records a treasury change for the ledger; call before the `update` that applies it. */
@@ -1396,20 +1401,20 @@ export class GameState {
       next.citizenWorkplaces = reconcileEmployment(next, homes);
       next.educated = countEducation(next.citizenProfiles, next.citizenIds);
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-        currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next)));
+        currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), buildingSeniors(next)));
       const schools = reconcileSchools(next);
       if (schools !== next.citizenSchools) {
         next.citizenSchools = schools;
         next.citizenWorkplaces = reconcileEmployment(next, homes);
         Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-         currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next)));
+         currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), buildingSeniors(next)));
       }
     } else if (next.employmentMode === "individual" && next.citizenProfiles !== this.state.citizenProfiles
       && next.citizenIds.some((id) => next.citizenProfiles[id].experience !== this.state.citizenProfiles[id]?.experience)) {
       const skill = buildingWorkerSkill(next);
       if (skill.some((bonus, index) => bonus !== this.state.buildingSkill[index])) {
         Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-          currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next)));
+          currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next), buildingSeniors(next)));
       }
     }
     // Nothing below changes what a citizen's rating rests on, so each is worked out once from here on.
@@ -1874,7 +1879,7 @@ export class GameState {
       citizenIds, citizenProfiles, citizenWorkplaces, citizenSchools, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest,
       ...calculate(this.state.placed, citizenIds.length, this.state.educated, modifiers, money, this.state.superpowers, month, citizenIds.length - this.state.prisoners.length,
         this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, citizenWorkplaces, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces }),
-        foodOnHand({ ...this.state, citizenIds })),
+        foodOnHand({ ...this.state, citizenIds }), buildingSeniors({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces })),
       ...(events.length ? { notice: `${events.join(". ")}.` } : {}),
     });
   }
@@ -2367,7 +2372,7 @@ export class GameState {
     const profile = this.state.citizenProfiles[citizenId];
     const learning = { ...(profile.learning ?? { highSchool: 0, college: 0, lastAttendedAt: null }) };
     const key = course === "high-school" ? "highSchool" : "college";
-    learning[key] += this.state.buildingOperation[buildingIndex] * this.state.modifiers.educationMultiplier / (course === "high-school" ? 12 : 24);
+    learning[key] += this.state.buildingOperation[buildingIndex] * this.state.buildingSeniority[buildingIndex] * this.state.modifiers.educationMultiplier / (course === "high-school" ? 12 : 24);
     learning.lastAttendedAt = currentMonthIndex(this.state);
     const graduated = learning[key] >= 1 - 1e-9;
     if (graduated) learning[key] = 0;

@@ -155,7 +155,8 @@ export interface InventoryMonth {
 }
 
 type InventoryState = Pick<GameSnapshot, "placed" | "inventories" | "inbound" | "buildingOperation" | "buildingProductivity"
-  | "powered" | "food" | "population" | "modifiers" | "nextFreighterAt" | "money">;
+  | "powered" | "food" | "population" | "modifiers" | "nextFreighterAt" | "money">
+  & Partial<Pick<GameSnapshot, "buildingSeniority">>;
 
 /** Share of a food crop's harvest that islanders eat before any surplus is stocked. */
 function exportShare(state: InventoryState): number {
@@ -216,7 +217,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   const inbound: Inventories = Object.fromEntries(Object.entries(state.inbound).map(([id, stock]) => [id, { ...stock }]));
   const inboundOf = (id: number) => (inbound[id] ??= {});
   let teamsterBudget = state.placed.reduce((sum, building, index) => building.type === "teamsters-office" && built[index]
-    ? sum + state.buildingOperation[index] * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 : sum, 0);
+    ? sum + state.buildingOperation[index] * (state.buildingSeniority?.[index] ?? 1) * teamsterJobs * teamsterLoads * teamsterWorkModeDetails[building.workMode ?? "normal"].hauling / 0.1 : sum, 0);
   let hauled = 0;
   const routes: HaulRoute[] = [];
   const distance = (a: number, b: number) => Math.hypot(state.placed[a].x - state.placed[b].x, state.placed[a].z - state.placed[b].z);
@@ -335,7 +336,7 @@ export function advanceInventory(state: InventoryState, month: number): Inventor
   if (month >= state.nextFreighterAt) {
     nextFreighterAt = month + freighterInterval;
     for (const dock of docks) {
-      const capacity = freighterLoading * state.buildingOperation[dock] * (hasPolicy(state.placed[dock], "freight") ? 1.25 : 1);
+      const capacity = freighterLoading * state.buildingOperation[dock] * (state.buildingSeniority?.[dock] ?? 1) * (hasPolicy(state.placed[dock], "freight") ? 1.25 : 1);
       if (capacity <= 0) continue;
       freighterArrived = true;
       dockingFees += dockingFee;

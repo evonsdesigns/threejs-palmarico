@@ -1,6 +1,6 @@
 import { definitionOf } from "./building-form";
 import { buildings, planCitizenAssignments, type BuildingDefinition, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
-import { buildingWage } from "./employment";
+import { citizenWage } from "./employment";
 import { households } from "./households";
 import { homeDesirability } from "./neighborhood";
 
@@ -83,7 +83,7 @@ export function householdBudget(state: Pick<GameSnapshot, "citizenProfiles" | "c
   for (const id of members) {
     const workplace = state.citizenWorkplaces[id];
     const building = workplace === null || workplace === undefined ? undefined : sites.get(workplace);
-    if (building) wages += buildingWage(building);
+    if (building) wages += citizenWage(state.citizenProfiles[id], building);
     savings += state.citizenProfiles[id].wealth;
   }
   return wages * rentShareOfWages + savings / savingsMonths;

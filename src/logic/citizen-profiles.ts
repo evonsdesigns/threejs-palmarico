@@ -14,6 +14,8 @@ export interface CitizenProfile {
   arrivalDockId?: number;
   learning?: LearningProgress;
   lastWorkedAt?: number;
+  /** Their present line of work and the months in a row they have held it. */
+  job?: { type: BuildingType; months: number };
   /** Living spouse; cleared when widowed. */
   spouseId?: number;
   /** Historic parent identities, which may refer to citizens who have died or left. */

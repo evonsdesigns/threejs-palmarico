@@ -251,6 +251,7 @@ test("version-2 profile saves retain names, ages and cash while preserving the o
     delete profile.education;
     delete profile.experience;
     delete profile.draft;
+    delete profile.job;
   }
   const migrated = parseWorldSave(legacy);
   assert.equal(migrated.version, 25);

@@ -149,7 +149,7 @@ export interface ConstructionCrews {
 
 type CrewState = Pick<GameSnapshot, "placed" | "constructionSites" | "employmentMode" | "citizenIds"
   | "citizenWorkplaces" | "buildingOperation" | "buildingSkill" | "prisoners">
-  & Partial<Pick<GameSnapshot, "unreachableBuildings" | "laborersOnSite" | "citizenSchools" | "lifeMode" | "citizenProfiles" | "month" | "year">>;
+  & Partial<Pick<GameSnapshot, "buildingSeniority" | "unreachableBuildings" | "laborersOnSite" | "citizenSchools" | "lifeMode" | "citizenProfiles" | "month" | "year">>;
 
 /** Estimated building-phase speed from the office's retained laborer experience (max 2.5x). */
 export function laborerSkillMultiplier(skill: number): number {
@@ -166,7 +166,7 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);
-  // `pace` is 0.8 under Easy-does-it working conditions at the laborer's office.
+  // `pace` is 0.8 under Easy-does-it working conditions at the laborer's office, and higher with seniors there.
   const workforce: { citizenId: number | null; multiplier: number; pace: number }[] = [];
   if (state.employmentMode === "individual") {
     const officeIndices = new Map(offices.map((index) => [state.placed[index].id, index]));
@@ -174,7 +174,7 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
     for (const id of [...state.citizenIds].sort((a, b) => a - b)) {
       const office = officeIndices.get(state.citizenWorkplaces[id] ?? -1);
       if (office === undefined || detained.has(id)) continue;
-      workforce.push({ citizenId: id, multiplier: laborerSkillMultiplier(state.buildingSkill[office] ?? 0), pace: workConditionOutput(state.placed[office]) });
+      workforce.push({ citizenId: id, multiplier: laborerSkillMultiplier(state.buildingSkill[office] ?? 0), pace: workConditionOutput(state.placed[office]) * (state.buildingSeniority?.[office] ?? 1) });
     }
   } else {
     for (const index of offices) {

@@ -5,7 +5,7 @@ import { citizenStatus } from "./citizens";
 import { factionIds, type FactionId, type FactionStateMap } from "./island";
 import { citizenAge } from "./citizen-profiles";
 import { canWork, isAdult, lifeRoll } from "./households";
-import { buildingWage } from "./employment";
+import { buildingWage, citizenWage } from "./employment";
 import { citizenHome, isHome } from "./housing";
 import { neighborhoodOf } from "./neighborhood";
 import { paperBelief, paperPull, paperRespect, partyPapers, programsFor } from "./media";
@@ -34,7 +34,7 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number, respect =
   const disposition = (salt: number) => lifeRoll(0, citizenId, 100 + salt);
   const workplace = state.citizenWorkplaces[citizenId];
   const job = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
-  const wage = job ? buildingWage(job) : 0;
+  const wage = job ? citizenWage(profile, job) : 0;
   const home = state.housingMode === "market" ? citizenHome(state, citizenId) : null;
   const housed = home !== null && isHome(state.placed[home].type);
   const shack = housed && state.placed[home!].type === "shack";

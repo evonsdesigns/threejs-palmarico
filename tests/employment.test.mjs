@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildings, GameState, planCitizenAssignments } from "../src/logic/game.ts";
-import { buildingWage, overseasRecruitmentCost } from "../src/logic/employment.ts";
+import { buildingWage, citizenWage, isSenior, seniorOutput, seniorWage, overseasRecruitmentCost } from "../src/logic/employment.ts";
 import { citizenStatus } from "../src/logic/citizens.ts";
 import { electionSupport } from "../src/logic/elections.ts";
 import { buildingServiceQuality, citizenServiceQuality } from "../src/logic/citizen-needs.ts";
@@ -29,7 +29,7 @@ function assertStaffing(state) {
     assert.ok(workers.length <= definition.jobs);
     assert.ok(workers.length <= (building.workerLimit ?? definition.jobs));
     assert.equal(state.buildingStaffing[index], workers.length / definition.jobs);
-    assert.equal(state.buildingPayroll[index], workers.length * buildingWage(building));
+    assert.equal(state.buildingPayroll[index], workers.reduce((sum, id) => sum + citizenWage(state.citizenProfiles[id], building), 0));
     assert.deepEqual(plans.flatMap((plan, citizen) => plan.work === index ? [state.citizenIds[citizen]] : []), workers);
   });
 }
@@ -647,4 +647,32 @@ test("recruitment rejects oversubscribed vacancies, missing funds, invalid pendi
   const poor = game.getSnapshot();
   assert.match(game.recruitEducatedWorker(church.id, overseasRecruitmentCost("high-school", 1)), /requires \$/);
   assert.equal(game.getSnapshot(), poor);
+});
+
+test("two years in one line of work make a senior, who earns and gets more done until they change jobs", () => {
+  const game = normalIsland();
+  const farm = game.getSnapshot().placed.findIndex((building) => building.type === "farm");
+  const building = game.getSnapshot().placed[farm];
+  const crew = () => game.getSnapshot().citizenIds.filter((id) => game.getSnapshot().citizenWorkplaces[id] === building.id);
+  const [id] = crew();
+  while (game.getSnapshot().citizenProfiles[id].job.months < 23) game.advanceMonth();
+  assert.equal(isSenior(game.getSnapshot().citizenProfiles[id], "farm"), false);
+  assert.equal(game.getSnapshot().buildingSeniority[farm], 1);
+  const novice = game.getSnapshot().buildingProductivity[farm];
+  game.advanceMonth();
+  const state = game.getSnapshot();
+  assert.ok(crew().every((worker) => isSenior(state.citizenProfiles[worker], "farm")));
+  assert.equal(state.buildingSeniority[farm], seniorOutput);
+  assert.ok(state.buildingProductivity[farm] > novice * 1.5, "the same crew brings in far more");
+  assert.equal(state.buildingPayroll[farm], crew().length * seniorWage(building));
+  assert.ok(seniorWage(building) > buildingWage(building));
+
+  const loaded = new GameState();
+  loaded.restoreSave(JSON.parse(JSON.stringify(game.createSave())));
+  assert.deepEqual(loaded.getSnapshot().buildingSeniority, state.buildingSeniority);
+
+  assert.equal(game.dismissCitizenWorker(id, building.id, true), null);
+  game.advanceMonth();
+  assert.ok(!isSenior(game.getSnapshot().citizenProfiles[id], "farm"), "losing the job ends it");
+  assertStaffing(game.getSnapshot());
 });

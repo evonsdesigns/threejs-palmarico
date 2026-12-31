@@ -5,7 +5,7 @@ import { citizenNeedIds, citizenNeedLabels } from "../logic/citizen-needs";
 import { currentMonthIndex, edictDefinitions } from "../logic/edicts";
 import GameScene from "../scene/GameScene";
 import { citizenAge } from "../logic/citizen-profiles";
-import { buildingWage, commutePenalty, commuteTiles } from "../logic/employment";
+import { citizenWage, commutePenalty, commuteTiles, isSenior } from "../logic/employment";
 import { childrenOf, citizenLifeStage, householdKeys, lifeStageLabels } from "../logic/households";
 import { citizenThoughts } from "../logic/thoughts";
 import { citizenBeliefs, factionName, membershipThreshold, personalPolitics, strengthLabel, voterLean } from "../logic/politics";
@@ -142,7 +142,7 @@ const CitizenDetails: React.FC = () => {
           {state.employmentMode === "individual" && <>
             <p>Education: {profile.education === "college" ? "College" : profile.education === "high-school" ? "High school" : "Uneducated"}</p>
             {work !== null && <>
-              <p>Wage: ${buildingWage(state.placed[work])}/month · {profile.experience[state.placed[work].type] ?? 0} experience months in this profession.</p>
+              <p>Wage: ${citizenWage(profile, state.placed[work])}/month{isSenior(profile, state.placed[work].type) ? " · Senior" : ""} · {profile.experience[state.placed[work].type] ?? 0} experience months in this profession.</p>
               <p className="inspection-note">{state.workExperienceMode === "attendance"
                 ? "Experience comes from completed work shifts, at most once per month. Wages still follow monthly assignment."
                 : "Legacy experience accrues each assigned employment month."}</p>

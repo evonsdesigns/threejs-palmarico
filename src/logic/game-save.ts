@@ -146,6 +146,7 @@ export function parseGameSave(value: unknown): GameSave {
         experience: dictionaryValue(monthIndex, (key) => buildings.some((building) => building.id === key)),
         arrivalDockId: optional(idValue),
         lastWorkedAt: optional(monthIndex),
+        job: optional(objectValue({ type: enumValue(buildings.map((building) => building.id)), months: count })),
         learning: optional(objectValue({ highSchool: numberValue(0, 1), college: numberValue(0, 1), lastAttendedAt: nullable(monthIndex) })),
         spouseId: optional(idValue),
         crimes: optional(count),
