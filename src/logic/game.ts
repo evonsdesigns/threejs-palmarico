@@ -35,7 +35,7 @@ import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrai
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
 import { advanceInventory, commodityLabels, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
-import { advanceCareers, buildingSeniors, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, seniorOutput, seniorWage, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
+import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, noTierBonus, tierBonuses, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
 import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeExperience, upgradeInput, upgradeOutput } from "./building-upgrades";
@@ -533,7 +533,7 @@ export interface GameSnapshot {
   /** Operating fraction after staffing, edict closures and required electricity. */
   buildingOperation: number[];
   buildingSkill: number[];
-  /** How much more each building's staff get done for having seniors: 1 to `seniorOutput`. */
+  /** How much more each building's staff get done for having seniors and elites (see `jobTiers`): 1 with none. */
   buildingSeniority: number[];
   buildingProductivity: number[];
   buildingIncome: number[];
@@ -777,13 +777,13 @@ function foodOnHand(state: Pick<GameSnapshot, "cropMode" | "citizenIds" | "citiz
   return state.citizenIds.reduce((sum, id) => sum + (state.citizenNeeds[id]?.levels.food ?? 0), 0) / state.citizenIds.length / 100;
 }
 
-function calculate(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, seniors = placed.map(() => 0)) {
+function calculate(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, bonuses = placed.map(() => noTierBonus)) {
   if (!placed.some((building) => building.underConstruction)) {
-    return calculateBuilt(placed, population, educated, modifiers, money, superpowers, powerMonth, workforce, assignedStaffing, buildingSkill, foodOnHand, seniors);
+    return calculateBuilt(placed, population, educated, modifiers, money, superpowers, powerMonth, workforce, assignedStaffing, buildingSkill, foodOnHand, bonuses);
   }
   const built = placed.flatMap((building, index) => building.underConstruction ? [] : [index]);
   const result = calculateBuilt(built.map((index) => placed[index]), population, educated, modifiers, money, superpowers, powerMonth, workforce,
-    assignedStaffing && built.map((index) => assignedStaffing[index]), built.map((index) => buildingSkill[index] ?? 0), foodOnHand, built.map((index) => seniors[index] ?? 0));
+    assignedStaffing && built.map((index) => assignedStaffing[index]), built.map((index) => buildingSkill[index] ?? 0), foodOnHand, built.map((index) => bonuses[index] ?? noTierBonus));
   const expand = <T>(values: T[], empty: T): T[] => {
     const full = placed.map(() => empty);
     built.forEach((index, position) => { full[index] = values[position]; });
@@ -802,7 +802,7 @@ function calculate(placed: PlacedBuilding[], population: number, educated = { hi
   };
 }
 
-function calculateBuilt(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, seniors = placed.map(() => 0)) {
+function calculateBuilt(placed: PlacedBuilding[], population: number, educated = { highSchool: 0, college: 0 }, modifiers: IslandModifiers = defaultIslandModifiers, money = 0, superpowers = { us: 50, ussr: 50 }, powerMonth = 1950 * 12, workforce = population, assignedStaffing?: number[], buildingSkill = placed.map(() => 0), foodOnHand?: number, bonuses = placed.map(() => noTierBonus)) {
   const defs = placed.map(definitionOf);
   const housing = defs.reduce((sum, item) => sum + item.housing, 0);
   const production = placed.map((building, index) => building.type === "farm" ? farmCropProduction[building.crop ?? "corn"] : defs[index]);
@@ -836,7 +836,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const buildingOperation = buildingStaffing.map((staff, index) =>
     effectOf(placed[index]).powerDemand && !powered[index] ? 0 : staff);
   const staffAt = (index: number) => assignedStaffing && !placed[index].ally ? Math.round(defs[index].jobs * buildingStaffing[index]) : 0;
-  const buildingSeniority = placed.map((_, index) => staffAt(index) ? 1 + (seniorOutput - 1) * Math.min(1, seniors[index] / staffAt(index)) : 1);
+  const buildingSeniority = placed.map((_, index) => staffAt(index) ? 1 + bonuses[index].output / staffAt(index) : 1);
   const buildingProductivity = buildingOperation.map((operation, index) => buildingHasProduction(placed[index])
     ? operation * buildingSeniority[index] * (1 + buildingSkill[index] / 100) * siteYield(placed[index], powerMonth) * (modifiers.outputMultipliers?.[placed[index].type] ?? 1) * workConditionOutput(placed[index]) * upgradeOutput(placed[index], powered[index]) : operation);
 
@@ -1005,7 +1005,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff + soldiers * (modifiers.monthlyCostPerSoldier ?? 0);
   const buildingPayroll = placed.map((building, index) => staffAt(index) * buildingWage(building)
-    + Math.min(staffAt(index), seniors[index]) * (seniorWage(building) - buildingWage(building)));
+    + (staffAt(index) ? bonuses[index].pay : 0));
   const scale = upkeepScale({ population, employmentMode: assignedStaffing ? "individual" : "pooled" });
   const upkeepOf = (index: number) => {
     const building = placed[index];
@@ -1214,7 +1214,7 @@ export class GameState {
     const modifiers = modifiersFor(save.baseModifiers, state, currentMonthIndex(state));
     const calculated = calculate(state.placed, state.population, state.educated, modifiers,
       state.money, state.superpowers, currentMonthIndex(state), state.population - state.prisoners.length,
-      state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state), buildingSeniors(state));
+      state.employmentMode === "individual" ? employmentStaffing({ ...state, modifiers }) : undefined, buildingWorkerSkill(state), foodOnHand(state), tierBonuses(state));
     if (state.touristGuests.some((guests, index) => guests.length !== calculated.buildingTourists[index])) {
       throw new Error("Invalid save: tourist registrations do not match operating accommodations.");
     }
@@ -1249,7 +1249,7 @@ export class GameState {
   private simulate(placed: WorldBuilding[] = this.state.placed, population = this.state.population, money = this.state.money, educated = this.state.educated, modifiers = this.state.modifiers) {
     return calculate(placed, population, educated, modifiers, money, this.state.superpowers, currentMonthIndex(this.state), population - this.state.prisoners.length,
       this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, placed, modifiers }) : undefined,
-      buildingWorkerSkill({ ...this.state, placed }), foodOnHand(this.state), buildingSeniors({ ...this.state, placed }));
+      buildingWorkerSkill({ ...this.state, placed }), foodOnHand(this.state), tierBonuses({ ...this.state, placed }));
   }
 
   /** Records a treasury change for the ledger; call before the `update` that applies it. */
@@ -1401,20 +1401,20 @@ export class GameState {
       next.citizenWorkplaces = reconcileEmployment(next, homes);
       next.educated = countEducation(next.citizenProfiles, next.citizenIds);
       Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-        currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), buildingSeniors(next)));
+        currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), tierBonuses(next)));
       const schools = reconcileSchools(next);
       if (schools !== next.citizenSchools) {
         next.citizenSchools = schools;
         next.citizenWorkplaces = reconcileEmployment(next, homes);
         Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-         currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), buildingSeniors(next)));
+         currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), buildingWorkerSkill(next), foodOnHand(next), tierBonuses(next)));
       }
     } else if (next.employmentMode === "individual" && next.citizenProfiles !== this.state.citizenProfiles
       && next.citizenIds.some((id) => next.citizenProfiles[id].experience !== this.state.citizenProfiles[id]?.experience)) {
       const skill = buildingWorkerSkill(next);
       if (skill.some((bonus, index) => bonus !== this.state.buildingSkill[index])) {
         Object.assign(next, calculate(next.placed, next.population, next.educated, next.modifiers, next.money, next.superpowers,
-          currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next), buildingSeniors(next)));
+          currentMonthIndex(next), next.population - next.prisoners.length, employmentStaffing(next), skill, foodOnHand(next), tierBonuses(next)));
       }
     }
     // Nothing below changes what a citizen's rating rests on, so each is worked out once from here on.
@@ -1879,7 +1879,7 @@ export class GameState {
       citizenIds, citizenProfiles, citizenWorkplaces, citizenSchools, population: citizenIds.length, rebelBand: band, rebels: band.length, unrest: developing.unrest,
       ...calculate(this.state.placed, citizenIds.length, this.state.educated, modifiers, money, this.state.superpowers, month, citizenIds.length - this.state.prisoners.length,
         this.state.employmentMode === "individual" ? employmentStaffing({ ...this.state, citizenIds, citizenWorkplaces, modifiers }) : undefined, buildingWorkerSkill({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces }),
-        foodOnHand({ ...this.state, citizenIds }), buildingSeniors({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces })),
+        foodOnHand({ ...this.state, citizenIds }), tierBonuses({ ...this.state, citizenIds, citizenProfiles, citizenWorkplaces })),
       ...(events.length ? { notice: `${events.join(". ")}.` } : {}),
     });
   }

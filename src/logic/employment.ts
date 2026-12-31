@@ -51,33 +51,39 @@ export function buildingWage(building: PlacedBuilding): number {
   return building.wage ?? educationWages[effectOf(building).education ?? "none"];
 }
 
-/** Two years in a row in the same line of work make a senior. */
-export const seniorMonths = 24;
-export const seniorPay = 1.25;
-export const seniorOutput = 1.7;
+/** Standing earned by months in a row in the same line of work, highest first. */
+export const jobTiers = [
+  { id: "elite", name: "Elite", months: 48, pay: 1.25, output: 1.75 },
+  { id: "senior", name: "Senior", months: 24, pay: 1.1, output: 1.25 },
+] as const;
+export type JobTier = typeof jobTiers[number];
 
-export function isSenior(profile: Pick<CitizenProfile, "job">, type: BuildingType): boolean {
-  return profile.job?.type === type && profile.job.months >= seniorMonths;
+export function jobTier(profile: Pick<CitizenProfile, "job">, type: BuildingType): JobTier | null {
+  const { job } = profile;
+  return job?.type === type ? jobTiers.find((tier) => job.months >= tier.months) ?? null : null;
 }
 
-export function seniorWage(building: PlacedBuilding): number {
-  return Math.round(buildingWage(building) * seniorPay);
-}
-
-/** What this person earns, or would earn, at a building. */
+/** What this person earns, or would earn, at a building: whole dollars, and at least one more per tier. */
 export function citizenWage(profile: Pick<CitizenProfile, "job">, building: PlacedBuilding): number {
-  return isSenior(profile, building.type) ? seniorWage(building) : buildingWage(building);
+  const wage = buildingWage(building);
+  const tier = jobTier(profile, building.type);
+  return tier ? Math.max(wage + (tier.id === "elite" ? 2 : 1), Math.round(wage * tier.pay)) : wage;
 }
 
-/** Seniors on the staff of each building. */
-export function buildingSeniors(state: Pick<GameSnapshot, "placed" | "citizenIds" | "citizenWorkplaces" | "citizenProfiles">): number[] {
-  const counts = new Map<number, number>();
+/** What the tiers on each building's staff add up to: extra workers' worth of output, and extra pay. */
+export interface TierBonus { output: number; pay: number }
+export const noTierBonus: TierBonus = { output: 0, pay: 0 };
+export function tierBonuses(state: Pick<GameSnapshot, "placed" | "citizenIds" | "citizenWorkplaces" | "citizenProfiles">): TierBonus[] {
+  const totals = new Map<number, TierBonus>();
   for (const id of state.citizenIds) {
     const workplace = state.citizenWorkplaces[id];
     const building = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
-    if (building && isSenior(state.citizenProfiles[id], building.type)) counts.set(building.id, (counts.get(building.id) ?? 0) + 1);
+    const tier = building && jobTier(state.citizenProfiles[id], building.type);
+    if (!building || !tier) continue;
+    const total = totals.get(building.id) ?? noTierBonus;
+    totals.set(building.id, { output: total.output + tier.output - 1, pay: total.pay + citizenWage(state.citizenProfiles[id], building) - buildingWage(building) });
   }
-  return state.placed.map((building) => counts.get(building.id) ?? 0);
+  return state.placed.map((building) => totals.get(building.id) ?? noTierBonus);
 }
 
 export function workAttendanceBlock(state: GameSnapshot, citizenId: number, index: number): string | null {
@@ -254,7 +260,7 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
     const current = workplace === null ? undefined : sites.get(workplace);
     let best = current;
     const home = homeByCitizen.get(id);
-    // Seniors keep their higher pay only in their own line of work.
+    // Seniors and elites keep their higher pay only in their own line of work.
     const extra = (building: GameSnapshot["placed"][number]) => (citizenWage(state.citizenProfiles[id], building) - buildingWage(building)) * 4;
     let bestScore = current ? score(current, appeal(current) + extra(current), home) + 1 : -Infinity;
     for (const { building, limit, appeal } of employers) {

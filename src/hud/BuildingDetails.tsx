@@ -7,7 +7,7 @@ import { buildingStatus } from "../logic/building-status";
 import { upgradesFor } from "../logic/building-upgrades";
 import { policyOf, policySetOf } from "../logic/building-policies";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
-import { buildingWage, overseasRecruitmentCost, isSenior } from "../logic/employment";
+import { buildingWage, overseasRecruitmentCost, jobTier } from "../logic/employment";
 import WageCoins from "./WageCoins";
 import { currentMonthIndex } from "../logic/edicts";
 import { schoolCapacity, schoolCourse } from "../logic/education";
@@ -69,10 +69,10 @@ const BuildingDetails: React.FC = () => {
     const plan = assignments.get(id);
     if (!plan) throw new Error("Cannot display an occupant who has left the island.");
     const work = plan.work;
-    const senior = staffMember && isSenior(state.citizenProfiles[id], building.type);
+    const tier = staffMember ? jobTier(state.citizenProfiles[id], building.type) : null;
     return (
-      <button key={id} type="button" className={`inspection-person${status.startsWith("Away") ? " inspection-person--away" : ""}${senior ? " inspection-person--senior" : ""}`}
-        title={`${state.citizenProfiles[id].name}${senior ? " · Senior" : ""} · Citizen #${id} · ${status}${staffMember && state.employmentMode === "individual" ? " · Shift-click to dismiss" : ""}`} aria-label={`Inspect citizen #${id}${senior ? " · Senior" : ""} · ${status}`}
+      <button key={id} type="button" className={`inspection-person${status.startsWith("Away") ? " inspection-person--away" : ""}${tier ? ` inspection-person--${tier.id}` : ""}`}
+        title={`${state.citizenProfiles[id].name}${tier ? ` · ${tier.name}` : ""} · Citizen #${id} · ${status}${staffMember && state.employmentMode === "individual" ? " · Shift-click to dismiss" : ""}`} aria-label={`Inspect citizen #${id}${tier ? ` · ${tier.name}` : ""} · ${status}`}
         onClick={(event) => {
           if (event.shiftKey && staffMember && state.employmentMode === "individual") { setDemolitionId(null); setDismissalId(id); }
           else game.inspectCitizen(id);

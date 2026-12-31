@@ -1096,7 +1096,7 @@ export class Residents {
               person.shifts = 0;
               const [min, max] = schoolVisit ? [4, 6] : serviceVisit ? [2, 4] : arrivedAt === work ? [5, 9] : [3, 6];
               person.wait = this.atPost(person, state) ? this.shiftLength() : min + this.random() * (max - min);
-              // Senior staff see their visitors sooner.
+              // Senior and elite staff see their visitors sooner.
               if (serviceVisit) person.wait /= state.buildingSeniority?.[arrivedAt] ?? 1;
             }
           }

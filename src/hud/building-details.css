@@ -44,7 +44,8 @@
 .building-details .inspection-person { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 0 0 31px; min-height: 53px; padding: 2px; box-sizing: border-box; background: #27241e; border: 1px solid #8e7b5d; font-size: 9px; font-variant-numeric: tabular-nums; }
 .inspection-person svg { display: block; width: 25px; height: 39px; filter: drop-shadow(1px 1px 1px #17130f); }
 .inspection-person--away svg { opacity: .48; }
-.building-details .inspection-person--senior { border-color: #e3bd55; color: #f0cf72; }
+.building-details .inspection-person--senior { border-color: #c3ccd1; color: #dfe6ea; }
+.building-details .inspection-person--elite { border-color: #e3bd55; color: #f0cf72; }
 .building-details .inspection-person--vacant { border-style: dashed; color: #9c8b70; background: #342b23; }
 .inspection-person--tourist { color: #b7d4cb; }
 .inspection-guests { margin: 8px 0; padding-top: 6px; border-top: 1px solid #92795b; }

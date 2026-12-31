@@ -166,7 +166,7 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);
-  // `pace` is 0.8 under Easy-does-it working conditions at the laborer's office, and higher with seniors there.
+  // `pace` is 0.8 under Easy-does-it working conditions at the laborer's office, and higher with seniors or elites there.
   const workforce: { citizenId: number | null; multiplier: number; pace: number }[] = [];
   if (state.employmentMode === "individual") {
     const officeIndices = new Map(offices.map((index) => [state.placed[index].id, index]));

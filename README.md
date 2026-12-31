@@ -680,9 +680,10 @@ staff. Farmers go barefoot in wide straw hats, with a blue shirt and rolled brow
 dress; teamsters wear a red billed cap, khaki shirt and jeans, in the street and behind a handcart. Changing jobs or becoming unemployed updates
 clothes while preserving identity; saved jobs reconstruct the same appearance.
 These are Palmarico-specific color cues, not completed profession/life-stage models.
-Two years in a row in the same line of work make someone a **senior** (gold in the staff
-list): 25% more pay, from the treasury, and 1.7× the work, whether goods, building, hauling,
-teaching or seeing visitors. A different job, or a month without one, starts the count again.
+Two years in a row in the same line of work make someone a **senior** (silver in the staff
+list): 10% more pay, from the treasury, and 1.25× the work. Four years make them **elite**
+(gold): 25% more pay and 1.75× the work. That covers goods, building, hauling, teaching and
+seeing visitors. A different job, or a month without one, starts the count again.
 Retained professional experience improves completed citizen services, with a bounded
 estimated quality bonus shown in building inspection. Novices dilute the bonus and
 experience in unrelated professions does not count.
