@@ -29,7 +29,7 @@ import { currentWeather, newWeather, repairCost, repairMonths, stormDamage, weat
 import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
-import { suitedTo } from "./aptitude";
+import { founderEducation, suitedTo } from "./aptitude";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrain, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
@@ -1521,8 +1521,9 @@ export class GameState {
     if (!Number.isInteger(population) || population < 1 || population > 64) throw new Error("Invalid starting population.");
     const citizenIds = population === this.state.population ? this.state.citizenIds : Array.from({ length: population }, (_, index) => index + 1);
     if (citizenIds !== this.state.citizenIds) this.nextCitizenId = population + 1;
-    const citizenProfiles: Record<number, CitizenProfile> = citizenIds === this.state.citizenIds ? { ...this.state.citizenProfiles }
-      : Object.fromEntries(citizenIds.map((id) => [id, createCitizenProfile(id, 1950 * 12, "Palmarico", id === 1 ? "college" : id === 2 ? "high-school" : "none")]));
+    const schooling = founderEducation(citizenIds);
+    const citizenProfiles: Record<number, CitizenProfile> = options.population === undefined ? { ...this.state.citizenProfiles }
+      : Object.fromEntries(citizenIds.map((id) => [id, createCitizenProfile(id, 1950 * 12, "Palmarico", schooling[id])]));
     if (lifeMode === "families") for (const [a, b] of foundingCouples(citizenIds)) {
       citizenProfiles[a] = { ...citizenProfiles[a], spouseId: b };
       citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };

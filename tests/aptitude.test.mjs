@@ -92,3 +92,27 @@ test("each freighter that calls pays the docking fee, and it shows in the books"
   }
   assert.ok(paid >= dockingFee);
 });
+
+test("the founders include enough graduates to open the first church and school, whatever their number", async () => {
+  const { founderEducation, suitedTo } = await import("../src/logic/aptitude.ts");
+  const { startingPopulations } = await import("../src/logic/setup.ts");
+  const { GameState } = await import("../src/logic/game.ts");
+  for (const population of startingPopulations) {
+    const ids = Array.from({ length: population }, (_, index) => index + 1);
+    const schooling = founderEducation(ids);
+    const with_ = (level) => ids.filter((id) => schooling[id] === level);
+    assert.ok(with_("college").length >= 1);
+    assert.ok(with_("high-school").filter((id) => suitedTo(id, "church")).length >= Math.min(2, ids.filter((id) => suitedTo(id, "church")).length), "priests among them");
+    assert.ok(with_("none").length >= population / 2, "most founders never went to school");
+    const game = new GameState();
+    game.initializeIsland([{ type: "palace", x: 0, z: 0 }, { type: "farm", x: 60, z: 0 }], { construction: "instant", population, money: 100000 });
+    assert.equal(game.place("church", 0, 60), true);
+    assert.equal(game.place("bank", 0, 100), true);
+    game.advanceMonth();
+    const state = game.getSnapshot();
+    for (const type of ["church", "bank"]) {
+      const site = state.placed.find((building) => building.type === type);
+      assert.ok(state.citizenIds.some((id) => state.citizenWorkplaces[id] === site.id), `${type} opens with ${population} founders`);
+    }
+  }
+});

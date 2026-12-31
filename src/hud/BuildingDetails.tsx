@@ -28,9 +28,8 @@ const BuildingDetails: React.FC = () => {
   const occupancy = useSyncExternalStore(buildingOccupants.subscribe, buildingOccupants.getSnapshot);
   const [demolitionId, setDemolitionId] = useState<number | null>(null);
   const [dismissalId, setDismissalId] = useState<number | null>(null);
-  const [recruitmentQuote, setRecruitmentQuote] = useState<{ buildingId: number; cost: number } | null>(null);
   const [upgradeQuote, setUpgradeQuote] = useState<{ buildingId: number; cost: number } | null>(null);
-  useEffect(() => { setDemolitionId(null); setDismissalId(null); setRecruitmentQuote(null); setUpgradeQuote(null); }, [state.inspectedBuilding]);
+  useEffect(() => { setDemolitionId(null); setDismissalId(null); setUpgradeQuote(null); }, [state.inspectedBuilding]);
   const assignments = useMemo(() => {
     const plans = planCitizenAssignments(state);
     return new Map(state.citizenIds.map((id, citizen) => [id, plans[citizen]]));
@@ -47,6 +46,7 @@ const BuildingDetails: React.FC = () => {
     cost: overseasRecruitmentCost(effect.education, state.overseasHires),
     reason: game.recruitmentUnavailableReason(building.id),
   } : null;
+  const arriving = state.recruitmentOrders.filter((order) => order.buildingId === building.id).length;
   const operation = state.buildingOperation[index];
   const closed = state.modifiers.closedBuildingTypes.includes(building.type);
   const gridIndex = state.power.buildingGrid[index];
@@ -73,7 +73,7 @@ const BuildingDetails: React.FC = () => {
       <button key={id} type="button" className={`inspection-person${status.startsWith("Away") ? " inspection-person--away" : ""}`}
         title={`${state.citizenProfiles[id].name} · Citizen #${id} · ${status}${staffMember && state.employmentMode === "individual" ? " · Shift-click to dismiss" : ""}`} aria-label={`Inspect citizen #${id} · ${status}`}
         onClick={(event) => {
-          if (event.shiftKey && staffMember && state.employmentMode === "individual") { setDemolitionId(null); setRecruitmentQuote(null); setDismissalId(id); }
+          if (event.shiftKey && staffMember && state.employmentMode === "individual") { setDemolitionId(null); setDismissalId(id); }
           else game.inspectCitizen(id);
         }}>
         <CitizenSilhouette citizenId={id} profession={work === null ? undefined : state.placed[work].type} stage={citizenLifeStage(state, id)} />
@@ -314,7 +314,6 @@ const BuildingDetails: React.FC = () => {
             ) : (
               <button type="button" disabled={demolitionReason !== null} onClick={() => {
                   setDismissalId(null);
-                  setRecruitmentQuote(null);
                   if (site) { setDemolitionId(building.id); return; }
                   const error = game.demolishBuilding(building.id);
                   if (error) game.notify(error);
@@ -335,6 +334,15 @@ const BuildingDetails: React.FC = () => {
                     title={blocked ? "Closed job slot" : "Vacant job"} aria-label={blocked ? "Closed job slot" : "Vacant job"}>{blocked ? "×" : "—"}</span>;
                 })}
               </div>
+              {recruitment && state.employmentMode === "individual" && !building.underConstruction && <button type="button" className="inspection-hire" disabled={recruitment.reason !== null}
+                title={recruitment.reason ?? "Arrives by ship next month"}
+                onClick={() => {
+                  const error = game.recruitEducatedWorker(building.id, recruitment.cost);
+                  if (error) game.notify(error);
+                }}>
+                <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+                  <path d="M1 4 8 1l7 3-7 3zM4 6v3q4 3 8 0V6l-4 2zM14 5v5" fill={effect.education === "college" ? "#91cb91" : "#78b9ef"} />
+                </svg>{" "}Hire from abroad · ${recruitment.cost.toLocaleString()}{arriving ? ` (${arriving} on the way)` : ""}</button>}
               <p className="inspection-note">{building.underConstruction ? "Hiring starts when construction is complete." : `${presentStaff.size} inside · Dimmed staff are away.`}</p>
               {building.type === "construction-office" && !building.underConstruction && crews && (
                 <p className="inspection-note">{officeSites.length
@@ -376,29 +384,6 @@ const BuildingDetails: React.FC = () => {
                   </select>
                 </label>
                 <p className="inspection-note">Shift-click a staff silhouette to dismiss. Occupied slots must be vacated before closing.</p>
-                {recruitment && <>
-                  <button type="button" disabled={recruitment.reason !== null}
-                    title={recruitment.reason ?? "Recruit a qualified adult from overseas"}
-                    onClick={() => {
-                      setDismissalId(null); setDemolitionId(null);
-                      setRecruitmentQuote({ buildingId: building.id, cost: recruitment.cost });
-                    }}>
-                    <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
-                      <path d="M1 4 8 1l7 3-7 3zM4 6v3q4 3 8 0V6l-4 2zM14 5v5" fill={effect.education === "college" ? "#91cb91" : "#78b9ef"} />
-                    </svg>{" "}Recruit {educationName.toLowerCase()} worker · ${recruitment.cost.toLocaleString()} (estimated)</button>
-                  {recruitment.reason && <p className="inspection-note">{recruitment.reason}</p>}
-                  {recruitmentQuote?.buildingId === building.id && <div role="status">
-                    <p>Pay ${recruitmentQuote.cost.toLocaleString()} to recruit a {educationName.toLowerCase()} worker? The fee is non-refundable. Arrival is next month at an open Dock; fee and timing are estimates. They may take another available job.</p>
-                    <button type="button" onClick={() => {
-                      const error = game.recruitEducatedWorker(building.id, recruitmentQuote.cost);
-                      setRecruitmentQuote(null);
-                      if (error) game.notify(error);
-                    }}>Confirm overseas recruitment</button>
-                    <button type="button" onClick={() => setRecruitmentQuote(null)}>Cancel recruitment</button>
-                  </div>}
-                  {state.recruitmentOrders.filter((order) => order.buildingId === building.id).map((order) =>
-                    <p key={order.id} className="inspection-note">Recruit #{order.id}: {order.education === "college" ? "college" : "high-school"} worker · ${order.cost} paid · {order.arrivesAt > currentMonthIndex(state) ? "due next month" : "waiting for next open-dock arrival"}.</p>)}
-                </>}
                 {dismissalId !== null && state.citizenWorkplaces[dismissalId] === building.id && <div role="status">
                   <p>Dismiss {state.citizenProfiles[dismissalId].name}? They cannot reapply to this building for two years. Other qualified citizens can fill the vacancy.</p>
                   <button type="button" onClick={() => {

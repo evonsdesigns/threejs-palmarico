@@ -32,6 +32,23 @@ export function religiousNature(citizenId: number): number {
 }
 
 const priestly = new Set<BuildingType>(["church", "cathedral"]);
+/**
+ * Schooling of the people who found the island: a couple of college graduates and a few from
+ * high school, two of them fit to be priests, so the first church, school or hospital has
+ * someone to open it. Everyone else has to be taught or hired from abroad.
+ */
+export function founderEducation(ids: readonly number[]): Record<number, CitizenEducation> {
+  const priests = ids.filter((id) => suitedTo(id, "church"));
+  const others = ids.filter((id) => !suitedTo(id, "church"));
+  const highSchool = Math.max(2, Math.round(ids.length * 0.1));
+  const college = Math.max(1, Math.round(ids.length * 0.06));
+  // The clergy come from the high-school graduates, and doctors and bankers from the rest.
+  const devout = priests.slice(0, 2);
+  const taught = [...devout, ...others.slice(0, Math.max(0, highSchool - devout.length))];
+  const scholars = [...others, ...priests].filter((id) => !taught.includes(id)).slice(0, college);
+  return Object.fromEntries(ids.map((id) => [id, scholars.includes(id) ? "college" : taught.includes(id) ? "high-school" : "none"]));
+}
+
 export function suitedTo(citizenId: number, type: BuildingType): boolean {
   if (type === "cabaret") return isFemale(citizenId);
   if (priestly.has(type)) return !isFemale(citizenId) && religiousNature(citizenId) >= devoutness;
