@@ -33,7 +33,7 @@ export function isTimeShare(building: Pick<PlacedBuilding, "type" | "policy">): 
 
 export function definitionOf(building: Formed): BuildingDefinition {
   const form = building.development ?? (isTimeShare(building) ? "time-share" : "");
-  const key = `${building.type}:${form}`;
+  const key = form ? `${building.type}:${form}` : building.type;
   let definition = definitions.get(key);
   if (!definition) {
     const base = buildings.find((item) => item.id === building.type)!;

@@ -1,9 +1,11 @@
 import type { WalkBounds } from "./grid";
 
+const cellKey = (x: number, z: number) => x * 2 ** 26 + z;
+
 /** Broad-phase candidates only; callers still perform exact collision checks. */
 export class SpatialIndex<T> {
   private readonly cellSize: number;
-  private readonly cells = new Map<string, Set<T>>();
+  private readonly cells = new Map<number, Set<T>>();
   private readonly ranges = new Map<T, WalkBounds>();
 
   constructor(cellSize: number) {
@@ -25,7 +27,7 @@ export class SpatialIndex<T> {
     this.ranges.set(item, range);
     for (let x = range.minX; x <= range.maxX; x++) {
       for (let z = range.minZ; z <= range.maxZ; z++) {
-        const key = `${x},${z}`;
+        const key = cellKey(x, z);
         let cell = this.cells.get(key);
         if (!cell) { cell = new Set(); this.cells.set(key, cell); }
         cell.add(item);
@@ -38,7 +40,7 @@ export class SpatialIndex<T> {
     if (!range) return;
     for (let x = range.minX; x <= range.maxX; x++) {
       for (let z = range.minZ; z <= range.maxZ; z++) {
-        const key = `${x},${z}`;
+        const key = cellKey(x, z);
         const cell = this.cells.get(key)!;
         cell.delete(item);
         if (!cell.size) this.cells.delete(key);
@@ -55,7 +57,7 @@ export class SpatialIndex<T> {
     const result = new Set<T>();
     for (let x = range.minX; x <= range.maxX; x++) {
       for (let z = range.minZ; z <= range.maxZ; z++) {
-        const cell = this.cells.get(`${x},${z}`);
+        const cell = this.cells.get(cellKey(x, z));
         if (cell) for (const item of cell) result.add(item);
       }
     }

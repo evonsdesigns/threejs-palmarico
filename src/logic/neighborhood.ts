@@ -47,33 +47,62 @@ export function neighborhoodAt(state: Area, index: number): Neighborhood {
   return neighborhoodAtPoint(state, home.x, home.z, index);
 }
 
+/** What one building adds to its surroundings, before distance. */
+interface Influence {
+  index: number; x: number; z: number; smokeX: number; smokeZ: number;
+  crime: number; police: number; pollution: number; beauty: number; planting: number; pressure: number;
+}
+const influences = new WeakMap<object, { operation: object; wind: Area["wind"]; list: Influence[] }>();
+
+/** Everything on the island that touches a neighborhood, worked out once for all the homes. */
+function influencesOf(state: Area): Influence[] {
+  const known = influences.get(state.placed);
+  if (known && known.operation === state.buildingOperation && known.wind === state.wind) return known.list;
+  const wind = state.wind === null || state.wind === undefined ? { x: 0, z: 0 } : windVector(state.wind);
+  const list: Influence[] = [];
+  state.placed.forEach((building, index) => {
+    if (building.underConstruction || building.type === "road") return;
+    const operating = state.buildingOperation[index] ?? 0;
+    const plant = isPlant(building.type);
+    const training = trainingFactor(building);
+    const influence: Influence = {
+      index, x: building.x, z: building.z,
+      // Smoke settles downwind of its source.
+      smokeX: building.x + wind.x * smokeDrift, smokeZ: building.z + wind.z * smokeDrift,
+      crime: Math.max(0, (crimeSources[building.type] ?? 0) + policyCrime(building) * operating),
+      police: (policing[building.type] ?? 0) * training * operating,
+      pollution: basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating,
+      planting: isPlant(building.type) ? plantBeauty[building.type] : 0,
+      beauty: plant ? 0 : (effectOf(building).beauty ?? 0) - overgrazed * (1 - (building.pasture ?? 1)),
+      pressure: (building.development === "dungeon" ? 6 : securityPressure[building.type] ?? 0) * (building.type === "prison" ? 1 : operating * training),
+    };
+    if (influence.crime || influence.police || influence.pollution || influence.planting || influence.beauty || influence.pressure) list.push(influence);
+  });
+  influences.set(state.placed, { operation: state.buildingOperation, wind: state.wind, list });
+  return list;
+}
+
 /** The same measures at any spot on the island (used by the info overlays). `exclude` skips one building. */
 export function neighborhoodAtPoint(state: Area, x: number, z: number, exclude = -1): Neighborhood {
-  const home = { x, z };
-  const index = exclude;
   let crime = 0;
   let police = 0;
   let pollution = 0;
   let beauty = 0;
   let planting = 0;
   let pressure = 0;
-  const wind = state.wind === null || state.wind === undefined ? { x: 0, z: 0 } : windVector(state.wind);
-  state.placed.forEach((building, other) => {
-    if (other === index || building.underConstruction || building.type === "road") return;
-    const distance = Math.hypot(building.x - home.x, building.z - home.z);
+  for (const source of influencesOf(state)) {
+    if (source.index === exclude) continue;
+    if (source.pollution) pollution += source.pollution * falloff(Math.hypot(source.smokeX - x, source.smokeZ - z), neighborhoodRadius);
+    const distance = Math.hypot(source.x - x, source.z - z);
     const near = falloff(distance, neighborhoodRadius);
-    const operating = state.buildingOperation[other] ?? 0;
-    // Smoke settles downwind of its source.
-    const smoke = falloff(Math.hypot(building.x + wind.x * smokeDrift - home.x, building.z + wind.z * smokeDrift - home.z), neighborhoodRadius);
-    pollution += (basePollution(building) + (factoryPollution[building.type] ?? 0) * pollutionFactor(building) * operating) * smoke;
     if (near > 0) {
-      crime += Math.max(0, (crimeSources[building.type] ?? 0) + policyCrime(building) * operating) * near;
-      if (isPlant(building.type)) planting += plantBeauty[building.type] * near;
-      else beauty += ((effectOf(building).beauty ?? 0) - overgrazed * (1 - (building.pasture ?? 1))) * near;
-      pressure += (building.development === "dungeon" ? 6 : securityPressure[building.type] ?? 0) * near * (building.type === "prison" ? 1 : operating * trainingFactor(building));
+      crime += source.crime * near;
+      planting += source.planting * near;
+      beauty += source.beauty * near;
+      pressure += source.pressure * near;
     }
-    police += (policing[building.type] ?? 0) * trainingFactor(building) * falloff(distance, policingRadius) * operating;
-  });
+    if (source.police) police += source.police * falloff(distance, policingRadius);
+  }
   beauty += plantingBeauty(planting, maxLocalPlanting);
   crime = Math.max(0, crime - police);
   const round = (value: number) => Math.round(value * 10) / 10;

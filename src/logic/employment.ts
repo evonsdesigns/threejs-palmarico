@@ -98,10 +98,16 @@ export function mismatchPenalty(education: CitizenEducation, building: PlacedBui
 const soldierPosts = new Set<BuildingType>(["guard-station", "army-base", "armory"]);
 /** Job satisfaction an open cabaret adds for soldiers, and for other working men (priests included). */
 export const cabaretCheer = { soldiers: 12, men: 4 };
+const cabarets = new WeakMap<object, number[]>();
+function cabaretsOf(placed: GameSnapshot["placed"]): number[] {
+  let found = cabarets.get(placed);
+  if (!found) cabarets.set(placed, found = placed.flatMap((building, index) => building.type === "cabaret" ? [index] : []));
+  return found;
+}
 export function cabaretSatisfaction(state: Pick<GameSnapshot, "placed" | "buildingOperation">, citizenId: number, workplace: BuildingType): number {
   const soldier = soldierPosts.has(workplace);
   if (!soldier && isFemale(citizenId)) return 0;
-  return state.placed.some((building, index) => building.type === "cabaret" && state.buildingOperation[index] > 0)
+  return cabaretsOf(state.placed).some((index) => state.buildingOperation[index] > 0)
     ? soldier ? cabaretCheer.soldiers : cabaretCheer.men : 0;
 }
 
@@ -174,14 +180,23 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
   });
   const counts = new Map<number, number>();
   const workplaces: CitizenWorkplaces = {};
-  const qualifies = (id: number, building: GameSnapshot["placed"][number]) => {
+  const free = new Map<number, boolean>();
+  /** Whether someone is of an age, at liberty and out of school to work at all. */
+  const canStart = (id: number) => {
+    const known = free.get(id);
+    if (known !== undefined) return known;
     const school = sites.get(state.citizenSchools[id] ?? -1);
     const course = school && schoolCourse(school.type);
     const studying = state.schoolingMode === "attendance" && school && course
       && !state.modifiers.closedBuildingTypes.includes(school.type)
       && state.citizenProfiles[id].education === (course === "high-school" ? "none" : "high-school");
-    return !detained.has(id) && canWork(state, id) && !building.underConstruction && !building.ally && !state.modifiers.closedBuildingTypes.includes(building.type)
-      && !studying && (!state.citizenProfiles[id].draft || state.citizenProfiles[id].draft!.buildingId === building.id) && !barred.get(id)?.has(building.id)
+    const able = !detained.has(id) && canWork(state, id) && !studying;
+    free.set(id, able);
+    return able;
+  };
+  const isOpen = (building: GameSnapshot["placed"][number]) => !building.underConstruction && !building.ally && !state.modifiers.closedBuildingTypes.includes(building.type);
+  const qualifies = (id: number, building: GameSnapshot["placed"][number]) => {
+    return canStart(id) && isOpen(building) && (!state.citizenProfiles[id].draft || state.citizenProfiles[id].draft!.buildingId === building.id) && !barred.get(id)?.has(building.id)
       && qualifiedForBuilding(state.citizenProfiles[id], building) && suitedTo(id, building.type);
   };
   const limit = (building: GameSnapshot["placed"][number]) => building.workerLimit ?? definitionOf(building).jobs;
@@ -204,14 +219,15 @@ export function reconcileEmployment(state: GameSnapshot, homes: readonly (number
     const distance = home ? Math.hypot(building.x - home.x, building.z - home.z) : 0;
     return buildingWage(building) * 4 + (effectOf(building).quality ?? 40) * 0.02 - distance / 40;
   };
+  const employers = state.placed.filter((building) => isOpen(building) && limit(building) > 0);
   const recruit = (id: number) => {
-    if (detained.has(id)) return;
+    if (!canStart(id)) return;
     const workplace = workplaces[id];
     const current = workplace === null ? undefined : sites.get(workplace);
     let best = current;
     let bestScore = current ? score(id, current) + 1 : -Infinity;
-    for (const building of state.placed) {
-      if (!qualifies(id, building) || (counts.get(building.id) ?? 0) >= limit(building)) continue;
+    for (const building of employers) {
+      if ((counts.get(building.id) ?? 0) >= limit(building) || !qualifies(id, building)) continue;
       const value = score(id, building);
       if (value > bestScore) { best = building; bestScore = value; }
     }

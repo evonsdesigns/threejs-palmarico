@@ -5,7 +5,7 @@ import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outf
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
-import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
@@ -21,6 +21,16 @@ import { citizenRatings, ratingColor } from "../logic/citizen-ratings";
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
 const TREE_CLEARANCE = 0.7;
+/** How much ground someone looks over for a way round a crowd before stepping back instead. */
+const detourTiles = 4000;
+/** How much ground is looked over for routes in one frame; whoever is left waits for the next. */
+const routeTilesPerFrame = 2500;
+/** The longest stretch walked in one straight line. */
+const straightTiles = 40;
+/** People take a good way rather than spend ages on the very best one. */
+const haste = 1.2;
+/** Ground this large around a doorstep is taken to be open country. */
+const pocketTiles = 400;
 /** The ground a tree keeps people off: every tile its trunk comes near. */
 function treeBounds(tree: THREE.Vector2): WalkBounds {
   const low = (value: number) => Math.floor((value - TREE_CLEARANCE) / GRID_TILE_SIZE) * GRID_TILE_SIZE;
@@ -158,10 +168,20 @@ export class Residents {
   private bounds: WalkBounds[] = [];
   private readonly obstacles = new SpatialIndex<WalkBounds>(32);
   private readonly peopleIndex = new SpatialIndex<Resident>(8);
-  private readonly walkTiles = new Map<string, boolean>();
-  private readonly roadTiles = new Set<string>();
+  private readonly walkTiles = new Map<number, boolean>();
+  /** For each tile, which of its eight neighbours can be stepped to: known in the low byte, clear in the next. */
+  private readonly steps = new Map<number, number>();
+  /** Ground cut off from everything else, found when a search runs dry, so nobody searches it again. */
+  private readonly regions = new Map<number, number>();
+  private regionCount = 0;
+  private routeTiles = 0;
+  /** Doorsteps known to give on to open country. */
+  private readonly openGround = new Set<number>();
+  /** Tiles with a tree on or beside them, for as many trees as there were. */
+  private treeTiles: { count: number; tiles: Set<number> } | null = null;
+  private readonly roadTiles = new Set<number>();
   private readonly roadIndex = new SpatialIndex<WalkBounds>(16);
-  private readonly terrain = new Map<string, boolean>();
+  private readonly terrain = new Map<number, boolean>();
   private readonly reportedUnreachable = new Set<number>();
   /** Told the id of a building nobody could reach, or null when the map changed and all should be retried. */
   onUnreachable: ((buildingId: number | null) => void) | null = null;
@@ -362,7 +382,7 @@ export class Residents {
       this.reportedUnreachable.clear();
       this.townRoutes.clear();
       this.onUnreachable?.(null);
-      this.walkTiles.clear();
+      this.forgetWays();
       this.obstacles.clear();
       this.bounds = state.placed.map((_, index) => {
         const model = this.buildingModel(index);
@@ -377,7 +397,7 @@ export class Residents {
       this.bounds.forEach((bounds, index) => {
         const site = state.placed[index];
         if (site.type === "road") {
-          this.roadTiles.add(`${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`);
+          this.roadTiles.add(tileKey({ x: Math.floor(site.x / GRID_TILE_SIZE), z: Math.floor(site.z / GRID_TILE_SIZE) }));
           this.roadIndex.set(bounds, bounds);
         }
         // Gardens are open to all; only solid buildings turn walkers aside.
@@ -521,7 +541,7 @@ export class Residents {
     const start = this.tileAt(position.x, position.z);
     const goals = this.edge(dock);
     const path = goals.length ? findWalkPathFromStarts([start], goals, (tile) => this.walkable(tile) || (tile.x === start.x && tile.z === start.z),
-      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b)) : null;
+      (a, b) => this.canStep(a, b), (a, b) => this.walkCost(a, b)) : null;
     if (!path?.length) return false;
     const dockAt = state.placed[dock];
     const points = [{ x: position.x, z: position.z }, ...path.map((tile) => this.center(tile)), { x: dockAt.x, z: dockAt.z }];
@@ -537,7 +557,7 @@ export class Residents {
     const start = this.tileAt(from.x, from.z);
     const goals = this.edge(building);
     const path = goals.length ? findWalkPathFromStarts([start], goals, (tile) => this.walkable(tile) || (tile.x === start.x && tile.z === start.z),
-      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b)) : null;
+      (a, b) => this.canStep(a, b), (a, b) => this.walkCost(a, b)) : null;
     return path?.length ? path.map((tile) => this.center(tile)) : null;
   }
 
@@ -609,8 +629,7 @@ export class Residents {
     const starts = this.edge(from);
     const goals = this.edge(to);
     if (!starts.length || !goals.length) return null;
-    const path = findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile),
-      (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
+    const path = this.findWay(starts, goals);
     return path?.length ? path.map((tile) => this.center(tile)) : null;
   }
 
@@ -650,6 +669,11 @@ export class Residents {
     person.path = null;
     person.visit = null;
     person.wait = Math.max(person.wait, seconds);
+  }
+
+  /** Everyone's figure, for drawing them together. */
+  *figures(): Iterable<THREE.Object3D> {
+    for (const person of this.people) yield person.model;
   }
 
   /** What the people out and about near a spot are craving. */
@@ -742,6 +766,7 @@ export class Residents {
       return [];
     }
     const events: (CitizenOrderEvent | CitizenVisitEvent)[] = [];
+    this.routeTiles = routeTilesPerFrame;
     this.updateLeavers(delta);
     this.rebuildPeopleIndex();
     this.people.forEach((person) => {
@@ -781,6 +806,7 @@ export class Residents {
         person.path = null;
         person.beat = patrolBeat(state, work, person.model.userData.citizenId, currentMonthIndex(state)).filter((index) => !person.unreachable.has(index));
       }
+      if (person.path === null && this.routeTiles <= 0) return;
       if (person.path === null && person.step === 3) {
         person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
       }
@@ -818,10 +844,10 @@ export class Residents {
         const occupied = new Set((person.avoiding ? this.people : []).filter((other) => other !== person && other.model.visible)
           .map((other) => {
             const tile = this.tileAt(other.model.position.x, other.model.position.z);
-            return `${tile.x},${tile.z}`;
+            return tileKey(tile);
           }));
         const occupiedClear = (tile: GridTile) => {
-          if (!occupied.has(`${tile.x},${tile.z}`)) return true;
+          if (!occupied.has(tileKey(tile))) return true;
           const minX = tile.x * WALK_TILE_SIZE;
           const minZ = tile.z * WALK_TILE_SIZE;
           const { x, z } = person.model.position;
@@ -832,7 +858,8 @@ export class Residents {
           && (!person.avoiding || occupiedClear(tile));
         const clear = (from: GridTile, to: GridTile) => this.clear(from, to)
           && (!person.avoiding || walkSegmentClear(from, to, RESIDENT_CLEARANCE, occupiedClear, WALK_TILE_SIZE));
-        const canStep = (from: GridTile, to: GridTile) => clear(this.center(from), this.center(to));
+        const canStep = (from: GridTile, to: GridTile) => this.canStep(from, to)
+          && walkSegmentClear(this.center(from), this.center(to), RESIDENT_CLEARANCE, occupiedClear, WALK_TILE_SIZE);
         const starts: GridTile[] = [];
         for (let x = -2; x <= 2; x++) {
           for (let z = -2; z <= 2; z++) {
@@ -860,11 +887,12 @@ export class Residents {
           person.path = clear(person.model.position, this.center(chosen))
             && !this.roadCouldHelp(person.model.position, this.center(chosen))
             ? [chosen]
-            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b));
+            : !person.avoiding ? this.findWay(starts, available)
+            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b), { limit: detourTiles, haste, onCovered: this.spend });
         }
         if (person.path === null) {
           if (person.avoiding) {
-            const neighbors = starts.filter((tile) => !occupied.has(`${tile.x},${tile.z}`));
+            const neighbors = starts.filter((tile) => !occupied.has(tileKey(tile)));
             const closest = this.people.filter((other) => other !== person && other.model.visible)
               .sort((a, b) => a.model.position.distanceToSquared(person.model.position) - b.model.position.distanceToSquared(person.model.position))[0];
             if (closest) neighbors.sort((a, b) => {
@@ -1224,7 +1252,7 @@ export class Residents {
   }
 
   private onRoad(point: GridTile): boolean {
-    return this.roadTiles.has(`${Math.floor(point.x / GRID_TILE_SIZE)},${Math.floor(point.z / GRID_TILE_SIZE)}`);
+    return this.roadTiles.has(tileKey({ x: Math.floor(point.x / GRID_TILE_SIZE), z: Math.floor(point.z / GRID_TILE_SIZE) }));
   }
 
   private roadCouldHelp(start: GridTile, end: GridTile): boolean {
@@ -1266,7 +1294,7 @@ export class Residents {
       const edgeX = ux === 0 ? Infinity : ((tileX + (ux > 0 ? 1 : 0)) * GRID_TILE_SIZE - x) / ux;
       const edgeZ = uz === 0 ? Infinity : ((tileZ + (uz > 0 ? 1 : 0)) * GRID_TILE_SIZE - z) / uz;
       const segment = Math.min(length - traveled, edgeX, edgeZ);
-      const speed = person.speed * (this.roadTiles.has(`${tileX},${tileZ}`) ? roadMovementMultiplier : 1);
+      const speed = person.speed * (this.roadTiles.has(tileKey({ x: tileX, z: tileZ })) ? roadMovementMultiplier : 1);
       const duration = segment / speed;
       if (duration >= remaining) return Math.min(length, traveled + remaining * speed);
       traveled += segment;
@@ -1480,7 +1508,7 @@ export class Residents {
         }
         starts.sort((a, b) => Math.hypot(a.x - tile.x, a.z - tile.z) - Math.hypot(b.x - tile.x, b.z - tile.z));
         person.path = this.clear(person.model.position, goal) && !this.roadCouldHelp(person.model.position, goal) ? []
-          : findWalkPathFromStarts(starts, goals, (point) => this.walkable(point), (a, b) => this.clear(this.center(a), this.center(b)), (a, b) => this.walkCost(a, b));
+          : this.findWay(starts, goals);
         if (person.path) person.path = this.shortenPath(person.model.position, person.path, (a, b) => this.clear(a, b));
       }
       if (person.path === null) { status(officer.chase !== null ? "fleeing" : "blocked"); continue; }
@@ -1525,14 +1553,18 @@ export class Residents {
     let point = { x: position.x, z: position.z };
     let from = 0;
     while (from < path.length) {
-      let next = path.length - 1;
-      while (next > from && (!clear(point, this.center(path[next]))
-        || (this.roadTiles.size > 0 && (transitions[next + 1] !== transitions[from]
-          || !walkSegmentClear(point, this.center(path[next]), 0,
-            (tile) => this.onRoad(this.center(tile)) === this.onRoad(point), WALK_TILE_SIZE))))) next--;
-      if (!clear(point, this.center(path[next]))) {
+      const straight = (next: number) => clear(point, this.center(path[next]))
+        && (!this.roadTiles.size || (transitions[next + 1] === transitions[from]
+          && walkSegmentClear(point, this.center(path[next]), 0,
+            (tile) => this.onRoad(this.center(tile)) === this.onRoad(point), WALK_TILE_SIZE)));
+      if (!clear(point, this.center(path[from]))) {
         throw new Error("Unable to create a safe resident path.");
       }
+      // Look ever further ahead until something is in the way, then home in on the last clear spot.
+      let next = from;
+      let step = 1;
+      while (next + step < path.length && next + step <= from + straightTiles && straight(next + step)) { next += step; step *= 2; }
+      for (; step >= 1; step /= 2) if (next + step < path.length && straight(next + step)) next += step;
       result.push(path[next]);
       point = this.center(path[next]);
       from = next + 1;
@@ -1555,12 +1587,71 @@ export class Residents {
   }
 
   private walkable(tile: GridTile) {
-    const key = `${tile.x},${tile.z}`;
-    if (!this.walkTiles.has(key)) {
+    const key = tileKey(tile);
+    let open = this.walkTiles.get(key);
+    if (open === undefined) {
       const center = this.center(tile);
-      this.walkTiles.set(key, this.clear(center, center));
+      this.walkTiles.set(key, open = this.clear(center, center));
     }
-    return this.walkTiles.get(key)!;
+    return open;
+  }
+
+  /** Whether one can step from a tile to the next one over. */
+  private canStep(from: GridTile, to: GridTile) {
+    const key = tileKey(from);
+    const side = (to.x - from.x + 1) * 3 + to.z - from.z + 1;
+    const known = 1 << side;
+    const open = known << 9;
+    let steps = this.steps.get(key) ?? 0;
+    if (!(steps & known)) {
+      steps |= known;
+      if (this.clear(this.center(from), this.center(to))) steps |= open;
+      this.steps.set(key, steps);
+    }
+    return (steps & open) !== 0;
+  }
+
+  /** The best way from any of these tiles to any of those, or null. */
+  private findWay(starts: GridTile[], goals: GridTile[]): GridTile[] | null {
+    const region = starts.length ? this.regions.get(tileKey(starts[0])) : undefined;
+    if (region !== undefined && starts.every((tile) => this.regions.get(tileKey(tile)) === region)
+      && !goals.some((tile) => this.regions.get(tileKey(tile)) === region)) return null;
+    // A walled-in doorstep shows at once from its own side, without searching the whole island for a way there.
+    if (!goals.some((tile) => this.leadsAnywhere(tile, starts))) return null;
+    return findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile), (a, b) => this.canStep(a, b), (a, b) => this.walkCost(a, b), {
+      haste,
+      onCovered: this.spend,
+      onExhausted: this.cutOff,
+    });
+  }
+
+  /** Notes ground that nothing outside it can be reached from. */
+  private cutOff = (tiles: Iterable<number>) => {
+    this.regionCount++;
+    for (const tile of tiles) this.regions.set(tile, this.regionCount);
+  };
+
+  /** Whether a doorstep gives on to open country, or at least to one of these tiles. */
+  private leadsAnywhere(tile: GridTile, starts: GridTile[]): boolean {
+    const key = tileKey(tile);
+    if (this.openGround.has(key)) return true;
+    const region = this.regions.get(key);
+    if (region !== undefined) return starts.some((start) => this.regions.get(tileKey(start)) === region);
+    if (!this.walkable(tile)) return false;
+    const met = findWalkPathFromStarts([tile], starts, (next) => this.walkable(next), (a, b) => this.canStep(a, b), undefined,
+      { limit: pocketTiles, onCovered: this.spend, onExhausted: this.cutOff });
+    if (!met && this.regions.has(key)) return false;
+    this.openGround.add(key);
+    return true;
+  }
+
+  private spend = (tiles: number) => { this.routeTiles -= tiles; };
+
+  private forgetWays() {
+    this.walkTiles.clear();
+    this.steps.clear();
+    this.openGround.clear();
+    this.regions.clear();
   }
 
   private clear(start: GridTile, end: GridTile) {
@@ -1577,20 +1668,26 @@ export class Residents {
     this.townRoutes.clear();
     this.lostTrees.clear();
     this.terrain.clear();
-    this.walkTiles.clear();
+    this.treeTiles = null;
+    this.forgetWays();
   }
 
   /** Open ground again where a tree stood. */
   treeGone(tree: THREE.Vector2) {
     this.markedTrees.delete(tree);
     this.lostTrees.delete(tree);
-    const forget = (tiles: Map<string, boolean>, size: number, reach: number) => {
+    this.treeTiles = null;
+    this.regions.clear();
+    const forget = (maps: Map<number, unknown>[], size: number, reach: number) => {
       const x = Math.floor(tree.x / size);
       const z = Math.floor(tree.y / size);
-      for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) tiles.delete(`${x + dx},${z + dz}`);
+      for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
+        const key = tileKey({ x: x + dx, z: z + dz });
+        for (const map of maps) map.delete(key);
+      }
     };
-    forget(this.terrain, GRID_TILE_SIZE, 1);
-    forget(this.walkTiles, WALK_TILE_SIZE, 4);
+    forget([this.terrain], GRID_TILE_SIZE, 1);
+    forget([this.walkTiles, this.steps], WALK_TILE_SIZE, 5);
   }
 
   private indexPerson(person: Resident) {
@@ -1624,19 +1721,32 @@ export class Residents {
   }
 
   private terrainWalkable(tile: GridTile) {
-    const key = `${tile.x},${tile.z}`;
-    if (!this.terrain.has(key)) {
-      const footprint = { minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 };
-      const tree = this.trees.some((position) => footprintIntersectsCircle(footprint, position.x, position.y, TREE_CLEARANCE));
-      const center = { x: (tile.x + 0.5) * GRID_TILE_SIZE, z: (tile.z + 0.5) * GRID_TILE_SIZE };
-      const samples = [[0, 0], [-2, -2], [-2, 2], [2, -2], [2, 2]];
-      const dry = samples.every(([x, z]) => {
-        const height = this.heightAt(center.x + x, center.z + z);
+    const key = tileKey(tile);
+    let open = this.terrain.get(key);
+    if (open === undefined) {
+      const x = (tile.x + 0.5) * GRID_TILE_SIZE;
+      const z = (tile.z + 0.5) * GRID_TILE_SIZE;
+      open = !this.wooded(key) && [[0, 0], [-2, -2], [-2, 2], [2, -2], [2, 2]].every(([dx, dz]) => {
+        const height = this.heightAt(x + dx, z + dz);
         return height !== null && height >= 1;
       });
-      this.terrain.set(key, !tree && dry);
+      this.terrain.set(key, open);
     }
-    return this.terrain.get(key)!;
+    return open;
+  }
+
+  private wooded(key: number) {
+    if (this.treeTiles?.count !== this.trees.length) {
+      const tiles = new Set<number>();
+      for (const tree of this.trees) {
+        const tile = { x: Math.floor(tree.x / GRID_TILE_SIZE), z: Math.floor(tree.y / GRID_TILE_SIZE) };
+        for (let x = tile.x - 1; x <= tile.x + 1; x++) for (let z = tile.z - 1; z <= tile.z + 1; z++) {
+          if (footprintIntersectsCircle({ minX: x, minZ: z, sizeX: 1, sizeZ: 1 }, tree.x, tree.y, TREE_CLEARANCE)) tiles.add(tileKey({ x, z }));
+        }
+      }
+      this.treeTiles = { count: this.trees.length, tiles };
+    }
+    return this.treeTiles!.tiles.has(key);
   }
 
   private spawnPoint(state: GameSnapshot, index: number) {
@@ -1706,7 +1816,7 @@ export class Residents {
   }
 
   private walkBetween(starts: GridTile[], goals: GridTile[]) {
-    return goals.length ? findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile), (a, b) => this.clear(this.center(a), this.center(b))) : null;
+    return goals.length ? findWalkPathFromStarts(starts, goals, (tile) => this.walkable(tile), (a, b) => this.canStep(a, b)) : null;
   }
 
   /**

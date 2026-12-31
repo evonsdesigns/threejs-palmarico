@@ -763,7 +763,16 @@ Crowd collision checks use nearby-person and building spatial indexes instead of
 scanning the whole island for every step. Walking tiles and service-provider
 lookups are cached, with invalidation when terrain, buildings or snapshots change.
 Citizen and election inspectors plan only their displayed citizen's service trip.
-Simulation frequency and visual detail are unchanged.
+
+Route searches settle for a good way over the very best (`haste`), look over a limited
+amount of ground each frame (`routeTilesPerFrame`; whoever is left waits a frame) and
+remember walled-in ground, so nobody searches the whole island for a way there. What each
+building does to its surroundings is worked out once for all homes.
+
+A building's plain parts are joined into a few meshes (`src/scene/bake.ts`); models of one
+type share that geometry, flagged `sharedGeometry`, which must never be disposed of. All
+the people in view are drawn together (`src/scene/crowd.ts`), trees are drawn in patches
+with sparser leaves from far off, and only the crop fields that changed are drawn again.
 
 Building pictures share one renderer and are drawn one at a time in idle moments after
 loading, so build tabs open with them ready. HUD parts read only what they show through

@@ -28,7 +28,7 @@ const securityJobs = new Set(["guard-station", "army-base", "armory", "police-st
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 /** Strength of belief 0–1 in each faction. */
-export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<FactionId, number> {
+export function citizenBeliefs(state: GameSnapshot, citizenId: number, respect = citizenStatus(state, citizenId)?.respect ?? 50): Record<FactionId, number> {
   const profile = state.citizenProfiles[citizenId];
   const month = state.year * 12 + state.month - 1;
   const disposition = (salt: number) => lifeRoll(0, citizenId, 100 + salt);
@@ -39,7 +39,6 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number): Record<F
   const housed = home !== null && isHome(state.placed[home].type);
   const shack = housed && state.placed[home!].type === "shack";
   const pollution = housed ? neighborhoodOf(state, home!).pollution : 0;
-  const respect = citizenStatus(state, citizenId)?.respect ?? 50;
   // Policies reach people's beliefs: book burnings and inquisitions, prohibition, the draft.
   const active = (id: string) => state.activeEdicts.some((entry) => entry.id === id);
   const drafted = Boolean(profile.draft);
@@ -117,11 +116,11 @@ export function socialSecurityPayments(state: GameSnapshot): Record<number, numb
 export interface FactionMember { citizenId: number; strength: number }
 
 /** Adults whose belief in each faction passes the membership threshold, strongest first. */
-export function factionMembers(state: GameSnapshot): Record<FactionId, FactionMember[]> {
+export function factionMembers(state: GameSnapshot, respectOf = (citizenId: number) => citizenStatus(state, citizenId)?.respect): Record<FactionId, FactionMember[]> {
   const members = Object.fromEntries(factionIds.map((id) => [id, [] as FactionMember[]])) as Record<FactionId, FactionMember[]>;
   for (const citizenId of state.citizenIds) {
     if (!isAdult(state, citizenId)) continue;
-    const beliefs = citizenBeliefs(state, citizenId);
+    const beliefs = citizenBeliefs(state, citizenId, respectOf(citizenId));
     for (const faction of factionIds) {
       if (beliefs[faction] >= membershipThreshold) members[faction].push({ citizenId, strength: beliefs[faction] });
     }
@@ -137,16 +136,22 @@ export function factionMembers(state: GameSnapshot): Record<FactionId, FactionMe
 /** How much of a faction's own opinion is its leader's. */
 export const leaderSway = 0.15;
 export function deriveFactions(state: GameSnapshot, base: FactionStateMap): FactionStateMap {
-  const members = factionMembers(state);
+  // Everyone is asked once, however many factions they belong to.
+  const views = new Map<number, number | undefined>();
+  const respectOf = (citizenId: number) => {
+    if (!views.has(citizenId)) views.set(citizenId, citizenStatus(state, citizenId)?.respect);
+    return views.get(citizenId);
+  };
+  const members = factionMembers(state, respectOf);
   const memberships = factionIds.reduce((sum, id) => sum + members[id].length, 0);
   if (!memberships) return base;
   return Object.fromEntries(factionIds.map((id) => {
     const list = members[id];
     const weight = list.reduce((sum, member) => sum + member.strength, 0);
-    const personal = weight ? list.reduce((sum, member) => sum + Math.min(100, (citizenStatus(state, member.citizenId)?.respect ?? 50) + paperRespect * paperPull(programsFor(state, member.citizenId), id)) * member.strength, 0) / weight : base[id].respect;
+    const personal = weight ? list.reduce((sum, member) => sum + Math.min(100, (respectOf(member.citizenId) ?? 50) + paperRespect * paperPull(programsFor(state, member.citizenId), id)) * member.strength, 0) / weight : base[id].respect;
     const leader = list[0];
     // Followers listen to the person who speaks for them.
-    const voice = leader ? citizenStatus(state, leader.citizenId)?.respect ?? personal : personal;
+    const voice = leader ? respectOf(leader.citizenId) ?? personal : personal;
     const swayed = personal * (1 - leaderSway) + voice * leaderSway;
     return [id, {
       respect: Math.round((base[id].respect * 0.5 + swayed * 0.5) * 10) / 10,
@@ -160,7 +165,7 @@ export function deriveFactions(state: GameSnapshot, base: FactionStateMap): Fact
 /** How a voter leans: personal respect plus the respect of the factions they belong to. */
 export function voterLean(state: GameSnapshot, citizenId: number): number {
   const personal = citizenStatus(state, citizenId)?.respect ?? 50;
-  const beliefs = citizenBeliefs(state, citizenId);
+  const beliefs = citizenBeliefs(state, citizenId, personal);
   const joined = factionIds.filter((id) => beliefs[id] >= membershipThreshold);
   if (!joined.length) return personal;
   const weight = joined.reduce((sum, id) => sum + beliefs[id], 0);

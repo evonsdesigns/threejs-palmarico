@@ -50,7 +50,7 @@ export function buildingThumbnail(type: BuildingType, rotation: Rotation = 0): s
     scene.remove(model);
     model.traverse((child) => {
       if (child instanceof THREE.Mesh) {
-        child.geometry.dispose();
+        if (!child.userData.sharedGeometry) child.geometry.dispose();
         const materials = Array.isArray(child.material) ? child.material : [child.material];
         materials.forEach((material) => material.dispose());
       }

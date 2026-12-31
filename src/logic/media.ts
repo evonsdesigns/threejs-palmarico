@@ -57,9 +57,16 @@ export function programsAt(state: Audience, x: number, z: number): Record<string
 }
 
 const none: Record<string, number> = {};
+const onAir = new WeakMap<object, boolean>();
+function hasMedia(placed: readonly PlacedBuilding[]): boolean {
+  let any = onAir.get(placed);
+  if (any === undefined) onAir.set(placed, any = placed.some((building) => isMedia(building.type)));
+  return any;
+}
+
 /** Programs reaching a citizen at home, with their strength. */
 export function programsFor(state: GameSnapshot, citizenId: number): Record<string, number> {
-  if (!state.placed.some((building) => isMedia(building.type))) return none;
+  if (!hasMedia(state.placed)) return none;
   const home = citizenHome(state, citizenId);
   return home === null ? none : programsAt(state, state.placed[home].x, state.placed[home].z);
 }

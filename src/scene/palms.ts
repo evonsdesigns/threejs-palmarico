@@ -122,7 +122,8 @@ function fanCanopyGeometry() {
   return geometry;
 }
 
-function broadleafGeometry(tall: boolean) {
+/** `sparse` has a third of the leaves, each larger: from far off it looks the same. */
+function broadleafGeometry(tall: boolean, sparse = false) {
   const positions: number[] = [];
   const colors: number[] = [];
   let seed = tall ? 6187 : 1579;
@@ -162,12 +163,12 @@ function broadleafGeometry(tall: boolean) {
   }
   const shades = tall ? [0x34592f, 0x416b36, 0x507b3b, 0x5d8343] : [0x3f632f, 0x4d7134, 0x628444, 0x6a8b48];
   for (const cluster of crown) {
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < (sparse ? 14 : 42); i++) {
       const azimuth = random() * Math.PI * 2;
       const distance = Math.sqrt(random()) * 1.15;
       const center = cluster.clone().add(new THREE.Vector3(Math.cos(azimuth) * distance, (random() - 0.5) * 2.1, Math.sin(azimuth) * distance));
       const angle = random() * Math.PI * 2;
-      const length = (tall ? 0.72 : 0.62) * (0.8 + random() * 0.6);
+      const length = (tall ? 0.72 : 0.62) * (0.8 + random() * 0.6) * (sparse ? 1.6 : 1);
       const width = length * (0.32 + random() * 0.12);
       const along = new THREE.Vector3(Math.cos(angle), (random() - 0.5) * 0.7, Math.sin(angle)).normalize();
       const across = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle));
@@ -247,46 +248,81 @@ function swayInWind(material: THREE.Material) {
   };
 }
 
+/** A palm's trunk and leaves as one shape. */
+function joined(...parts: THREE.BufferGeometry[]) {
+  const geometry = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "color"]) {
+    const arrays = parts.map((part) => part.attributes[name].array as Float32Array);
+    const all = new Float32Array(arrays.reduce((sum, array) => sum + array.length, 0));
+    let offset = 0;
+    for (const array of arrays) { all.set(array, offset); offset += array.length; }
+    geometry.setAttribute(name, new THREE.BufferAttribute(all, 3));
+  }
+  return geometry;
+}
+
+/** Trees are drawn a patch at a time, so those out of view cost nothing. World units. */
+const patchSize = 80;
+/** With this much of the island from top to bottom of the screen, a leaf is smaller than a pixel. */
+const farView = 170;
+
 export function createTreeGrove(positions: TreePosition[]) {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
   swayInWind(material);
-  const slots: { meshes: THREE.InstancedMesh[]; index: number }[] = [];
-  const kinds: TreeKind[] = ["palm", "fan-palm", "broadleaf", "tall-broadleaf"];
+  const slots: { mesh: THREE.InstancedMesh; index: number }[] = [];
   const transform = new THREE.Object3D();
-  for (const kind of kinds) {
-    const entries = positions.map((position, index) => ({ position, index })).filter(({ position }) => position.kind === kind);
-    if (!entries.length) continue;
-    const geometries = kind === "palm" ? [trunkGeometry(), canopyGeometry()]
-      : kind === "fan-palm" ? [trunkGeometry(), fanCanopyGeometry()]
-      : [broadleafGeometry(kind === "tall-broadleaf")];
-    const meshes = geometries.map((geometry) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, entries.length);
-      mesh.castShadow = true;
-      group.add(mesh);
-      return mesh;
-    });
+  const near = new Map<TreeKind, THREE.BufferGeometry>();
+  const far = new Map<TreeKind, THREE.BufferGeometry>();
+  const shape = (kind: TreeKind) => {
+    if (!near.has(kind)) {
+      const palm = kind === "palm" || kind === "fan-palm";
+      near.set(kind, palm ? joined(trunkGeometry(), kind === "palm" ? canopyGeometry() : fanCanopyGeometry()) : broadleafGeometry(kind === "tall-broadleaf"));
+      far.set(kind, palm ? near.get(kind)! : broadleafGeometry(kind === "tall-broadleaf", true));
+    }
+    return near.get(kind)!;
+  };
+  const patches = new Map<string, { kind: TreeKind; entries: { position: TreePosition; index: number }[] }>();
+  positions.forEach((position, index) => {
+    const key = `${position.kind}:${Math.floor(position.x / patchSize)}:${Math.floor(position.z / patchSize)}`;
+    let patch = patches.get(key);
+    if (!patch) patches.set(key, patch = { kind: position.kind, entries: [] });
+    patch.entries.push({ position, index });
+  });
+  const meshes: { kind: TreeKind; mesh: THREE.InstancedMesh }[] = [];
+  for (const { kind, entries } of patches.values()) {
+    const mesh = new THREE.InstancedMesh(shape(kind), material, entries.length);
+    mesh.castShadow = true;
     entries.forEach(({ position, index }, instance) => {
       transform.position.set(position.x, position.y, position.z);
       transform.rotation.y = position.seed * Math.PI * 2;
       const scale = 0.85 + position.seed * 0.3;
       transform.scale.set(scale, scale, scale);
       transform.updateMatrix();
-      meshes.forEach((mesh) => mesh.setMatrixAt(instance, transform.matrix));
-      slots[index] = { meshes, index: instance };
+      mesh.setMatrixAt(instance, transform.matrix);
+      slots[index] = { mesh, index: instance };
     });
-    meshes.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; });
+    mesh.computeBoundingSphere();
+    // Room to lean in a gale.
+    mesh.boundingSphere!.radius += 4;
+    group.add(mesh);
+    meshes.push({ kind, mesh });
   }
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  let distant = false;
   return {
     group,
+    /** Draws simpler trees while `view` world units fit between top and bottom of the screen and that is a lot. */
+    detail(view: number) {
+      if (view > farView === distant) return;
+      distant = !distant;
+      for (const { kind, mesh } of meshes) mesh.geometry = (distant ? far : near).get(kind)!;
+    },
     remove(index: number) {
       const slot = slots[index];
       if (!slot) throw new Error("Cannot remove a missing tree.");
-      slot.meshes.forEach((mesh) => {
-        mesh.setMatrixAt(slot.index, hidden);
-        mesh.instanceMatrix.needsUpdate = true;
-      });
+      slot.mesh.setMatrixAt(slot.index, hidden);
+      slot.mesh.instanceMatrix.needsUpdate = true;
     },
   };
 }

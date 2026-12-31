@@ -23,6 +23,8 @@ export const needImportance: Record<CitizenNeed, number> = { food: 0.35, health:
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
+const weighed = new WeakMap<object, { citizenId: number; age: number; priorities: Record<HappinessCategory, number> }>();
+
 /**
  * Priority weights averaging 1 across the nine categories (each roughly 0.4–1.9).
  * Religious, environmentalist and intellectual dispositions match the rolls used for
@@ -31,6 +33,8 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 export function citizenPriorities(state: Pick<GameSnapshot, "citizenProfiles" | "year" | "month">, citizenId: number): Record<HappinessCategory, number> {
   const profile = state.citizenProfiles[citizenId];
   const age = profile ? citizenAge(profile, state.year * 12 + state.month - 1) : 30;
+  const known = profile && weighed.get(profile);
+  if (known && known.age === age && known.citizenId === citizenId) return known.priorities;
   const roll = (salt: number) => lifeRoll(0, citizenId, salt);
   const raw: Record<HappinessCategory, number> = {
     food: 1.1 + roll(301) * 0.4,
@@ -44,7 +48,9 @@ export function citizenPriorities(state: Pick<GameSnapshot, "citizenProfiles" | 
     liberty: 0.4 + roll(104) * 0.6 + (profile?.education === "college" ? 0.5 : profile?.education === "high-school" ? 0.25 : 0),
   };
   const mean = happinessCategories.reduce((sum, category) => sum + raw[category], 0) / happinessCategories.length;
-  return Object.fromEntries(happinessCategories.map((category) => [category, Math.round(raw[category] / mean * 100) / 100])) as Record<HappinessCategory, number>;
+  const priorities = Object.fromEntries(happinessCategories.map((category) => [category, Math.round(raw[category] / mean * 100) / 100])) as Record<HappinessCategory, number>;
+  if (profile) weighed.set(profile, { citizenId, age, priorities });
+  return priorities;
 }
 
 /** The categories a citizen weighs most, highest first. */

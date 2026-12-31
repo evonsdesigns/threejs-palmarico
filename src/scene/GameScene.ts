@@ -16,7 +16,7 @@ import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
 import { buildingCost, buildingFootprint, buildingGap, buildings, placementConflict, BuildingDefinition, BuildingType, game, GameState, PlacedBuilding, starterBuildings, starterDock, starterFarmCount, starterOffices } from "../logic/game";
-import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles } from "../logic/grid";
+import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles, tileKey } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
 import { WaterScene } from "./water";
@@ -26,6 +26,8 @@ import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
 import { Residents } from "./residents";
 import { InteriorOccupants } from "./interior-occupants";
+import { bake } from "./bake";
+import { Crowd, crowdLayer } from "./crowd";
 import { CloseUp, type CloseUpSubject, type CloseUpView } from "./close-up";
 import { ThoughtBubbles } from "./thought-bubbles";
 import { TreeMarks } from "./tree-marks";
@@ -142,7 +144,8 @@ class GameScene {
   private infoOverlayKey: unknown[] = [];
   /** Red/yellow/green squares showing land quality around a farm or mine being placed. */
   private readonly qualityTiles = new GroundTiles((x, z) => this.terrainHeight(x, z), 0.45);
-  private readonly cropFields: THREE.Group[] = [];
+  /** Each farm's field, and what it was drawn from. */
+  private readonly cropFields = new Map<number, { look: string; field: THREE.Group }>();
   private fieldTiles = new Set<string>();
   private lastFieldPlaced: PlacedBuilding[] | null = null;
   private lastFieldStages = "";
@@ -150,6 +153,7 @@ class GameScene {
   private readonly fieldTrees = new Map<number, THREE.Vector2[]>();
   /** Something grew or fell: the fields are laid out afresh before the next frame. */
   private fieldsChanged = false;
+  private readonly crowd = new Crowd(this.scene);
   private readonly bubbles = new ThoughtBubbles();
   private bubblesWaited = 0;
   private readonly closeUp = new CloseUp(this.renderer, this.scene);
@@ -355,6 +359,7 @@ class GameScene {
   private constructor() {
     const target = document.querySelector<HTMLDivElement>("#app");
     if (!target) throw new Error("Unable to find game container");
+    this.raycaster.layers.enable(crowdLayer);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -487,8 +492,11 @@ class GameScene {
       this.shadowElapsed = 0;
     }
     if (this.ready) this.updateBubbles(delta);
+    // The close-up may be looking at someone out of the main view.
+    if (this.ready) this.crowd.draw(this.residents.figures(), this.subject ? null : this.camera);
+    this.treeGrove?.detail((this.camera.top - this.camera.bottom) / this.camera.zoom);
     if (this.ready) this.updateCloseUp(delta);
-    this.renderer.render(this.scene, this.camera);
+    this.crowd.aside(() => this.renderer.render(this.scene, this.camera));
   };
 
   private readonly earshot = new THREE.Vector3();
@@ -732,7 +740,9 @@ class GameScene {
     if (!this.subject) return;
     const figure = this.closeUpFigure();
     if (!figure) { this.setSubject(null); return; }
-    if (this.closeUp.due(delta)) this.closeUp.draw(this.closeUpView(figure), this.camera.position.clone().sub(this.controls.target));
+    if (!this.closeUp.due(delta)) return;
+    const view = this.closeUpView(figure);
+    this.crowd.aside(() => this.closeUp.draw(view, this.camera.position.clone().sub(this.controls.target)));
   }
 
   /** Where a spot on the ground appears on screen, in pixels; null when out of view. */
@@ -808,7 +818,7 @@ class GameScene {
     group.traverse((child) => {
       // Shared parts (work lights) outlive any one building.
       if (child instanceof THREE.Mesh && !child.userData.shared) {
-        child.geometry.dispose();
+        if (!child.userData.sharedGeometry) child.geometry.dispose();
         const materials = Array.isArray(child.material) ? child.material : [child.material];
         materials.forEach((material) => material.dispose());
       }
@@ -1191,12 +1201,25 @@ class GameScene {
     return null;
   }
 
+  /** A quick test for ground some building already stands on, ahead of the full survey. */
+  private takenGround(placed: PlacedBuilding[]): (footprint: GridFootprint) => boolean {
+    const taken = new Set<number>();
+    const some = ({ minX, minZ, sizeX, sizeZ }: GridFootprint, test: (key: number) => boolean) => {
+      for (let x = minX; x < minX + sizeX; x++) for (let z = minZ; z < minZ + sizeZ; z++) if (test(tileKey({ x, z }))) return true;
+      return false;
+    };
+    for (const building of placed) if (!isPlant(building.type)) some(buildingFootprint(building), (key) => { taken.add(key); return false; });
+    return (footprint) => some(footprint, (key) => taken.has(key));
+  }
+
   private findSite(definition: BuildingDefinition, placed: PlacedBuilding[], originX = 0, originZ = 0, maxRing = 48, rotation: Rotation = 0): THREE.Vector3 {
+    const isTaken = this.takenGround(placed);
     for (let ring = 0; ring <= maxRing; ring++) {
       for (let x = -ring; x <= ring; x++) {
         for (let z = -ring; z <= ring; z++) {
           if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
           const footprint = footprintAt((originX + x) * GRID_TILE_SIZE, (originZ + z) * GRID_TILE_SIZE, ...rotatedTiles(definition.tiles, rotation));
+          if (isTaken(footprint)) continue;
           const center = footprintCenter(footprint);
           if (this.terrainHeight(center.x, center.z) === null) continue;
           const height = this.terrain.evaluate(footprint, rotation, !!definition.coastal).height;
@@ -1218,6 +1241,7 @@ class GameScene {
     const { extraGap = 0, spread = 3, rotation = 0, maxRing = 48, weight } = options;
     const tiles = rotatedTiles(definition.tiles, rotation);
     const neighbours = placed.filter((building) => building.type !== "road").map(buildingFootprint);
+    const isTaken = this.takenGround(placed);
     const candidates: { site: THREE.Vector3; weight: number }[] = [];
     let first = -1;
     for (let ring = 0; ring <= maxRing; ring++) {
@@ -1226,6 +1250,7 @@ class GameScene {
         for (let z = -ring; z <= ring; z++) {
           if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
           const footprint = footprintAt((originX + x) * GRID_TILE_SIZE, (originZ + z) * GRID_TILE_SIZE, ...tiles);
+          if (isTaken(footprint)) continue;
           const center = footprintCenter(footprint);
           if (this.terrainHeight(center.x, center.z) === null) continue;
           if (extraGap && neighbours.some((other) => footprintsCrowd(footprint, other, buildingGap + extraGap))) continue;
@@ -1672,14 +1697,14 @@ class GameScene {
     const footprint = footprintAt(point.x, point.z, ...rotatedTiles(definition.tiles, rotation));
     const site = this.terrain.evaluate(footprint, rotation, !!definition.coastal);
     if (site.error) return site.error;
-    // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
-    if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
     // Passers-by step off a construction site by themselves.
     if (definition.id !== "road" && !isPlant(definition.id) && (free || game.getSnapshot().constructionMode === "instant") && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
     const conflict = placementConflict(definition.id, footprint,
       // The player may plot over shacks: the crew clears them first.
       free || definition.id === "road" ? placedBuildings : placedBuildings.filter((building) => !clearable(building.type)));
     if (conflict) return conflict;
+    // Automatic placement keeps to open ground; the player's construction crews clear trees instead.
+    if (free && this.trees.some((tree) => footprintIntersectsCircle(footprint, tree.x, tree.y, 2))) return "A tree is in the way.";
     if (avoidFields) {
       for (let x = footprint.minX; x < footprint.minX + footprint.sizeX; x++) {
         for (let z = footprint.minZ; z < footprint.minZ + footprint.sizeZ; z++) {
@@ -1722,10 +1747,18 @@ class GameScene {
     this.fieldsChanged = false;
     this.lastFieldPlaced = placed;
     this.lastFieldStages = stages;
-    for (const field of this.cropFields.splice(0)) {
-      this.scene.remove(field);
-      this.disposeBuilding(field);
+    const treesByTile = new Map<string, THREE.Vector2[]>();
+    for (const tree of this.trees) {
+      const tile = { x: Math.floor(tree.x / GRID_TILE_SIZE), z: Math.floor(tree.y / GRID_TILE_SIZE) };
+      for (let x = tile.x - 1; x <= tile.x + 1; x++) for (let z = tile.z - 1; z <= tile.z + 1; z++) {
+        if (!footprintIntersectsCircle({ minX: x, minZ: z, sizeX: 1, sizeZ: 1 }, tree.x, tree.y, 1.5)) continue;
+        const key = `${x},${z}`;
+        const others = treesByTile.get(key);
+        if (others) others.push(tree);
+        else treesByTile.set(key, [tree]);
+      }
     }
+    const drawn = new Set<number>();
     const occupied = new Set<string>();
     for (const building of placed) {
       const footprint = buildingFootprint(building);
@@ -1745,7 +1778,7 @@ class GameScene {
           const key = `${x},${z}`;
           if (occupied.has(key) || claimed.has(key) || !this.plantable(x, z)) continue;
           const tile = { x: (x + 0.5) * GRID_TILE_SIZE, z: (z + 0.5) * GRID_TILE_SIZE };
-          candidates.push({ tile, key, distance: Math.hypot(tile.x - building.x, tile.z - building.z), trees: this.treesOn(x, z) });
+          candidates.push({ tile, key, distance: Math.hypot(tile.x - building.x, tile.z - building.z), trees: treesByTile.get(key) ?? [] });
         }
       }
       candidates.sort((a, b) => a.distance - b.distance || a.tile.x - b.tile.x || a.tile.z - b.tile.z);
@@ -1758,16 +1791,30 @@ class GameScene {
         wooded.set(building.id, plot.length ? 1 - tiles.length / plot.length : 0);
       }
       if (!tiles.length) return;
+      drawn.add(building.id);
+      const stage = cropGrowthStage(building, month);
+      // Most fields are just as they were: only those that changed are drawn again.
+      const look = [building.crop, stage.toFixed(2), ...tiles.map(({ tile }) => `${tile.x},${tile.z},${
+        [[-2, -2], [2, -2], [-2, 2], [2, 2]].map(([dx, dz]) => this.terrainHeight(tile.x + dx, tile.z + dz)?.toFixed(2)).join()}`)].join("|");
+      const last = this.cropFields.get(building.id);
+      if (last?.look === look) return;
+      if (last) { this.scene.remove(last.field); this.disposeBuilding(last.field); }
       const kit = createKit(false);
       buildCropField(kit, building.crop ?? "corn", tiles.map(({ tile }) => tile), (x, z) => {
         const height = this.terrainHeight(x, z);
         if (height === null) throw new Error("A crop tile extends beyond the island terrain.");
         return height;
-      }, cropGrowthStage(building, month));
-      const field = kit.finish();
-      this.cropFields.push(field);
+      }, stage);
+      const field = bake(kit.finish());
+      this.cropFields.set(building.id, { look, field });
       this.scene.add(field);
     });
+    for (const [id, { field }] of this.cropFields) {
+      if (drawn.has(id)) continue;
+      this.scene.remove(field);
+      this.disposeBuilding(field);
+      this.cropFields.delete(id);
+    }
     this.fieldTiles = claimed;
     queueMicrotask(() => { if (!this.restoring) game.setFieldTrees(wooded); });
   };
@@ -1779,10 +1826,6 @@ class GameScene {
     const values = heights as number[];
     if (Math.max(...values) - Math.min(...values) > 1.5) return false;
     return true;
-  }
-
-  private treesOn(tileX: number, tileZ: number) {
-    return this.trees.filter((tree) => footprintIntersectsCircle({ minX: tileX, minZ: tileZ, sizeX: 1, sizeZ: 1 }, tree.x, tree.y, 1.5));
   }
 
   private showFootprint(footprint: GridFootprint, invalid: boolean) {

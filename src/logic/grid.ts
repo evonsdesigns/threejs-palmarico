@@ -60,25 +60,50 @@ export function findWalkPath(
   return findWalkPathFromStarts([start], goals, walkable, canStep, stepCost);
 }
 
+/** A tile as one whole number, for fast lookups; good for 16,000 tiles either side of the origin. */
+export function tileKey(tile: GridTile): number {
+  return (tile.x + 16384) * 32768 + tile.z + 16384;
+}
+
+const walkSteps = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
+
+export interface WalkSearch {
+  /** Hears every tile that can be reached when none of them is a goal. */
+  onExhausted?: (tiles: Iterable<number>) => void;
+  /** Hears how many tiles the search covered, found or not. */
+  onCovered?: (tiles: number) => void;
+  /** Past this many tiles the search gives up. */
+  limit?: number;
+  /** Over 1, the search heads for the goal sooner and may return a way up to this many times the shortest. */
+  haste?: number;
+}
+
 export function findWalkPathFromStarts(
   starts: GridTile[], goals: GridTile[], walkable: (tile: GridTile) => boolean,
   canStep: (from: GridTile, to: GridTile) => boolean = () => true,
   stepCost: (from: GridTile, to: GridTile) => number = () => 1,
+  { onExhausted, onCovered, limit = Infinity, haste = 1 }: WalkSearch = {},
 ): GridTile[] | null {
   if (goals.length === 0) return null;
-  const key = (tile: GridTile) => `${tile.x},${tile.z}`;
-  const goalKeys = new Set(goals.map(key));
-  const distance = (tile: GridTile) => Math.min(...goals.map((goal) => {
-    const dx = Math.abs(tile.x - goal.x);
-    const dz = Math.abs(tile.z - goal.z);
-    return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
-  }));
-  const open: { tile: GridTile; cost: number; score: number }[] = [];
-  const push = (node: typeof open[number]) => {
+  const goalKeys = new Set(goals.map(tileKey));
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const goal of goals) {
+    minX = Math.min(minX, goal.x); maxX = Math.max(maxX, goal.x);
+    minZ = Math.min(minZ, goal.z); maxZ = Math.max(maxZ, goal.z);
+  }
+  // Never more than the way to the nearest goal, and as quick for sixty goals as for one.
+  const distance = (tile: GridTile) => {
+    const dx = Math.max(minX - tile.x, 0, tile.x - maxX);
+    const dz = Math.max(minZ - tile.z, 0, tile.z - maxZ);
+    return (Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz)) * haste;
+  };
+  interface Step { tile: GridTile; key: number; cost: number; score: number; from: Step | null }
+  const open: Step[] = [];
+  const push = (node: Step) => {
     open.push(node);
     let index = open.length - 1;
     while (index > 0) {
-      const parent = Math.floor((index - 1) / 2);
+      const parent = (index - 1) >> 1;
       if (open[parent].score <= node.score) break;
       open[index] = open[parent];
       index = parent;
@@ -101,35 +126,43 @@ export function findWalkPathFromStarts(
     }
     return first;
   };
-  const costs = new Map<string, number>();
-  const previous = new Map<string, GridTile>();
+  const costs = new Map<number, number>();
   for (const start of starts) {
-    if (!walkable(start) || costs.has(key(start))) continue;
-    costs.set(key(start), 0);
-    push({ tile: start, cost: 0, score: distance(start) });
+    const key = tileKey(start);
+    if (costs.has(key) || !walkable(start)) continue;
+    costs.set(key, 0);
+    push({ tile: start, key, cost: 0, score: distance(start), from: null });
   }
   while (open.length) {
     const current = pop();
-    const currentKey = key(current.tile);
-    if (current.cost !== costs.get(currentKey)) continue;
-    if (goalKeys.has(currentKey)) {
-      const path = [current.tile];
-      while (previous.has(key(path[0]))) path.unshift(previous.get(key(path[0]))!);
-      return path;
+    if (current.cost !== costs.get(current.key)) continue;
+    if (goalKeys.has(current.key)) {
+      onCovered?.(costs.size);
+      const path: GridTile[] = [];
+      for (let step: Step | null = current; step; step = step.from) path.push(step.tile);
+      return path.reverse();
     }
-    for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]]) {
-      const next = { x: current.tile.x + dx, z: current.tile.z + dz };
-      const nextKey = key(next);
+    if (costs.size > limit) break;
+    const { x, z } = current.tile;
+    for (const [dx, dz] of walkSteps) {
+      const next = { x: x + dx, z: z + dz };
+      const key = tileKey(next);
+      const length = dx && dz ? Math.SQRT2 : 1;
+      const known = costs.get(key);
+      // No step is cheaper than its length, so most ground already covered needs no closer look.
+      if (known !== undefined && current.cost + length >= known) continue;
       const weight = stepCost(current.tile, next);
       // The distance heuristic is admissible only when every edge costs at least its geometric distance.
       if (!Number.isFinite(weight) || weight < 1) throw new Error("Walk step costs must be finite and at least one.");
-      const cost = current.cost + (dx && dz ? Math.SQRT2 : 1) * weight;
-      if (!walkable(next) || (dx && dz && (!walkable({ x: current.tile.x + dx, z: current.tile.z }) || !walkable({ x: current.tile.x, z: current.tile.z + dz }))) || !canStep(current.tile, next) || cost >= (costs.get(nextKey) ?? Infinity)) continue;
-      costs.set(nextKey, cost);
-      previous.set(nextKey, current.tile);
-      push({ tile: next, cost, score: cost + distance(next) });
+      const cost = current.cost + length * weight;
+      if ((known !== undefined && cost >= known) || !walkable(next)
+        || (dx && dz && (!walkable({ x: x + dx, z }) || !walkable({ x, z: z + dz }))) || !canStep(current.tile, next)) continue;
+      costs.set(key, cost);
+      push({ tile: next, key, cost, score: cost + distance(next), from: current });
     }
   }
+  onCovered?.(costs.size);
+  if (!open.length) onExhausted?.(costs.keys());
   return null;
 }
 

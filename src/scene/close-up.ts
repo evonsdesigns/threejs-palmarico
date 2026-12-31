@@ -49,9 +49,10 @@ export class CloseUp {
     renderer.setViewport(0, 0, size, size);
     renderer.setScissor(0, 0, size, size);
     // The main view casts this frame's shadows; here the last ones do.
-    renderer.shadowMap.autoUpdate = false;
+    const { autoUpdate, needsUpdate } = renderer.shadowMap;
+    renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
     renderer.render(this.scene, camera);
-    renderer.shadowMap.autoUpdate = true;
+    Object.assign(renderer.shadowMap, { autoUpdate, needsUpdate });
     pen.drawImage(renderer.domElement, 0, renderer.domElement.height - canvas.width, canvas.width, canvas.width, 0, 0, canvas.width, canvas.width);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, full.x, full.y);
