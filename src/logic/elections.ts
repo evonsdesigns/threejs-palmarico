@@ -3,7 +3,7 @@ import { citizenStatus } from "./citizens";
 import { isAdult } from "./households";
 import { citizenBeliefs, electionTally, electionVoters, factionName, membershipThreshold, personalPolitics, voterLean } from "./politics";
 import { factionIds } from "./island";
-import { happinessCategories, type HappinessCategory } from "./happiness";
+import { type HappinessCategory } from "./happiness";
 import { unhappyBelow } from "./citizen-ratings";
 
 export type ElectionConduct = "fair" | "rigged";
@@ -95,7 +95,9 @@ export function defeatReport(state: GameSnapshot): DefeatReport {
   const count = (text: string) => counts.set(text, (counts.get(text) ?? 0) + 1);
   for (const id of opponents) {
     const status = citizenStatus(state, id)!;
-    for (const category of happinessCategories) if ((status.satisfaction[category] ?? 100) < unhappyBelow) count(complaints[category]);
+    // Only what really cost respect: a modest clinic is no complaint, having none is.
+    for (const grievance of status.grievances) count(complaints[grievance.category]);
+    if ((status.satisfaction.job ?? 100) < unhappyBelow) count(complaints.job);
     if (status.crimeAdjustment < 0) count("were robbed and saw nobody caught");
     if (status.evictionAdjustment < 0) count("were put out of their homes");
     if (state.outrages.some((entry) => entry.citizenId === id)) count("saw security take someone");

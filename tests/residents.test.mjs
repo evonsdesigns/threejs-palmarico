@@ -296,7 +296,7 @@ function serviceFixture() {
   person.step = 3;
   person.wait = 0;
   const market = game.getSnapshot().placed.findIndex((building) => building.type === "market");
-  return { game, residents, person, market, id: person.model.userData.citizenId };
+  return { game, residents, person, market, models, id: person.model.userData.citizenId };
 }
 
 test("employment-only changes update resident jobs and release former staff from an indoor workplace", () => {
@@ -522,6 +522,30 @@ test("needs improve only after walking to a useful service and completing the in
   assert.equal(visits, 1, "A completed dwell must not emit repeated service events.");
   assert.equal(game.getSnapshot().citizenNeeds[id].levels.food, citizenServiceQuality(game.getSnapshot(), market, "food"));
   assert.deepEqual(residents.occupantsOf(market), []);
+});
+
+test("people who are out see to their other pressing needs before going home", () => {
+  const { game, residents, person, models, id } = serviceFixture();
+  assert.equal(game.place("pub", 40, 60), true);
+  models.push(new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8)));
+  models.at(-1).position.set(40, 2, 60);
+  game.update({ citizenNeeds: { ...game.getSnapshot().citizenNeeds, [id]: { levels: { food: 5, health: 80, religion: 80, entertainment: 5 }, lastVisits: {} } } });
+  const pub = game.getSnapshot().placed.length - 1;
+  // Someone has to pull the pints.
+  const operation = [...game.getSnapshot().buildingOperation];
+  operation[pub] = 1;
+  game.update({ buildingOperation: operation });
+  residents.sync(game.getSnapshot());
+  const met = [];
+  for (let step = 0; step < 1500 && person.step !== 1; step++) {
+    for (const event of residents.update(0.1, game.getSnapshot())) {
+      if (event.type !== "service" || event.citizenId !== id) continue;
+      assert.equal(game.completeCitizenService(id, event.buildingIndex, event.need), null);
+      met.push(event.need);
+    }
+  }
+  assert.deepEqual(met.sort(), ["entertainment", "food"], "both needs are met on one outing");
+  assert.equal(person.errands, 0, "the count starts afresh at home");
 });
 
 test("a full service is not queued for: the visitor tries the next best service and forgets it once home", () => {

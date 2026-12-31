@@ -21,7 +21,7 @@ export interface CitizenServiceEvent {
 export const citizenNeedLabels: Record<CitizenNeed, string> = {
   food: "Food", health: "Health care", religion: "Religion", entertainment: "Entertainment",
 };
-const decay: Record<CitizenNeed, number> = { food: 4, health: 1, religion: 2, entertainment: 3 };
+const decay: Record<CitizenNeed, number> = { food: 4, health: 1, religion: 1.5, entertainment: 1.5 };
 const importance: Record<CitizenNeed, number> = { food: 0.35, health: 0.25, religion: 0.2, entertainment: 0.2 };
 const services: Partial<Record<BuildingType, readonly CitizenNeed[]>> = {
   farm: ["food"], ranch: ["food"], "fishermans-wharf": ["food"], market: ["food"],
@@ -147,7 +147,11 @@ export function citizenServiceNeed(state: GameSnapshot, citizenId: number, build
   return chosen;
 }
 
-export function chooseCitizenService(state: GameSnapshot, citizenId: number, origin: { x: number; z: number }, excluded: ReadonlySet<number> = new Set()): number | null {
+/** While out, people see to every other need that has fallen below this before heading home. */
+export const pressingNeed = 50;
+
+/** The best service to visit next; `below` keeps to needs that have fallen under that level. */
+export function chooseCitizenService(state: GameSnapshot, citizenId: number, origin: { x: number; z: number }, excluded: ReadonlySet<number> = new Set(), below = Infinity): number | null {
   const lookup = serviceLookup(state);
   if (!lookup.citizenIndices.has(citizenId) || lookup.detained.has(citizenId)) return null;
   let chosen: number | null = null;
@@ -156,7 +160,7 @@ export function chooseCitizenService(state: GameSnapshot, citizenId: number, ori
     const building = state.placed[index];
     if (excluded.has(index)) continue;
     const need = citizenServiceNeed(state, citizenId, index);
-    if (need === null) continue;
+    if (need === null || state.citizenNeeds[citizenId].levels[need] >= below) continue;
     const benefit = (citizenServiceQuality(state, index, need) - state.citizenNeeds[citizenId].levels[need]) * importance[need];
     const score = benefit / (1 + Math.hypot(building.x - origin.x, building.z - origin.z) / 40);
     if (score > best) { best = score; chosen = index; }

@@ -4,7 +4,7 @@ import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
-import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
+import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
 import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
@@ -29,6 +29,8 @@ const routeTilesPerFrame = 2500;
 const straightTiles = 40;
 /** People take a good way rather than spend ages on the very best one. */
 const haste = 1.2;
+/** Further services visited on one outing. */
+const maxErrands = 3;
 /** Ground this large around a doorstep is taken to be open country. */
 const pocketTiles = 400;
 /** The ground a tree keeps people off: every tile its trunk comes near. */
@@ -118,6 +120,8 @@ interface Resident {
   stepOut: { x: number; z: number } | null;
   /** Times in a row they were blocked by others; after a few they squeeze past. */
   jams: number;
+  /** Extra services visited since last at home. */
+  errands: number;
 }
 
 export class Residents {
@@ -792,8 +796,16 @@ export class Residents {
       // The placard goes everywhere with a marcher until the unrest is over.
       person.placard.visible = (person.plan.march ?? null) !== null;
       if (person.visit) {
+        const errand = person.visit.type === "service";
         events.push(person.visit);
         person.visit = null;
+        if (errand && person.step === 0 && person.errands < maxErrands) {
+          // Already out: see to anything else that is pressing, once this visit has counted.
+          person.errands++;
+          person.step = 3;
+          person.wait = 0.1;
+          return;
+        }
       }
       const offShift = work !== null && person.inside === work && person.insideRole === "staff" && state.placed[work].type === "police-station";
       if (person.inside !== null && !this.exitBuilding(person, state)) {
@@ -808,7 +820,9 @@ export class Residents {
       }
       if (person.path === null && this.routeTiles <= 0) return;
       if (person.path === null && person.step === 3) {
-        person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
+        person.plan.service = chooseCitizenService(state, person.model.userData.citizenId, person.model.position,
+          new Set([...person.unreachable, ...person.full]), person.errands ? pressingNeed : undefined);
+        if (person.errands && person.plan.service === null) person.step = 0;
       }
       const { service } = person.plan;
       const site = person.plan.site ?? null;
@@ -999,7 +1013,10 @@ export class Residents {
             const workVisit = person.step === 1 && school === null && work !== null && !marchVisit;
             // Office laborers and the palace's drafted helpers alike swing hammers on the site.
             const siteShift = !marchVisit && person.step === 1 && school === null && site !== null && arrivedAt === site && this.siteActive(state, site);
-            if (arrivedAt === home) person.full.clear();
+            if (arrivedAt === home) {
+              person.full.clear();
+              person.errands = 0;
+            }
             // No queues: if every seat is taken, try the next best service, or head home.
             if (serviceVisit && canEnter && this.guestsInside(arrivedAt) >= citizenServiceCapacity(state, arrivedAt)) {
               person.full.add(arrivedAt);
@@ -2014,7 +2031,7 @@ export class Residents {
     placard.visible = false;
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
-    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
+    return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), errands: 0, hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
       speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, felling: null, chopping: null, felled: 0, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
   }
 }

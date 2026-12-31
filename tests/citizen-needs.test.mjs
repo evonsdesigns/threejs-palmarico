@@ -68,7 +68,7 @@ test("personal needs decay monthly, do not improve just because services exist, 
   const before = game.getSnapshot();
   const id = before.citizenIds[0];
   game.advanceMonth();
-  assert.deepEqual(game.getSnapshot().citizenNeeds[id].levels, { food: 76, health: 79, religion: 78, entertainment: 77 });
+  assert.deepEqual(game.getSnapshot().citizenNeeds[id].levels, { food: 76, health: 79, religion: 78.5, entertainment: 78.5 });
   assert.deepEqual(before.citizenNeeds[id].levels, { food: 80, health: 80, religion: 80, entertainment: 80 });
   game.togglePause();
   const paused = game.getSnapshot();

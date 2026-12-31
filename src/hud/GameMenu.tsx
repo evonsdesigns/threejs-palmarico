@@ -125,7 +125,7 @@ const GameMenu: React.FC<{
           {state.gameOver && <section className="game-menu__summary" aria-label="End of reign summary">
             <h3>End of reign</h3>
             <p>{state.gameOver}</p>
-            <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.approval}%</p>
+            <p>{state.month}/{state.year} · {state.population} citizens · {state.placed.length} buildings · Approval {state.averageRespect ?? state.approval}%</p>
             <p>Treasury ${state.money.toLocaleString()} · Swiss account ${state.slushFund.toLocaleString()}</p>
             {state.lastElectionResult && !defeat && <p>Last election: {state.lastElectionResult.vote}% of the vote ({state.lastElectionResult.rigged ? "rigged" : "fair"}).</p>}
             {defeat && <>

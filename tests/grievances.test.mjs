@@ -31,7 +31,8 @@ test("left without church, clinic or entertainment, citizens grow disgruntled an
   const start = game.getSnapshot();
   assert.equal(typeof start.averageRespect, "number", "the HUD figure is counted from the start");
   const before = averageRespect(start);
-  for (let month = 0; month < 36; month++) game.advanceMonth();
+  game.setSimulationModifiers({ cancelElections: true });
+  for (let month = 0; month < 60; month++) game.advanceMonth();
   const state = game.getSnapshot();
   const statuses = state.citizenIds.map((id) => citizenStatus(state, id));
   assert.ok(statuses.every((status) => status.grievances.some((grievance) => grievance.category === "entertainment")), "everyone misses having anything to do");
