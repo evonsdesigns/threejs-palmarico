@@ -4,7 +4,8 @@ import { GameState } from "../src/logic/game.ts";
 import { parseGameSave } from "../src/logic/game-save.ts";
 import { citizenThoughts } from "../src/logic/thoughts.ts";
 import { citizenServiceBlock } from "../src/logic/citizen-needs.ts";
-import { advanceHunger, keepRate, marketPantry, producerPantry, restockPantries, starvationGrace } from "../src/logic/food.ts";
+import { citizenStatus } from "../src/logic/citizens.ts";
+import { advanceHunger, isFamine, keepRate, marketPantry, pantryFor, producerPantry, restockPantries, starvationGrace } from "../src/logic/food.ts";
 
 test("producers stock meals, stocks spoil, and staffed markets buy from the nearest producer", () => {
   const placed = [{ id: 1, type: "farm", crop: "corn", x: 0, z: 0 }, { id: 2, type: "market", x: 10, z: 0 }, { id: 3, type: "market", x: 200, z: 0 }];
@@ -54,7 +55,7 @@ test("hungry households buy a meal from the nearest stocked pantry", () => {
   assert.equal(fed.shopped, 1);
   assert.equal(fed.stocks[7], 2);
   assert.equal(fed.hungry, 0);
-  assert.equal(fed.citizenProfiles[1].hunger, 0);
+  assert.equal(fed.citizenProfiles[1].hunger, 1, "one meal does not undo months of hunger");
   const empty = advanceHunger(state, 100, { 7: 0.5 });
   assert.equal(empty.shopped, 0);
   assert.equal(empty.hungry, 1);
@@ -104,4 +105,37 @@ test("an empty pantry turns food visitors away and the stock survives saves", ()
   const loaded = new GameState();
   loaded.restoreSave(parseGameSave(JSON.parse(JSON.stringify(save))));
   assert.equal(loaded.getSnapshot().foodStocks[state.placed[index].id], 12.5);
+});
+
+test("a town that outgrows its farms is warned once, goes hungry and turns on El Presidente", () => {
+  const counts = { produced: 50, eaten: 50, stored: 0, unfed: 50, hungry: 10, starved: 0 };
+  assert.equal(isFamine(counts, 100, 1950 * 12 + 3, false), false, "settlers land with full stomachs");
+  assert.equal(isFamine(counts, 100, 1952 * 12, false), true);
+  assert.equal(isFamine({ ...counts, produced: 80 }, 100, 1952 * 12, false), false);
+  assert.equal(isFamine({ ...counts, produced: 80 }, 100, 1952 * 12, true), true, "no flickering");
+  assert.equal(isFamine({ ...counts, stored: 60 }, 100, 1952 * 12, true), false, "full pantries end it");
+  const game = foodless();
+  const warnings = [];
+  let last = false;
+  for (let month = 0; month < 12; month++) {
+    game.advanceMonth();
+    const { famine } = game.getSnapshot().foodReport;
+    if (famine && !last) warnings.push(month);
+    last = famine;
+  }
+  assert.equal(warnings.length, 1);
+  const state = foodless().getSnapshot();
+  const id = state.citizenIds[0];
+  const fed = { ...state, citizenProfiles: { ...state.citizenProfiles, [id]: { ...state.citizenProfiles[id], hunger: 0 } } };
+  const starving = { ...state, citizenProfiles: { ...state.citizenProfiles, [id]: { ...state.citizenProfiles[id], hunger: 2 } } };
+  assert.ok(citizenStatus(starving, id).temporaryEffects.some((effect) => effect.label === "Going hungry" && effect.respect === -20));
+  assert.ok(citizenStatus(starving, id).respect <= citizenStatus(fed, id).respect);
+});
+
+test("a restaurant cooks with food from the nearest pantry and serves nothing without it", () => {
+  const state = { foodStocks: { 1: 5, 2: 5, 3: 0.5 }, placed: [
+    { id: 1, type: "market", x: 50, z: 0 }, { id: 2, type: "farm", crop: "corn", x: 10, z: 0 }, { id: 3, type: "market", x: 1, z: 0 }, { id: 4, type: "restaurant", x: 0, z: 0 }] };
+  assert.equal(pantryFor(state, state.placed[3]), 2);
+  assert.equal(pantryFor(state, state.placed[2]), null, "a market sells only its own");
+  assert.equal(pantryFor({ ...state, foodStocks: {} }, state.placed[3]), null);
 });

@@ -5,7 +5,7 @@ import { calculateIsland, defaultIslandModifiers, type FactionStateMap, type Isl
 import { combineEdictModifiers, currentMonthIndex, citizenOrderSource, detentionSite, edictDefinitions, edictCost, edictUnavailableReason, type EdictId } from "./edicts";
 import { calculatePower, type PowerSummary } from "./power";
 import { citizenStatus, settleRatings, citizenOrderBlock, citizenOrderStatusLabels, type CitizenOrder, type CitizenOrderStatus, type Prisoner } from "./citizens";
-import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequired, electionSupport, electionVote, eligibleElectionOpponent, type Election, type ElectionResponse, type ElectionResult } from "./elections";
+import { chooseElectionOpponent, createElectionCampaign, electionDecisionRequired, electionSupport, electionVote, eligibleElectionOpponent, refusalResentment, type Election, type ElectionResponse, type ElectionResult } from "./elections";
 import { citizenServiceNeeds, chooseCitizenService, createCitizenNeeds, decayCitizenNeeds, citizenServiceBlock, serviceNeglect, visitSatisfaction, type CitizenNeeds, type CitizenNeed } from "./citizen-needs";
 import { buildingIndexRemap } from "./building-identity";
 import { parseGameSave, savedGameStateKeys, type GameSave } from "./game-save";
@@ -18,7 +18,7 @@ import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from 
 import { applyDeals, dealFactor, dealMonths, subsidyFactor, tradableGoods, type TradeDeal } from "./diplomacy";
 import { defaultRules, hasCircumstance, reckoningYear, type DecreeId, type GameRules } from "./rules";
 import { applyLeader, flawFunding, leaderFunds, leaderGrants, leaderProblem, leaderRelations, type Leader } from "./leader";
-import { advanceHunger, emptyFoodReport, isPantry, restockPantries, type FoodReport, type FoodStocks } from "./food";
+import { advanceHunger, emptyFoodReport, isFamine, pantryFor, restockPantries, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
 import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, startingReputation, type Tourist, type TourismFlow } from "./tourism";
@@ -36,7 +36,7 @@ import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, is
 import { advanceInventory, commodityLabels, commodityPrice, isFactory, productFor, type Commodity, type EconomyMode, type HaulRoute, type Inventories } from "./inventory";
 import { advanceLife, canWork, childrenOf, foundingCouples, isAdult, lifeRoll, residentGroups, type LifeMode } from "./households";
 import { advanceCareers, buildingWage, buildingWorkerSkill, countEducation, employmentStaffing, overseasRecruitmentCost, reconcileEmployment, seedCareerProfiles, noTierBonus, tierBonuses, workAttendanceBlock, type CitizenWorkplaces, type EducationProgress, type EmploymentDismissal, type RecruitmentOrder } from "./employment";
-import { reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
+import { courseMonths, monthsStudied, reconcileSchools, schoolAttendanceBlock, schoolCourse } from "./education";
 import { harvestModeDetails, harvestModes, type HarvestMode } from "./resources";
 import { upgradeById, upgradeExperience, upgradeInput, upgradeOutput } from "./building-upgrades";
 import { auctionIncome, cadetExperience, careCoverage, hasPolicy, policyOf, policySetOf, policyStrength, prisonLabor, trainingFactor } from "./building-policies";
@@ -1729,16 +1729,19 @@ export class GameState {
       }
     }
     const names = hunger.starved.map((id) => this.state.citizenProfiles[id].name);
-    const report: FoodReport = {
-      produced, eaten: this.state.mealsEaten + hunger.shopped, hungry: hunger.hungry - hunger.starved.length, starved: hunger.starved.length,
+    const counts = {
+      produced, eaten: this.state.mealsEaten + hunger.shopped, unfed: hunger.unfed, hungry: hunger.hungry - hunger.starved.length, starved: hunger.starved.length,
       stored: Math.round(Object.values(stocks).reduce((sum, meals) => sum + meals, 0)),
     };
+    const report: FoodReport = { ...counts, famine: isFamine(counts, citizenIds.length, month, this.state.foodReport.famine) };
     this.update({
       foodStocks: stocks, mealsEaten: 0, foodReport: report, citizenProfiles, citizenNeeds: hunger.citizenNeeds,
       ...(dead.size ? {
         citizenIds, population: citizenIds.length, ...this.simulate(this.state.placed, citizenIds.length),
         notice: `${names.join(", ")} died of hunger. Build farms, ranches or wharves and markets to feed the island.`,
         policyLog: recordPolicy(this.state.policyLog, month, `${names.length} died of hunger`),
+      } : report.famine && !this.state.foodReport.famine ? {
+        notice: "There is not enough food for everyone. Build farms, ranches or wharves before people starve.",
       } : {}),
     });
   }
@@ -1875,7 +1878,7 @@ export class GameState {
       ? { ...this.state.citizenSchools, ...Object.fromEntries(returning.map((rebel) => [rebel.citizenId, null])) } : this.state.citizenSchools;
     const developing = advanceUnrest(this.state.unrest, {
       unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
-      military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5, refusals: this.state.electionRefusals,
+      military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5, refusals: this.state.electionRefusals, resentment: refusalResentment(this.state),
     });
     const events = [
       ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
@@ -2414,7 +2417,8 @@ export class GameState {
     const profile = this.state.citizenProfiles[citizenId];
     const learning = { ...(profile.learning ?? { highSchool: 0, college: 0, lastAttendedAt: null }) };
     const key = course === "high-school" ? "highSchool" : "college";
-    learning[key] += this.state.buildingOperation[buildingIndex] * this.state.buildingSeniority[buildingIndex] * this.state.modifiers.educationMultiplier / (course === "high-school" ? 12 : 24);
+    learning[key] += this.state.buildingOperation[buildingIndex] * this.state.buildingSeniority[buildingIndex] * this.state.modifiers.educationMultiplier
+      * monthsStudied(profile.learning, currentMonthIndex(this.state)) / courseMonths[course];
     learning.lastAttendedAt = currentMonthIndex(this.state);
     const graduated = learning[key] >= 1 - 1e-9;
     if (graduated) learning[key] = 0;
@@ -2898,14 +2902,14 @@ export class GameState {
       const expected = (this.state.modifiers.democracy ?? 50) / 50;
       const mind = (loss: number) => Math.round(loss * expected);
       this.adjustElectionPolitics({ liberty: mind(-10), intellectuals: mind(-10 * electionRefusals), protest: mind(10 * electionRefusals) });
-      const superpowers = { ...this.state.superpowers, us: clamp(this.state.superpowers.us - 5) };
+      const superpowers = { ...this.state.superpowers, us: clamp(this.state.superpowers.us - 10 * electionRefusals) };
       const modifiers = this.effectiveModifiers();
       this.update({
         election: null, electionRefusals, nextElectionAt: monthIndex + 24, paused: false, superpowers,
         rebels: personalPolitics(this.state) ? this.state.rebels : this.state.rebels + Math.min(3, electionRefusals - 1),
         ...(personalPolitics(this.state) ? { unrest: { ...this.state.unrest, protest: Math.min(100, this.state.unrest.protest + mind(20 * electionRefusals)) } } : {}),
         ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
-        notice: electionRefusals > 1 ? "Election refused again. People are turning to protest and revolt." : "Election refused. Liberty, respect and U.S. relations fell until people get their vote.",
+        notice: electionRefusals > 1 ? "Election refused again. Until they get a vote, strikes and rebellion will grow." : "Election refused. Liberty, respect and U.S. relations fell until people get their vote.",
         policyLog: recordPolicy(this.state.policyLog, monthIndex, "Refused the election petition"),
       });
       return null;
@@ -3491,8 +3495,8 @@ export class GameState {
     const provider = this.state.placed[buildingIndex];
     const price = servicePrice(this.state, provider);
     if (price > 0) this.note("services", price);
-    const eats = need === "food" && this.state.housingMode === "market" && isPantry(provider);
-    const meals = eats ? { foodStocks: { ...this.state.foodStocks, [provider.id]: (this.state.foodStocks[provider.id] ?? 0) - 1 }, mealsEaten: this.state.mealsEaten + 1 } : {};
+    const pantry = need === "food" && this.state.housingMode === "market" ? pantryFor(this.state, provider) : null;
+    const meals = pantry !== null ? { foodStocks: { ...this.state.foodStocks, [pantry]: this.state.foodStocks[pantry] - 1 }, mealsEaten: this.state.mealsEaten + 1 } : {};
     const payment = price > 0 ? {
       money: this.state.money + price,
       citizenProfiles: { ...this.state.citizenProfiles, [citizenId]: { ...this.state.citizenProfiles[citizenId], wealth: this.state.citizenProfiles[citizenId].wealth - price } },

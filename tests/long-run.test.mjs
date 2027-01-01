@@ -16,18 +16,22 @@ const buildOrder = {
   4: [["market", 90, 70], ["church", -110, 70]],
   10: [["farm", 30, 130, { crop: "tobacco" }], ["bunkhouse", -60, 120]],
   18: [["tenement", -110, 130], ["pub", 90, 130]],
+  20: [["farm", 90, -70]],
   26: [["cigar-factory", 150, 130], ["teamsters-office", 150, 70]],
   36: [["high-school", -170, 70], ["house", -170, 130]],
-  40: [["farm", -230, 70]],
+  32: [["farm", 150, -70]],
+  40: [["farm", -230, 70], ["farm", 210, 70]],
   50: [["apartment", -60, 190], ["restaurant", 40, 190]],
   // Services keep pace as the island grows; neglected needs would cost the election.
   56: [["clinic", -170, 190], ["pub", 150, 190], ["market", -110, 190]],
   64: [["church", -170, 250], ["apartment", -60, 250], ["tenement", 40, 250]],
   // A hospital now would hold up the homes and services behind it for months.
   66: [["farm", -230, 130]],
-  72: [["pub", -110, 250], ["market", -10, 310]],
-  80: [["apartment", -170, 310], ["restaurant", 90, 310], ["clinic", 150, 310]],
-  88: [["tenement", -110, 310], ["pub", 40, 370], ["market", -60, 370]],
+  // People must eat: a famine loses the next election.
+  58: [["farm", 210, 130], ["farm", 210, 190]],
+  72: [["farm", 210, 250], ["farm", 210, 310], ["pub", -110, 250], ["market", -10, 310]],
+  80: [["farm", 270, 70], ["farm", 270, 130], ["apartment", -170, 310], ["restaurant", 90, 310], ["clinic", 150, 310]],
+  88: [["farm", 270, 190], ["farm", 270, 250], ["tenement", -110, 310], ["pub", 40, 370], ["market", -60, 370]],
 };
 
 function island() {

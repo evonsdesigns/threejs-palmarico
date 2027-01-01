@@ -1,5 +1,6 @@
 import type { GameSnapshot } from "../logic/game";
 import { ambience, calls, closeness, cuesBetween, loops, type Cue, type Loop, type Surroundings } from "./cues";
+import { advice, speak } from "./advisor";
 import { playCue, startLoop, whiteNoise } from "./synth";
 
 const storageKey = "palmarico-sound";
@@ -92,6 +93,8 @@ class GameSound {
     if (!context) return;
     const now = context.currentTime;
     this.world.gain.setTargetAtTime(running ? 1 : 0, now, 0.15);
+    const line = before && !document.hidden ? advice(before, state) : null;
+    if (line) speak(line, this.volume / 100);
     const strength = ambience(around);
     for (const loop of loops) this.levels[loop].gain.setTargetAtTime(strength[loop], now, 0.3);
     if (before) for (const { cue, x, z } of cuesBetween(before, state)) {

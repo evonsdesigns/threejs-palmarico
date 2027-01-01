@@ -137,7 +137,7 @@ const Almanac: React.FC<{ page: AlmanacPage; onPage: (page: AlmanacPage) => void
           {state.housingMode === "market" && <div className="almanac__section" aria-label="Food">
             <strong>Food</strong>
             <div>Last month: {state.foodReport.produced.toFixed(0)} meals produced, {state.foodReport.eaten} eaten, {state.foodReport.stored} stored</div>
-            <div>{state.foodReport.hungry} citizen(s) going hungry{state.foodReport.starved ? ` · ${state.foodReport.starved} died of hunger` : ""}</div>
+            <div>{state.foodReport.unfed} found no food · {state.foodReport.hungry} going hungry{state.foodReport.starved ? ` · ${state.foodReport.starved} died of hunger` : ""}</div>
             <div className="almanac__note">Farms, ranches and wharves stock meals; staffed markets buy from the nearest producers. Meals spoil, so stocks need steady production. Citizens hungry for more than two months may starve, children and elders first.</div>
           </div>}
         </>}

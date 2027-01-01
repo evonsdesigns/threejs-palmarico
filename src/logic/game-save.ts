@@ -213,7 +213,7 @@ export function parseGameSave(value: unknown): GameSave {
         background: enumValue(backgroundIds), rise: enumValue(riseIds),
         traits: arrayValue(enumValue(traitIds), maxTraits), flaws: arrayValue(enumValue(flawIds), maxFlaws),
       })),
-      foodReport: objectValue({ produced: numberValue(0, 1e9), eaten: count, stored: numberValue(0, 1e9), hungry: count, starved: count }),
+      foodReport: objectValue({ produced: numberValue(0, 1e9), eaten: count, stored: numberValue(0, 1e9), unfed: withDefault(count, () => 0), hungry: count, starved: count, famine: withDefault(booleanValue, () => false) }),
       islandHistory: arrayValue(objectValue({
         month: monthIndex, population: count, approval: score, treasury: number, net: number,
         harvested: numberValue(0, 1e9), tourists: count, educated: score, support: score,

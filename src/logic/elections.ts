@@ -28,7 +28,7 @@ export interface ElectionResult {
 }
 
 /** Respect each refused election costs someone who cares about liberty an average amount, until a vote is held. */
-export const refusalRespect = 10;
+export const refusalRespect = 18;
 export const maxRefusals = 3;
 /** How sorely islanders feel the elections refused since the last vote, 0 up: less where few ever expected one. */
 export function refusalResentment(state: Pick<GameSnapshot, "electionRefusals" | "modifiers">): number {

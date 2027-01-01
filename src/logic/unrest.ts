@@ -5,6 +5,7 @@ import { factionIds } from "./island";
 import { childrenOf, isAdult, lifeRoll } from "./households";
 import { conscriptFlight, citizenBeliefs, membershipThreshold } from "./politics";
 import { citizenAge } from "./citizen-profiles";
+import { refusalResentment } from "./elections";
 import { citizenServiceNeeds, neglectedServices } from "./citizen-needs";
 
 /**
@@ -62,19 +63,25 @@ const founded = 1950 * 12;
 export const strikeMonths = 2;
 export const strikeProductivity = 0.6;
 export const protestWarning = 60;
+/** Protest added each month by every election refused beyond the first. */
+export const deniedProtest = 10;
+/** Respect below which people march or take up arms rises this much with every election refused. */
+export const deniedRespect = 8;
 export const coupWarnings = [50, 80] as const;
 
 /** Citizens ready to take up arms: very low respect and a faction that dislikes El Presidente (respect below 40). */
 export function rebelRecruits(state: GameSnapshot, month: number, rate = recruitmentChance): number[] {
   const busy = new Set([...state.prisoners.map((entry) => entry.citizenId), ...state.citizenOrders.map((order) => order.citizenId)]);
+  // With no vote to hope for, more people see no way but the jungle.
+  const denied = refusalResentment(state);
   return state.citizenIds.filter((id) => {
     if (busy.has(id) || !isAdult(state, id)) return false;
     if (childrenOf(state, id).some((child) => citizenAge(state.citizenProfiles[child], month) < 18)) return false;
     const status = citizenStatus(state, id);
-    if (!status || status.heretic || status.respect >= 20) return false;
+    if (!status || status.heretic || status.respect >= 20 + deniedRespect * denied) return false;
     const beliefs = citizenBeliefs(state, id);
-    if (!factionIds.some((faction) => beliefs[faction] >= membershipThreshold && state.factions[faction].respect < 40)) return false;
-    return lifeRoll(month, id, 11) < rate * (state.citizenProfiles[id].draft ? conscriptFlight : 1);
+    if (denied < 2 && !factionIds.some((faction) => beliefs[faction] >= membershipThreshold && state.factions[faction].respect < 40)) return false;
+    return lifeRoll(month, id, 11) < rate * (1 + denied) * (state.citizenProfiles[id].draft ? conscriptFlight : 1);
   }).slice(0, maxRecruitsPerMonth);
 }
 
@@ -97,12 +104,14 @@ export function unhappyShare(state: GameSnapshot): number {
 }
 
 /** Next month's protest and coup pressure, and whether a strike or coup breaks out. */
-export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number; refusals?: number }) {
+export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number; refusals?: number; resentment?: number }) {
   // Growth is capped so a strike is always preceded by a warning month.
   // Each election refused in a row leaves people readier to take to the streets, new island or not.
   const refusals = input.refusals ?? 0;
   const tolerated = [0.3, 0.2, 0.1][refusals] ?? 0.05;
   let protest = input.unhappy > tolerated && (refusals > 0 || input.month >= founded + patientMonths) ? unrest.protest + Math.min(40, (input.unhappy - tolerated) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
+  // A people denied its vote does not calm down by itself: it simmers after one refusal and boils over after more.
+  if (refusals > 0) protest = Math.max(protest, unrest.protest + Math.min(40, Math.max(0, (input.resentment ?? refusals) - 1) * deniedProtest));
   protest = Math.max(0, Math.min(100, protest));
   let strikeUntil = unrest.strikeUntil !== null && unrest.strikeUntil > input.month ? unrest.strikeUntil : null;
   let strikeStarted = false;
@@ -142,10 +151,11 @@ export function chooseMarchers(state: GameSnapshot, month: number): number[] {
   const away = new Set([...state.prisoners.map((entry) => entry.citizenId), ...state.citizenOrders.map((order) => order.citizenId)]);
   const posts = new Set(state.placed.flatMap((building) =>
     citizenServiceNeeds(building).some((need) => (neglectedServices as readonly string[]).includes(need)) ? [building.id] : []));
+  const disgruntled = marchRespect + deniedRespect * refusalResentment(state);
   return state.citizenIds
     .filter((id) => !away.has(id) && !posts.has(state.citizenWorkplaces[id] ?? -1) && isAdult(state, id))
     .map((id) => ({ id, respect: citizenStatus(state, id)?.respect ?? 50 }))
-    .filter((entry) => entry.respect < marchRespect)
+    .filter((entry) => entry.respect < disgruntled)
     .sort((a, b) => a.respect - b.respect || a.id - b.id)
     .slice(0, striking ? maxMarchers : maxDemonstrators)
     .map((entry) => entry.id)

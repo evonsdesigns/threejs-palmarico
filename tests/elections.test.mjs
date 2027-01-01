@@ -288,5 +288,9 @@ test("islanders hold a refused election against El Presidente until they get a v
   const month = { unhappy: 0.25, militaristRespect: 60, military: 4, month: 1953 * 12, protestModifier: 0 };
   assert.equal(advanceUnrest(calmUnrest, month).unrest.protest, 0);
   const after = (refusals) => advanceUnrest(calmUnrest, { ...month, refusals }).unrest.protest;
+  const content = (refusals) => advanceUnrest({ ...calmUnrest, protest: 20 }, { ...month, unhappy: 0, refusals }).unrest.protest;
+  assert.equal(content(0), 5, "calm returns where there was a vote");
+  assert.equal(content(1), 20, "but not while one is denied");
+  assert.ok(content(3) > content(2) && content(2) > 20, "and every further refusal stirs more protest, however well people live");
   assert.ok(after(1) > 0 && after(2) > after(1) * 2, "a second refusal in a row is far worse");
 });

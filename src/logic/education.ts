@@ -18,6 +18,16 @@ export interface CitizenSchoolEvent {
   buildingIndex: number;
 }
 
+/** Months of schooling a diploma and a degree take with every teacher at work. */
+export const courseMonths: Record<SchoolCourse, number> = { "high-school": 12, college: 24 };
+/** A student keeps up between classes, but not for longer than this. */
+export const homeworkMonths = 6;
+/** Months of schooling a class counts for: every one since the last, as few get to school each month. */
+export function monthsStudied(learning: Pick<LearningProgress, "lastAttendedAt"> | undefined, month: number): number {
+  const last = learning?.lastAttendedAt ?? null;
+  return last === null ? 1 : Math.max(1, Math.min(homeworkMonths, month - last));
+}
+
 export function schoolCourse(type: GameSnapshot["placed"][number]["type"]): SchoolCourse | null {
   return type === "high-school" || type === "college" ? type : null;
 }

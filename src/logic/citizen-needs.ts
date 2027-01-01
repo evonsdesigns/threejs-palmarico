@@ -2,7 +2,7 @@ import { effectOf } from "./building-form";
 import { farmCropProduction, restaurantQuality, type BuildingType, type GameSnapshot, type PlacedBuilding } from "./game";
 import { currentMonthIndex } from "./edicts";
 import { servicePrice } from "./services";
-import { isPantry } from "./food";
+import { pantryFor } from "./food";
 import { formalWealth, isExclusive, policyQuality } from "./building-policies";
 
 export const citizenNeedIds = ["food", "health", "religion", "entertainment"] as const;
@@ -129,7 +129,7 @@ export function citizenServiceBlock(state: GameSnapshot, citizenId: number, buil
   if (!building || !citizenServiceNeeds(building).includes(need)) return "This building cannot meet that need.";
   if (!(state.buildingOperation[buildingIndex] > 0)) return "Service unavailable: the building is closed, unstaffed or without required electricity.";
   if (need === "food" && state.food <= 0) return "No food is being produced for this service.";
-  if (need === "food" && state.housingMode === "market" && isPantry(building) && (state.foodStocks[building.id] ?? 0) < 1) return "No food left here.";
+  if (need === "food" && state.housingMode === "market" && pantryFor(state, building) === null) return "No food left here.";
   if (building.type === "pub" && building.dressCode === "upscale"
     && lookup.citizenIndices.get(citizenId)! >= Math.floor(state.population / 2)) return "This citizen cannot enter an upscale pub.";
   if (isExclusive(building) && (state.citizenProfiles[citizenId]?.wealth ?? 0) < formalWealth && state.citizenProfiles[citizenId]?.education !== "college") return "This citizen is turned away at the door.";

@@ -246,7 +246,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     const migrated = recordValue(value, "save");
     const game = recordValue(migrated.game, "save.game");
     const state = recordValue(game.state, "save.game.state");
-    if (state.foodStocks === undefined) value = { ...migrated, game: { ...game, state: { ...state, foodStocks: {}, mealsEaten: 0, foodReport: { produced: 0, eaten: 0, stored: 0, hungry: 0, starved: 0 } } } };
+    if (state.foodStocks === undefined) value = { ...migrated, game: { ...game, state: { ...state, foodStocks: {}, mealsEaten: 0, foodReport: { produced: 0, eaten: 0, stored: 0, unfed: 0, hungry: 0, starved: 0, famine: false } } } };
   }
   if (typeof source.version === "number" && source.version < 21) {
     const migrated = recordValue(value, "save");

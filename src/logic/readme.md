@@ -324,14 +324,17 @@ the dossier from the URL (`background`, `rise`, `traits`, `flaws`).
 `food.ts` runs on market-housing islands after rent each month. `restockPantries`
 spoils stored meals (×0.8), adds each farm, ranch or wharf's meals at its productivity
 (cap 40) and lets staffed markets buy from the nearest producers (cap 80). Completed food
-visits at a pantry eat one meal (`mealsEaten`), and `citizenServiceBlock` refuses a
-visit to an empty pantry. Food satisfaction decays 1.75× faster on these islands.
-`advanceHunger` lets anyone below 25 food without a visit last month take a meal from
-the nearest stocked pantry, then counts consecutive months below 15 (`profile.hunger`),
-removes 8 health per hungry month and, after two grace months, kills with a monthly risk
+visits eat one meal (`mealsEaten`); a restaurant's comes from the nearest stocked pantry
+(`pantryFor`). `citizenServiceBlock` refuses a
+visit when there is none. Food satisfaction decays 1.75× faster on these islands.
+`advanceHunger` has everyone who did not eat out last month take a meal from
+the nearest stocked pantry, hungriest first; whoever finds none loses 22 food on top. It
+counts hungry months below 15 (`profile.hunger`; a fed month takes one off), each costing 10
+respect (at most 40), removes 8 health per hungry month and, after two grace months, kills with a monthly risk
 of 15% per extra month (+10% for children and elders, cap 60%). The starved leave the
-island, spouses are widowed, and `foodReport` records produced, eaten, stored, hungry and
-starved. Saves are version 22 (`foodStocks`, `mealsEaten`, `foodReport`).
+island, spouses are widowed, and `foodReport` records produced, eaten, stored, unfed, hungry,
+starved and `famine` (`isFamine`: new food feeds under 70% of the island and little is stored,
+until it feeds 90%), which warns once and has the adviser speak (`src/sound/advisor.ts`). Saves are version 22 (`foodStocks`, `mealsEaten`, `foodReport`).
 
 ## Info overlays
 
@@ -481,7 +484,9 @@ at 100 (`productivityMultiplier` × 0.6 through `effectiveModifiers`); calm mont
 by 15. Coup risk grows by `(25 − militarist respect) × 2 + 5` while militarists are below
 25 with an army of at least 3, with warnings at 50 and 80; it falls by 10 otherwise and
 ends the game at 100. Rebellion runs before emigration each month. Amnesty returns the
-band as citizens; refusing an election adds strike pressure. The scene draws a hideout
+band as citizens; refusing an election adds strike pressure, which
+then no longer fades: each refusal beyond the first adds 10 a month however content people are, each
+raises the respect below which people march or rebel by 8, and after two any faction takes up arms. The scene draws a hideout
 of up to six tents at the jungle tile farthest from the palace. Version 17 saves the band
 and unrest meters.
 
@@ -865,8 +870,8 @@ preference, but these eligibility rules are a limited Palmarico implementation.
 Students route through school instead of a workplace and enter with the distinct
 `student` occupancy role. Only completed indoor waits emit attendance events.
 Progress advances at most once per citizen per calendar month, even after transfer
-or graduation. Estimated progress is school operation × education policy / 12
-(high school) or / 24 (college); these are not verified original formulas.
+or graduation. Estimated progress is school operation × education policy × months since
+the last class (at most 6, `monthsStudied`) / 12 (high school) or / 24 (college); these are not verified original formulas.
 Assigned teacher staffing controls seats and learning speed. Graduation promotes
 the real profile and releases it for ordinary job applications; it neither pays
 backdated wages nor automatically grants another degree.
@@ -1073,8 +1078,8 @@ Forecasts retain the aggregate faction-respect/approval formula and personal
 respect adjustments. Rigging adds at most 15 percentage points, so overwhelming
 opposition can still win. Fraud penalties apply at counting: -10 liberty,
 -15 intellectual respect and -10 U.S. relations. A fair election adds 5 to each
-of those values. Refusal costs 10 liberty and 5 U.S. relations; intellectual
-respect falls by 10 times the consecutive refusal count. Protest pressure rises
+of those values. Refusal costs 10 liberty, and U.S. relations and intellectual
+respect fall by 10 times the consecutive refusal count. Protest pressure rises
 by 10 times that count; further refusals also add up to three rebels immediately.
 
 Only completed Arrest, Capture or Eliminate orders against the current opponent,

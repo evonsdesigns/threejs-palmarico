@@ -269,7 +269,9 @@ rarely, hurricanes keep ships and tourists away, flatten shacks and damage build
 is announced a month ahead. A staffed Construction Office halves repair time.
 
 **Sound.** Surf, rain, wind, birds, tree frogs and crowds follow what is in view; hammers, ships,
-gunfire and thunder are heard from where they happen. The volume is under Options, Settings.
+gunfire and thunder are heard from where they happen. Your adviser speaks up about famine,
+elections, unrest, attacks, hurricanes and an empty treasury, in the browser's own Spanish voice.
+The volume of both is under Options, Settings.
 Music plays from the start; pause it with ♫.
 
 **Battles.** Raids, uprisings, coups and landings are fought on the map over six months.

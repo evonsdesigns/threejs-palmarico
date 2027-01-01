@@ -6,9 +6,9 @@ import { lifeRoll } from "./households";
 
 /**
  * Food stocks and hunger. Farms, ranches and wharves fill their own pantries with meals
- * each month; markets restock from the nearest producers. Meals spoil, and every
- * completed food visit eats one. Citizens whose food satisfaction stays very low go
- * hungry: their health falls faster, and after a few hungry months they may starve.
+ * each month; markets restock from the nearest producers. Meals spoil. Everyone eats one
+ * meal a month, out or at home; whoever finds none left goes without and is soon hungry:
+ * their health falls, they blame El Presidente, and after a few hungry months they may starve.
  * Rates are Palmarico estimates.
  */
 export const producerPantry = 40;
@@ -18,6 +18,18 @@ export const keepRate = 0.8;
 /** Food satisfaction below this counts as a hungry month. */
 export const hungerLevel = 15;
 export const hungerHealthLoss = 8;
+/** Food satisfaction lost by going a month without a meal, on top of ordinary appetite. */
+export const missedMealLoss = 22;
+/** Respect each hungry month costs, and the most it can. */
+export const hungerRespect = 10;
+export const maxHungerRespect = 40;
+/** A famine is in the making when new food feeds no more than this share of the island and little is stored. */
+export const alarmingSupply = 0.7;
+/** And it is over once new food feeds this share again. */
+export const recoveredSupply = 0.9;
+export const alarmingStore = 0.25;
+/** Settlers land with full stomachs; their first harvests may take this long. */
+export const settlingMonths = 6;
 /** Hungry months before starvation can kill. */
 export const starvationGrace = 2;
 
@@ -27,11 +39,21 @@ export interface FoodReport {
   produced: number;
   eaten: number;
   stored: number;
+  /** Citizens who found nothing to eat this month. */
+  unfed: number;
   hungry: number;
   starved: number;
+  /** Food is so short that the palace should be alarmed. */
+  famine: boolean;
 }
 
-export const emptyFoodReport: FoodReport = { produced: 0, eaten: 0, stored: 0, hungry: 0, starved: 0 };
+/** Whether the month was one of famine, given whether the last one was. */
+export function isFamine(report: Omit<FoodReport, "famine">, population: number, month: number, already: boolean): boolean {
+  return report.starved > 0 || month >= 1950 * 12 + settlingMonths
+    && report.produced < population * (already ? recoveredSupply : alarmingSupply) && report.stored < population * alarmingStore;
+}
+
+export const emptyFoodReport: FoodReport = { produced: 0, eaten: 0, stored: 0, unfed: 0, hungry: 0, starved: 0, famine: false };
 
 /** Meals a building produces this month at its current output. */
 export function mealsProduced(building: PlacedBuilding, productivity: number): number {
@@ -41,6 +63,19 @@ export function mealsProduced(building: PlacedBuilding, productivity: number): n
 
 export function isPantry(building: PlacedBuilding): boolean {
   return building.type === "market" || (mealsProduced(building, 1) > 0 && building.type !== "palace");
+}
+
+/** The pantry a meal served here comes from: a restaurant's cooks buy theirs from the nearest with any left. */
+export function pantryFor(state: Pick<GameSnapshot, "placed" | "foodStocks">, building: PlacedBuilding & { id: number }): number | null {
+  if (isPantry(building)) return (state.foodStocks[building.id] ?? 0) >= 1 ? building.id : null;
+  let pantry: number | null = null;
+  let nearest = Infinity;
+  for (const other of state.placed) {
+    if (!((state.foodStocks[other.id] ?? 0) >= 1)) continue;
+    const distance = Math.hypot(other.x - building.x, other.z - building.z);
+    if (distance < nearest) { pantry = other.id; nearest = distance; }
+  }
+  return pantry;
 }
 
 export function pantryLimit(building: PlacedBuilding): number {
@@ -83,6 +118,7 @@ export interface HungerMonth {
   citizenNeeds: Record<number, CitizenNeeds>;
   starved: number[];
   hungry: number;
+  unfed: number;
   stocks: FoodStocks;
   /** Meals households took home from pantries without a market visit. */
   shopped: number;
@@ -92,7 +128,8 @@ export interface HungerMonth {
 export const shoppingQuality = 55;
 
 /**
- * Tracks hungry months, lets hunger wear down health, and decides who starves: after the
+ * Feeds everyone who has not eaten out, hungriest first, each from the nearest pantry with
+ * anything left. Then tracks hungry months, lets hunger wear down health, and decides who starves: after the
  * grace months the monthly risk is 15% per extra hungry month (+10% for children and
  * elders), at most 60%.
  */
@@ -105,24 +142,34 @@ export function advanceHunger(state: Pick<GameSnapshot, "citizenIds" | "citizenP
   const starved: number[] = [];
   let hungry = 0;
   let shopped = 0;
+  let unfed = 0;
   const stocked = state.placed.filter((building) => (stocks[building.id] ?? 0) >= 1);
-  for (const id of state.citizenIds) {
+  const queue = [...state.citizenIds].sort((a, b) => needs[a].levels.food - needs[b].levels.food || a - b);
+  for (const id of queue) {
     if (detained.has(id)) continue;
-    // Households also shop: anyone very hungry without a food visit takes a meal from the nearest stocked pantry.
-    if (needs[id].levels.food < hungerLevel + 10 && (needs[id].lastVisits.food?.month ?? -Infinity) < month - 1) {
+    if ((needs[id].lastVisits.food?.month ?? -Infinity) < month - 1) {
       const home = homes.get(id) ?? { x: 0, z: 0 };
-      const pantry = stocked.filter((building) => (stocks[building.id] ?? 0) >= 1)
-        .sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z))[0];
+      let pantry: typeof stocked[number] | null = null;
+      let nearest = Infinity;
+      for (const building of stocked) {
+        const distance = Math.hypot(building.x - home.x, building.z - home.z);
+        if (distance < nearest && stocks[building.id] >= 1) { pantry = building; nearest = distance; }
+      }
       if (pantry) {
         stocks[pantry.id] -= 1;
         shopped++;
-        needs[id] = { ...needs[id], levels: { ...needs[id].levels, food: Math.max(needs[id].levels.food, shoppingQuality) } };
+        // A plain meal at home fills a stomach without delighting anyone.
+        if (needs[id].levels.food < hungerLevel + 10) needs[id] = { ...needs[id], levels: { ...needs[id].levels, food: shoppingQuality } };
+      } else {
+        unfed++;
+        needs[id] = { ...needs[id], levels: { ...needs[id].levels, food: Math.max(0, needs[id].levels.food - missedMealLoss) } };
       }
     }
     const current = needs[id];
     const profile = profiles[id];
     if (current.levels.food >= hungerLevel) {
-      if (profile.hunger) profiles[id] = { ...profile, hunger: 0 };
+      // One meal does not undo months of hunger.
+      if (profile.hunger) profiles[id] = { ...profile, hunger: profile.hunger - 1 };
       continue;
     }
     hungry++;
@@ -135,5 +182,5 @@ export function advanceHunger(state: Pick<GameSnapshot, "citizenIds" | "citizenP
       if (lifeRoll(month, id, 41) < risk) starved.push(id);
     }
   }
-  return { citizenProfiles: profiles, citizenNeeds: needs, starved, hungry, stocks, shopped };
+  return { citizenProfiles: profiles, citizenNeeds: needs, starved, hungry, unfed, stocks, shopped };
 }
