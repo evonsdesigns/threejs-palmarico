@@ -287,7 +287,7 @@ export function parseGameSave(value: unknown): GameSave {
         wait: optional(numberValue(0, demolitionWait)),
       }), 10000),
     }),
-    elapsed: numberValue(0, 5), warnedRelations: optional(booleanValue), nextCitizenId: idValue,
+    elapsed: numberValue(0, monthSeconds), warnedRelations: optional(booleanValue), nextCitizenId: idValue,
     nextTouristId: idValue, nextCitizenOrderId: idValue, nextBuildingId: idValue, baseModifiers: modifiersParser(buildingType),
   });
   const save = parser(value, "game");

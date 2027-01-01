@@ -413,3 +413,13 @@ test("a game with shacks still standing on a building site saves and loads", () 
   delete save.game.state.constructionSites[0].shacks;
   assert.throws(() => parseWorldSave(save), /overlap/);
 });
+
+test("the game saves at any moment of the month", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { population: 20 });
+  for (let step = 0; step < 24; step++) {
+    game.advanceTime(0.9);
+    const save = game.createSave();
+    assert.deepEqual(parseGameSave(structuredClone(save)).elapsed, save.elapsed);
+  }
+});
