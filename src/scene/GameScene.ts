@@ -26,7 +26,7 @@ import { SkySunController } from "./SkySunController";
 import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
 import { Residents } from "./residents";
-import { roadSurfaceGeometry } from "./road-surface";
+import { createRoadMaterial, roadSurfaceGeometry } from "./road-surface";
 import { InteriorOccupants } from "./interior-occupants";
 import { bake } from "./bake";
 import { Crowd, crowdLayer } from "./crowd";
@@ -207,10 +207,12 @@ class GameScene {
   });
   private pointerDown: { x: number; y: number } | null = null;
   private roadStroke = false;
+  /** Whether the stroke has left the tile it began on: a click alone lays no road. */
+  private roadDragged = false;
   private removingRoads = false;
   private lastRoadTile: GridTile | null = null;
   private roadSurface: THREE.Mesh | null = null;
-  private readonly roadMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8c6d, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  private readonly roadMaterial = createRoadMaterial();
   /** The ground moved, so the paving on it has to be laid again. */
   private roadsStale = false;
   private ready = false;
@@ -1075,6 +1077,8 @@ class GameScene {
       if (!tiles.length) return;
       this.roadSurface = new THREE.Mesh(new THREE.BufferGeometry(), this.roadMaterial);
       this.roadSurface.receiveShadow = true;
+      // Under everything else that is see-through.
+      this.roadSurface.renderOrder = -1;
       this.scene.add(this.roadSurface);
     }
     this.roadSurface.geometry.dispose();
@@ -2061,6 +2065,7 @@ class GameScene {
     this.pointerDown = { x: event.clientX, y: event.clientY };
     if (game.getSnapshot().selected === "road" && !(game.getSnapshot().paused && this.thingAt(event)?.building)) {
       this.roadStroke = true;
+      this.roadDragged = false;
       this.removingRoads = event.shiftKey;
       this.lastRoadTile = null;
       this.controls.enabled = false;
@@ -2115,6 +2120,12 @@ class GameScene {
     if (!this.placement || game.getSnapshot().selected !== "road") return;
     const tile = { x: Math.floor(this.placement.x / GRID_TILE_SIZE), z: Math.floor(this.placement.z / GRID_TILE_SIZE) };
     if (this.lastRoadTile?.x === tile.x && this.lastRoadTile.z === tile.z) return;
+    if (!this.roadDragged && !this.removingRoads) {
+      const [from, to] = [this.pointerDown, this.lastPointer];
+      if (!this.lastRoadTile) { this.lastRoadTile = tile; return; }
+      if (from && to && Math.hypot(to.clientX - from.x, to.clientY - from.y) <= 5) return;
+      this.roadDragged = true;
+    }
     const tiles = continuousTiles(this.lastRoadTile ?? tile, tile);
     if (this.removingRoads) {
       const error = game.removeRoadTiles(tiles);

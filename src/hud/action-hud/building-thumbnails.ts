@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { buildings, type BuildingType } from "../../logic/game";
 import type { Rotation } from "../../logic/grid";
 import { createBuilding } from "../../scene/buildings";
+import { createRoadSample } from "../../scene/road-surface";
 
 const cache = new Map<string, string>();
 const key = (type: BuildingType, rotation: Rotation) => `${type}:${rotation}`;
@@ -30,7 +31,7 @@ export function buildingThumbnail(type: BuildingType, rotation: Rotation = 0): s
   const drawn = drawnThumbnail(type, rotation);
   if (drawn) return drawn;
   const { renderer, scene } = openStudio();
-  const model = createBuilding(type);
+  const model = type === "road" ? createRoadSample() : createBuilding(type);
   model.rotation.y = rotation * Math.PI / 2;
   scene.add(model);
   try {

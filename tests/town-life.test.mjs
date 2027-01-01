@@ -100,8 +100,16 @@ test("roads may climb a slope but not a cliff, and the paving lies on the ground
   assert.match(terrain.roadError(9, 0), /steep/);
   const tiles = [{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: 2, z: 0 }];
   const before = terrain.heights.slice();
-  const points = roadSurfaceGeometry(tiles, terrain).getAttribute("position");
-  assert.equal(points.count, 8);
+  const surface = roadSurfaceGeometry(tiles, terrain);
+  const points = surface.getAttribute("position");
+  const verge = surface.getAttribute("verge");
+  assert.ok(points.count > 8);
+  // The crown runs on unbroken from tile to tile; the verges lie along the outside only.
+  for (let i = 0; i < points.count; i++) {
+    const [x, z] = [points.getX(i) / 4, points.getZ(i) / 4];
+    if (z === 0.5 && x >= 0.5 && x <= 2.5) assert.ok(verge.getX(i) > 0.49);
+    if (z === 0 || z === 1 || x === 0 || x === 3) assert.ok(verge.getX(i) < 1e-6);
+  }
   for (let i = 0; i < points.count; i++) {
     const above = points.getY(i) - terrain.heightAt(points.getX(i), points.getZ(i));
     assert.ok(above > 0 && above < 0.2);
