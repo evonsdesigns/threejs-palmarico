@@ -20,6 +20,7 @@ globalThis.document ??= {
 const { buildings } = await import("../src/logic/game.ts");
 const { GRID_TILE_SIZE } = await import("../src/logic/grid.ts");
 const { createSettlementBuilding } = await import("../src/scene/settlement-buildings.ts");
+const { floatAt } = await import("../src/scene/models/kit.ts");
 const { findWindowAnchors } = await import("../src/scene/interior-occupants.ts");
 
 const coastal = new Set(["dock", "fishermans-wharf", "marina", "beach-site"]);
@@ -113,5 +114,30 @@ if (!only || only.includes("dock")) {
     const windows = findWindowAnchors(createSettlementBuilding("dock"));
     assert.ok(windows.some(({ position, normal }) => position.z < 0 && normal.z > 0.9));
     assert.ok(windows.some(({ position, normal }) => position.z < 0 && normal.x > 0.9));
+  });
+}
+
+for (const type of ["fishermans-wharf", "marina"]) {
+  if (only && !only.includes(type)) continue;
+  test(`${type} brings no sea or ground of its own past the shore, and its boats ride on the real water`, () => {
+    const model = createSettlementBuilding(type);
+    for (const height of [1, 2.5]) {
+      floatAt(model, height);
+      model.updateMatrixWorld(true);
+      assert.ok(Math.abs(model.getObjectByName("afloat").getWorldPosition(new THREE.Vector3()).y + height) < 1e-9);
+    }
+    const matrix = new THREE.Matrix4();
+    const scale = new THREE.Vector3();
+    const position = new THREE.Vector3();
+    const turn = new THREE.Quaternion();
+    for (const child of model.children) {
+      if (!(child instanceof THREE.InstancedMesh)) continue;
+      for (let index = 0; index < child.count; index++) {
+        child.getMatrixAt(index, matrix);
+        matrix.decompose(position, turn, scale);
+        if (position.y > 0.1 || scale.x < 4 || scale.z < 1) continue;
+        assert.ok(position.z + scale.z / 2 <= -1.9, "paving stays on the land at the back");
+      }
+    }
   });
 }

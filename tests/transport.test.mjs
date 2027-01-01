@@ -7,6 +7,7 @@ import { advanceInventory, total } from "../src/logic/inventory.ts";
 import { Carts } from "../src/scene/carts.ts";
 import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
 import { Residents } from "../src/scene/residents.ts";
+import { TouristWalkers } from "../src/scene/tourist-walkers.ts";
 import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
 
 test("islands may start with a Dock after the palace and farm, and nothing else", () => {
@@ -179,4 +180,50 @@ test("whoever pushes a cart is the same figure as in the street, in the same clo
   const empty = new Carts(new THREE.Scene(), () => 2, () => null);
   empty.sync({ ...snapshot, citizenWorkplaces: { 11: null, 12: null } });
   assert.equal(empty.count, 0, "nobody works there, so nobody hauls");
+});
+
+test("a liner calls when tourists land or leave, a yacht for the wealthy, and guests come ashore once it is in", () => {
+  const sea = (x) => x > 40 ? -10 : 2;
+  const base = { ...world(), lastTrade: null, visitors: [{ id: 7, touristClass: "middle" }, { id: 8, touristClass: "luxury" }] };
+  base.placed = base.placed.map((building) => building.type === "dock" ? { ...building, policy: "passengers" } : building);
+  const flow = (arrivals, departures = []) => ({ arrivals: arrivals.map((touristId) => ({ touristId, from: 2, to: 1 })), departures: departures.map((touristId) => ({ touristId, from: 1, to: 2 })), visits: [] });
+  const calls = (tourismFlow) => {
+    const scene = new THREE.Scene();
+    const ships = new Freighters(scene, sea, 300);
+    ships.sync({ ...base, tourismFlow });
+    return { scene, ships };
+  };
+  assert.equal(calls(flow([])).ships.count, 0, "no guests, no ship");
+  assert.equal(calls(flow([], [7])).ships.count, 1, "a ship collects those leaving");
+  const yacht = calls(flow([8]));
+  const { scene, ships } = calls(flow([7, 8]));
+  assert.ok(yacht.scene.children[0].scale.x < scene.children[0].scale.x);
+  assert.equal(ships.visit(2), null, "no cargo is carried to it");
+  ships.sync({ ...base, tourismFlow: flow([7]) });
+  assert.equal(ships.count, 1, "one at a time");
+
+  const walkers = new TouristWalkers(scene, () => 2, () => null, (dock) => ships.passengersDue(dock));
+  walkers.sync({ ...base, tourismFlow: flow([7]) });
+  const due = ships.passengersDue(2);
+  assert.ok(due > 5);
+  for (let time = 0; time < due - 1; time += 0.1) { ships.update(0.1); walkers.update(0.1); }
+  assert.equal(walkers.figureOf(7), null);
+  for (let time = 0; time < 2; time += 0.1) { ships.update(0.1); walkers.update(0.1); }
+  assert.ok(walkers.figureOf(7));
+  assert.equal(ships.passengersDue(2), 0);
+  for (let step = 0; step < 2000 && ships.count; step++) ships.update(0.1);
+  assert.equal(ships.count, 0);
+});
+
+test("freighters and liners share a dock without getting in each other's way", () => {
+  const scene = new THREE.Scene();
+  const ships = new Freighters(scene, (x) => x > 40 ? -10 : 2, 300);
+  ships.sync({ ...world(), visitors: [], lastTrade: { month: 100, freighter: true }, tourismFlow: { arrivals: [{ touristId: 7, from: 2, to: 1 }], departures: [], visits: [] } });
+  assert.equal(ships.count, 2);
+  for (let step = 0; step < 4000 && ships.count; step++) {
+    ships.update(0.1);
+    const [a, b] = scene.children.filter((ship) => ship.visible);
+    if (a && b) assert.ok(a.position.distanceTo(b.position) > 10);
+  }
+  assert.equal(ships.count, 0);
 });

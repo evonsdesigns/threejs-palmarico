@@ -27,6 +27,8 @@ export class TouristWalkers {
   private readonly scene: THREE.Scene;
   private readonly ground: (x: number, z: number) => number | null;
   private readonly route: (from: number, to: number) => Point[] | null;
+  /** Seconds until the ship bringing guests to this dock ties up. */
+  private readonly landing: (gatewayId: number) => number;
   private readonly body = new THREE.CylinderGeometry(0.2, 0.17, 0.6, 8);
   private readonly head = new THREE.SphereGeometry(0.17, 10, 8);
   private readonly brim = new THREE.CylinderGeometry(0.34, 0.34, 0.03, 12);
@@ -37,10 +39,11 @@ export class TouristWalkers {
   private readonly straw = new THREE.MeshStandardMaterial({ color: 0xf0e3b2 });
   private readonly shirtMaterials = shirts.map((color) => new THREE.MeshStandardMaterial({ color }));
 
-  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null) {
+  constructor(scene: THREE.Scene, ground: (x: number, z: number) => number | null, route: (from: number, to: number) => Point[] | null, landing: (gatewayId: number) => number = () => 0) {
     this.scene = scene;
     this.ground = ground;
     this.route = route;
+    this.landing = landing;
   }
 
   sync(state: GameSnapshot) {
@@ -48,6 +51,8 @@ export class TouristWalkers {
     this.lastFlow = state.tourismFlow;
     const indices = new Map(state.placed.map((building, index) => [building.id, index]));
     const trips = [...state.tourismFlow.arrivals, ...state.tourismFlow.visits, ...state.tourismFlow.departures];
+    // Nobody comes ashore, or sees any sights, before their ship is in.
+    const ashore = new Map(state.tourismFlow.arrivals.map((trip) => [trip.touristId, this.landing(trip.from)]));
     trips.forEach((trip, order) => {
       if (this.walkers.length >= MAX_WALKERS) return;
       const from = indices.get(trip.from);
@@ -57,7 +62,7 @@ export class TouristWalkers {
       const a = state.placed[from];
       const b = state.placed[to];
       const path = walked && walked.length > 1 ? walked : [{ x: a.x, z: a.z }, { x: b.x, z: b.z }];
-      this.spawn(path, trip.touristId, (order % 12) * 0.35);
+      this.spawn(path, trip.touristId, (ashore.get(trip.touristId) ?? 0) + (order % 12) * 0.35);
     });
   }
 

@@ -488,6 +488,8 @@ Goods waiting at a Dock stand on its loading yards in labelled crates, one per l
 crate of each good open to show what it is. Teamsters set off from their office in time to
 meet the ship and carry the crates up its gangway, and carts arriving meanwhile go straight
 aboard; if no teamster is free, dockworkers load it. Freighters visibly sail in to each staffed Dock, moor while loading and sail away.
+When tourists land or leave, a liner calls at the dock they use (a yacht when everyone landing is wealthy),
+and they come ashore once it has tied up.
 Carts and ships are animations of the monthly result; they do not change the economy.
 Older saves keep monthly export income until **Enable inventories and freighters**
 is chosen in the Game menu.

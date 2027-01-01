@@ -1,59 +1,56 @@
 import * as THREE from "three";
 import type { Kit } from "./kit";
 
+/** An open skiff; heights are above the waterline. */
+function createBoat({ box, solid }: Kit, x: number, z: number, yaw: number, hullColor: number, net = false) {
+  const place = (lx: number, lz: number) => [x + lx * Math.cos(yaw) + lz * Math.sin(yaw), z - lx * Math.sin(yaw) + lz * Math.cos(yaw)] as const;
+  const hullShape = new THREE.Shape();
+  hullShape.moveTo(-1.38, 0);
+  hullShape.lineTo(-1.0, 0.31);
+  hullShape.lineTo(0.83, 0.27);
+  hullShape.lineTo(1.38, 0);
+  hullShape.lineTo(0.83, -0.27);
+  hullShape.lineTo(-1.0, -0.31);
+  hullShape.closePath();
+  const hullGeometry = new THREE.ExtrudeGeometry(hullShape, { depth: 0.38, bevelEnabled: false });
+  hullGeometry.rotateX(-Math.PI / 2);
+  const boat = solid(hullGeometry, hullColor, x, -0.14, z);
+  boat.rotation.y = yaw;
+  const [dx, dz] = place(0, 0);
+  box(0x503b2b, dx, -0.14, dz, 2.6, 0.12, 0.66, 0, yaw);
+  box(0x765940, dx, 0.24, dz, 2.28, 0.06, 0.5, 0, yaw);
+  for (const side of [-1, 1]) {
+    const [rx, rz] = place(0, side * 0.32);
+    box(0x6b5138, rx, 0.14, rz, 2.5, 0.12, 0.08, 0, yaw);
+  }
+  for (const lx of [-0.8, 0.1, 0.85]) {
+    const [sx, sz] = place(lx, 0);
+    box(0x94724c, sx, 0.31, sz, 0.12, 0.12, 0.5, 0, yaw);
+  }
+  const [seatX, seatZ] = place(-0.15, 0);
+  box(0x72583d, seatX, 0.50, seatZ, 0.65, 0.08, 0.48, 0, yaw);
+  const [mastX, mastZ] = place(0.55, 0);
+  box(0x765a3c, mastX, 1.10, mastZ, 0.06, 1.7, 0.06);
+  const [oarX, oarZ] = place(-0.2, 0.58);
+  box(0x7d6040, oarX, 0.40, oarZ, 1.5, 0.05, 0.07, 0, yaw + 0.8);
+  if (net) {
+    const [nx, nz] = place(-0.78, 0);
+    for (let i = 0; i < 5; i++) box(0x6f8475, nx + i * 0.1, 0.62 + (i % 2) * 0.1, nz + (i % 2) * 0.08, 0.08, 0.32, 0.08);
+  }
+  for (const side of [-1, 1]) {
+    const [cleatX, cleatZ] = place(side * 1.08, 0.2);
+    box(0x332f2a, cleatX, 0.20, cleatZ, 0.1, 0.08, 0.12);
+  }
+}
+
 export function buildFishermansWharf(kit: Kit) {
   const { box, solid } = kit;
-  const createBoat = (x: number, z: number, yaw: number, hullColor: number, net = false) => {
-    const place = (lx: number, lz: number) => [x + lx * Math.cos(yaw) + lz * Math.sin(yaw), z - lx * Math.sin(yaw) + lz * Math.cos(yaw)] as const;
-    const hullShape = new THREE.Shape();
-    hullShape.moveTo(-1.38, 0);
-    hullShape.lineTo(-1.0, 0.31);
-    hullShape.lineTo(0.83, 0.27);
-    hullShape.lineTo(1.38, 0);
-    hullShape.lineTo(0.83, -0.27);
-    hullShape.lineTo(-1.0, -0.31);
-    hullShape.closePath();
-    const hullGeometry = new THREE.ExtrudeGeometry(hullShape, { depth: 0.38, bevelEnabled: false });
-    hullGeometry.rotateX(-Math.PI / 2);
-    const boat = solid(hullGeometry, hullColor, x, -1.34, z);
-    boat.rotation.y = yaw;
-    const [dx, dz] = place(0, 0);
-    box(0x503b2b, dx, -1.34, dz, 2.6, 0.12, 0.66, 0, yaw);
-    box(0x765940, dx, -0.96, dz, 2.28, 0.06, 0.5, 0, yaw);
-    for (const side of [-1, 1]) {
-      const [rx, rz] = place(0, side * 0.32);
-      box(0x6b5138, rx, -1.06, rz, 2.5, 0.12, 0.08, 0, yaw);
-    }
-    for (const lx of [-0.8, 0.1, 0.85]) {
-      const [sx, sz] = place(lx, 0);
-      box(0x94724c, sx, -0.89, sz, 0.12, 0.12, 0.5, 0, yaw);
-    }
-    const [seatX, seatZ] = place(-0.15, 0);
-    box(0x72583d, seatX, -0.7, seatZ, 0.65, 0.08, 0.48, 0, yaw);
-    const [mastX, mastZ] = place(0.55, 0);
-    box(0x765a3c, mastX, -0.1, mastZ, 0.06, 1.7, 0.06);
-    const [oarX, oarZ] = place(-0.2, 0.58);
-    box(0x7d6040, oarX, -0.8, oarZ, 1.5, 0.05, 0.07, 0, yaw + 0.8);
-    if (net) {
-      const [nx, nz] = place(-0.78, 0);
-      for (let i = 0; i < 5; i++) box(0x6f8475, nx + i * 0.1, -0.58 + (i % 2) * 0.1, nz + (i % 2) * 0.08, 0.08, 0.32, 0.08);
-    }
-    for (const side of [-1, 1]) {
-      const [cleatX, cleatZ] = place(side * 1.08, 0.2);
-      box(0x332f2a, cleatX, -1.0, cleatZ, 0.1, 0.08, 0.12);
-    }
-  };
-
-  // Land occupies the rear half (z < 0); the front half is open sea below datum.
-  box(0x777154, 0, 0.02, -3.0, 15.8, 0.04, 5.9);
-  box(0x8f8268, 0, 0.055, -3.55, 8.8, 0.03, 4.7);
-  for (let x = -7.7; x <= 7.7; x += 0.5) box(0x6f715f, x, 0.08, -0.68, 0.035, 0.02, 0.7);
-  box(0x358e91, 0.2, -1.58, 3.0, 15.4, 0.04, 5.7);
-  for (let i = 0; i < 22; i++) {
-    const x = -7.4 + (i * 3.37) % 14.8;
-    const z = 0.45 + (i * 1.17) % 4.8;
-    box(i % 3 ? 0x47a5a3 : 0x68b4ae, x, -1.55 + (i % 2) * 0.035, z, 0.42, 0.015, 0.045, 0, (i % 4) * 0.25);
-  }
+  // Only the back of the lot is sure to be land; from there on everything stands on piles.
+  box(0x777154, 0, 0.02, -3.95, 15.8, 0.04, 3.9);
+  box(0x8f8268, 0, 0.055, -3.9, 8.8, 0.03, 3.8);
+  box(0x5c4935, 0, 0.12, -0.7, 15.4, 0.24, 2.8);
+  for (let x = -7.5; x <= 7.5; x += 0.46) box(0x92724d, x, 0.27, -0.7, 0.41, 0.1, 2.8);
+  for (let x = -7.4; x <= 7.5; x += 2.1) for (const z of [-1.8, 0.45]) box(0x60452f, x, -1.43, z, 0.2, 3.2, 0.2);
 
   // Weathered fish shed on shore: raised floor, whitewashed plank walls, orange tile gable roof.
   box(0x705038, -0.2, 0.26, -3.6, 7.9, 0.5, 3.65);
@@ -64,13 +61,7 @@ export function buildFishermansWharf(kit: Kit) {
     box(0xe9e3d0, x, 1.9, -1.86, 0.12, 2.55, 0.1);
   }
   box(0x6b5138, -0.2, 3.4, -3.6, 7.75, 0.14, 3.6);
-  box(0xb35131, -0.2, 4.12, -3.6, 8.0, 0.15, 1.92, -0.42);
-  box(0xb85c37, -0.2, 4.12, -3.6, 8.0, 0.15, 1.92, 0.42);
-  box(0x903d2b, -0.2, 4.88, -3.6, 8.1, 0.19, 0.18);
-  for (let x = -4.05; x <= 3.8; x += 0.34) {
-    box(x % 3 ? 0xc3764b : 0x933f2d, x, 4.14, -3.6, 0.06, 0.05, 2.05, -0.42);
-    box(x % 2 ? 0xc3764b : 0x9a482f, x, 4.14, -3.6, 0.06, 0.05, 2.05, 0.42);
-  }
+  kit.gable(-0.2, -3.6, 7.9, 4.0, 3.45, 1.35, 0xb35131, 5);
   for (const x of [-2.75, 2.35]) kit.frontWindow(x, 2.25, -1.93, 1.0, 1.05);
   box(0x583f2c, 0, 1.42, -1.88, 1.3, 2.15, 0.1);
   box(0xcbb486, 0.42, 1.37, -1.81, 0.08, 0.08, 0.04);
@@ -138,20 +129,17 @@ export function buildFishermansWharf(kit: Kit) {
   fishCrate(-0.7, 1.0, 0xc5a34d);
   fishCrate(0.7, 3.15, 0x9aadb0);
   fishCrate(-0.72, 4.4, 0xc5a34d);
-  for (const [x, z] of [[-1.6, 2.1], [1.6, 4.1], [-5.2, 4.7]] as const) {
+  for (const [x, z] of [[0.72, 1.9], [-0.72, 2.7], [-5.2, 4.45]] as const) {
     box(0x76583a, x, 0.5, z, 0.68, 0.48, 0.62);
     for (let y = 0.3; y < 0.8; y += 0.16) box(0x4d493d, x, y, z, 0.72, 0.035, 0.66);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0x9a7952, x + sx * 0.28, 0.5, z + sz * 0.26, 0.05, 0.55, 0.05);
   }
-  box(0x826443, -1.6, 0.62, 4.85, 0.8, 0.18, 0.55);
-  for (let x = -1.95; x <= -1.25; x += 0.1) box(0x7b927f, x, 1.0, 4.85, 0.035, 0.6, 0.05);
+  box(0x826443, 5.1, 0.42, 4.5, 0.8, 0.18, 0.55);
+  for (let x = 4.75; x <= 5.45; x += 0.1) box(0x7b927f, x, 0.8, 4.5, 0.035, 0.6, 0.05);
   // Two moored open fishing skiffs with oars, benches, fish basket and net load.
-  createBoat(-3.3, 2.2, 0.34, 0x332f2b, true);
-  createBoat(3.35, 4.15, -0.28, 0x514138, false);
-  for (const [x, z, yaw] of [[-2.25, 0.6, 0.5], [2.25, 5.15, -0.3]] as const) {
-    box(0x5d4530, x, 0.24, z, 0.1, 0.08, 0.7, 0, yaw);
-    box(0x6f5136, x, 0.4, z, 0.55, 0.08, 0.55, 0, yaw);
-  }
+  const boats = kit.afloat();
+  createBoat(boats, -2.75, 4.9, 0.12, 0x332f2b, true);
+  createBoat(boats, 2.75, 4.7, -0.1, 0x514138);
   // Landing ladder and net-drying frames at the very end of the pier.
   for (const x of [-0.62, 0.62]) box(0x8a7658, x, -0.82, 5.52, 0.08, 1.8, 0.08);
   for (const y of [-0.2, -0.55, -0.9, -1.25]) box(0x9a8766, 0, y, 5.52, 1.25, 0.06, 0.07);

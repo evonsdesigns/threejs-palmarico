@@ -5,7 +5,7 @@ import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citi
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
 import { upgradesFor } from "../logic/building-upgrades";
-import { policyOf, policySetOf } from "../logic/building-policies";
+import { hasPolicy, policyOf, policySetOf } from "../logic/building-policies";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost, jobTier } from "../logic/employment";
 import WageCoins from "./WageCoins";
@@ -203,6 +203,7 @@ const BuildingDetails: React.FC = () => {
                 {full && <p className="inspection-note" role="status">Storage full: production paused. Teamsters or a Dock with room are needed to move goods.</p>}
                 {gateway && inbound.length > 0 && <p>Imports waiting for teamsters: {inbound.map(([good, loads]) => `${loads.toFixed(1)} ${commodityLabels[good].toLowerCase()}`).join(", ")}.</p>}
                 {building.type === "airport" ? <p className="inspection-note">Monthly air cargo flies out up to {Math.round(airCargoLoads * operation)} loads of {[...airCargoGoods].map((good) => commodityLabels[good].toLowerCase()).join(", ")} ({Math.round(airFreightFee * 100)}% freight fee) and flies in imported gold for factories set to import. Bulk goods still go by Dock freighter.</p>
+                  : hasPolicy(building, "passengers") ? <p className="inspection-note">Tourists landed last month: {state.tourismFlow.arrivals.filter((trip) => trip.from === building.id).length}.</p>
                   : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(24 * operation)} loads at current staffing.
                   {state.lastFreighter ? ` Last call sold $${state.lastFreighter.revenue.toLocaleString()} of goods.` : ""} Freighters also deliver inputs ordered by factories set to import.</p>
                   : <p className="inspection-note">{isFactory(building.type) ? "Processes stocked inputs; finished goods are hauled to factories or the Dock." : "Harvests into this stockpile; food crops feed islanders first and only the surplus is stocked."} Each producer carries 1 load a month itself; Teamster's Offices carry more. Storage, rates and prices are estimates.</p>}

@@ -19,6 +19,7 @@ import { buildingCost, buildingFootprint, buildingGap, buildings, placementConfl
 import { continuousTiles, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsCrowd, footprintsOverlap, GRID_TILE_SIZE, GridFootprint, type GridTile, Rotation, rotatedTiles, tileKey } from "../logic/grid";
 import { createKit } from "./models/kit";
 import { buildCropField, CropTile } from "./models/crop-field";
+import { floatAt } from "./models/kit";
 import { WaterScene } from "./water";
 import { createCamera } from "./camera";
 import { SkySunController } from "./SkySunController";
@@ -192,7 +193,8 @@ class GameScene {
   });
   private readonly smoke = new Smoke(this.scene);
   private readonly cargoPlanes = new CargoPlanes(this.scene);
-  private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to));
+  private readonly touristWalkers = new TouristWalkers(this.scene, (x, z) => this.terrainHeight(x, z), (from, to) => this.residents.routeBetween(from, to),
+    (gatewayId) => this.freighters.passengersDue(gatewayId));
   private readonly rebelCamp = new RebelCamp(this.scene, () => this.findHideout());
   private readonly weatherEffects = new WeatherEffects(this.scene);
   private readonly battles = new Battles(this.scene, {
@@ -907,6 +909,7 @@ class GameScene {
     const definition = buildings.find((item) => item.id === building.type)!;
     const finished = createBuilding(building.type, false, building.crop, "id" in building ? building.id as number : 0);
     setUpgradeAdditions(finished, building.upgrades, definition.tiles[0] * GRID_TILE_SIZE, definition.tiles[1] * GRID_TILE_SIZE);
+    floatAt(finished, site.y);
     const model = building.underConstruction || building.demolishing ? createConstructionSite(finished, definition.tiles[0], definition.tiles[1]) : finished;
     model.traverse((child) => {
       if (child instanceof THREE.Mesh && !child.userData.noShadow) {
@@ -1968,6 +1971,7 @@ class GameScene {
     this.placement = new THREE.Vector3(center.x, height, center.z);
     this.ghost.visible = true;
     this.ghost.position.copy(this.placement);
+    floatAt(this.ghost, height);
     this.ghost.rotation.y = rotation * Math.PI / 2;
     if (definition.id === "road") {
       this.ghost.position.set(0, 0, 0);

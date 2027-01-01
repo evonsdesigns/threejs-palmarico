@@ -3,9 +3,13 @@ import * as THREE from "three";
 import { buildings, type GameSnapshot } from "../logic/game";
 import { GRID_TILE_SIZE } from "../logic/grid";
 import { BEAM, createFreighter, DECK, LENGTH, setShipLights, setWake } from "./freighter-model";
+import { createLiner, createYacht } from "./passenger-ship-models";
 import { chartSea, corridor, routeToOpenSea, type SeaChart, type SeaPoint } from "./sea-routes";
 
+type ShipKind = "freighter" | "liner" | "yacht";
+
 interface Ship {
+  kind: ShipKind;
   model: THREE.Group;
   /** The visit, step by step: sailing in, any turning or easing alongside, moored, and away again. */
   segments: Segment[];
@@ -28,6 +32,7 @@ interface Hull { scale: number; halfWidth: number; halfLength: number }
 const hullOf = (scale: number): Hull => ({ scale, halfWidth: BEAM / 2 * scale + 1, halfLength: LENGTH / 2 * scale + 1 });
 /** Docks get the biggest ship that can reach them; tight inlets get a smaller one. */
 const hulls = [1.75, 1.35, 1].map(hullOf);
+const yachtHulls = [0.6].map(hullOf);
 
 /** One timed step of a visit and where the ship is `t` seconds into it. */
 interface Segment { time: number; at: (t: number) => Pose; moored?: true }
@@ -42,6 +47,10 @@ const LEAD_IN = 45;
 /** Sea bed depth for open-sea lanes, and the most the hull may draw alongside the dock. */
 const DEEP_WATER = -1.5;
 const AFLOAT = -0.4;
+
+/** Seconds into a visit at which the ship ties up. */
+const berthTime = (ship: { segments: Segment[] }) =>
+  ship.segments.slice(0, ship.segments.findIndex((segment) => segment.moored)).reduce((sum, segment) => sum + segment.time, 0);
 
 /** Seconds to sail a route of `length`: cruising, then slowing (cubic ease) over the last stretch. */
 export function sailTime(length: number) {
@@ -98,8 +107,9 @@ const departureTime = (length: number) => {
 };
 
 /**
- * Freighters that sail to each operating Dock when one calls, wait at the berth while
- * cargo is loaded and sail away. Visual only: the sale is settled in the monthly step.
+ * Ships that sail to each operating Dock, wait at the berth and sail away: freighters when
+ * one calls, and a liner (a yacht for a wealthy few) for tourists landing or leaving.
+ * Visual only: sales and stays are settled in the monthly step.
  */
 export class Freighters {
   /** Called when a ship sounds its horn, tying up and casting off. */
@@ -108,6 +118,10 @@ export class Freighters {
   private night = 0;
   private shipCount = 0;
   private lastTrade: GameSnapshot["lastTrade"] = null;
+  /** Ways in and out worked out so far; null where no ship can get in. Good until something is built or knocked down. */
+  private readonly courses = new Map<string, ReturnType<Freighters["courseTo"]>>();
+  private coursesFor = "";
+  private lastFlow: GameSnapshot["tourismFlow"] | null = null;
 
   private readonly scene: THREE.Scene;
   private readonly groundAt: (x: number, z: number) => number;
@@ -124,12 +138,17 @@ export class Freighters {
     this.extent = extent;
   }
 
-  /** Sends a ship to every operating Dock when a freighter called this month, unless one is already due there. */
+  /** Sends this month's ships, unless one of the same kind is already due at the dock. */
   sync(state: GameSnapshot) {
-    if (state.lastTrade === this.lastTrade) return;
+    const freighter = state.lastTrade !== this.lastTrade && Boolean(state.lastTrade?.freighter);
+    const flow = state.tourismFlow !== this.lastFlow ? state.tourismFlow : undefined;
     this.lastTrade = state.lastTrade;
-    if (!state.lastTrade?.freighter) return;
-    // Chart the sea afresh for each call (the coast changes as the island is built on); the
+    this.lastFlow = state.tourismFlow;
+    const passengers = flow ? [...flow.arrivals.map((trip) => trip.from), ...flow.departures.map((trip) => trip.to)] : [];
+    if (!freighter && !passengers.length) return;
+    const built = `${state.placed.length}:${state.placed.at(-1)?.id}`;
+    if (built !== this.coursesFor) { this.coursesFor = built; this.courses.clear(); }
+    // Chart the sea afresh (the coast changes as the island is built on); the
     // fine chart for narrow inlets is only drawn if some dock needs it.
     const charted = new Map<string, SeaChart>();
     const chartFor = (hull: Hull) => (fine: boolean) => {
@@ -139,43 +158,63 @@ export class Freighters {
       return charted.get(key)!;
     };
     state.placed.forEach((building, index) => {
-      if (building.type !== "dock" || hasPolicy(building, "passengers") || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
+      if (building.type !== "dock" || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
       // A ship already on its way collects this month's sale too, so ships never queue up.
-      if (this.callersAt(building.id).some((caller) => caller.loaded === 0)) return;
-      const rotation = building.rotation ?? 0;
-      const front = new THREE.Vector3(Math.sin(rotation * Math.PI / 2), 0, Math.cos(rotation * Math.PI / 2));
-      const side = new THREE.Vector3(front.z, 0, -front.x);
-      const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
-      // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
-      // edge and carry on the same way, so the hull never runs into the pier.
-      // Moor right off the dock's sea edge, or a little further out where the shore is
-      // too close for the whole hull to lie alongside in deep water.
-      let hull = hulls[0];
-      let routes: ReturnType<Freighters["routes"]> = null;
-      let berth = new THREE.Vector3();
-      const width = buildings.find((item) => item.id === "dock")!.tiles[0] * GRID_TILE_SIZE;
-      // The dock (warehouse and pier) is an obstacle the hull must keep clear of, with a little water to spare.
-      const dock: Obstacle = { x: building.x, z: building.z, front, side, halfDepth: depth / 2 + 0.8, halfWidth: width / 2 + 0.8 };
-      for (const size of hulls) {
-        hull = size;
-        for (let gap = Math.max(6, size.halfWidth + 1.4); gap <= 19 && !routes; gap += 2.5) {
-          berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
-          routes = this.routes(chartFor(size), berth, front, side, dock, size);
-        }
-        if (routes) break;
+      if (freighter && !hasPolicy(building, "passengers") && !this.callersAt(building.id).some((caller) => caller.loaded === 0)) {
+        this.call(building, "freighter", chartFor);
       }
-      if (!routes) return;
-      const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0), hull };
-      // Hold the ship out at sea until its whole visit, in and out, keeps clear of every other ship.
-      const delay = this.clearDelay(plan);
-      if (delay === null) return;
-      const model = this.createShip(hull);
-      const ship: Ship = { model, ...plan, berth, dockId: building.id, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
-      this.show(ship);
-      setShipLights(model, this.night);
-      this.scene.add(model);
-      this.ships.push(ship);
+      if (!passengers.includes(building.id) || this.ships.some((ship) => ship.dockId === building.id && ship.kind !== "freighter" && ship.clock < berthTime(ship))) return;
+      const landing = flow!.arrivals.filter((trip) => trip.from === building.id)
+        .map((trip) => state.visitors.find((tourist) => tourist.id === trip.touristId)?.touristClass);
+      const yacht = landing.length > 0 && landing.every((touristClass) => touristClass === "luxury") && !flow!.departures.some((trip) => trip.to === building.id);
+      this.call(building, yacht ? "yacht" : "liner", chartFor);
     });
+  }
+
+  /** The way in and out for the biggest of these hulls that can reach the dock. */
+  private courseTo(building: GameSnapshot["placed"][number], sizes: Hull[], chartFor: (hull: Hull) => (fine: boolean) => SeaChart) {
+    const rotation = building.rotation ?? 0;
+    const front = new THREE.Vector3(Math.sin(rotation * Math.PI / 2), 0, Math.cos(rotation * Math.PI / 2));
+    const side = new THREE.Vector3(front.z, 0, -front.x);
+    const depth = buildings.find((item) => item.id === "dock")!.tiles[1] * GRID_TILE_SIZE;
+    // Ships come alongside: they sail parallel to the shore, tie up beside the dock's sea
+    // edge and carry on the same way, so the hull never runs into the pier.
+    // Moor right off the dock's sea edge, or a little further out where the shore is
+    // too close for the whole hull to lie alongside in deep water.
+    let hull = sizes[0];
+    let routes: ReturnType<Freighters["routes"]> = null;
+    let berth = new THREE.Vector3();
+    const width = buildings.find((item) => item.id === "dock")!.tiles[0] * GRID_TILE_SIZE;
+    // The dock (warehouse and pier) is an obstacle the hull must keep clear of, with a little water to spare.
+    const dock: Obstacle = { x: building.x, z: building.z, front, side, halfDepth: depth / 2 + 0.8, halfWidth: width / 2 + 0.8 };
+    for (const size of sizes) {
+      hull = size;
+      for (let gap = Math.max(6, size.halfWidth + 1.4); gap <= 19 && !routes; gap += 2.5) {
+        berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
+        routes = this.routes(chartFor(size), berth, front, side, dock, size);
+      }
+      if (routes) break;
+    }
+    return routes && { routes, berth, hull };
+  }
+
+  private call(building: GameSnapshot["placed"][number], kind: ShipKind, chartFor: (hull: Hull) => (fine: boolean) => SeaChart) {
+    const sizes = kind === "yacht" ? yachtHulls : hulls;
+    const key = `${building.id}:${sizes === hulls}`;
+    if (!this.courses.has(key)) this.courses.set(key, this.courseTo(building, sizes, chartFor));
+    const course = this.courses.get(key)!;
+    if (!course) return;
+    const { routes, berth, hull } = course;
+    const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0), hull };
+    // Hold the ship out at sea until its whole visit, in and out, keeps clear of every other ship.
+    const delay = this.clearDelay(plan);
+    if (delay === null) return;
+    const model = this.createShip(kind, hull);
+    const ship: Ship = { kind, model, ...plan, berth, dockId: building.id, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
+    this.show(ship);
+    setShipLights(model, this.night);
+    this.scene.add(model);
+    this.ships.push(ship);
   }
 
   /** `daylight` 1 at noon to 0 at night switches the ships' lights on after dusk. */
@@ -391,12 +430,14 @@ export class Freighters {
     for (const ship of this.ships) this.scene.remove(ship.model);
     this.ships.length = 0;
     this.lastTrade = state.lastTrade;
+    this.lastFlow = state.tourismFlow;
+    this.courses.clear();
   }
 
-  /** Ships at or on their way to a dock that have not finished loading, latest last, and how far each has got (0 until it ties up). */
+  /** Freighters at or on their way to a dock that have not finished loading, latest last, and how far each has got (0 until it ties up). */
   callersAt(dockId: number): { ship: number; loaded: number }[] {
     return this.ships.flatMap((ship) => {
-      if (ship.dockId !== dockId) return [];
+      if (ship.dockId !== dockId || ship.kind !== "freighter") return [];
       const berthed = ship.segments.findIndex((segment) => segment.moored);
       const start = ship.segments.slice(0, berthed).reduce((sum, segment) => sum + segment.time, 0);
       const loaded = Math.max(0, (ship.clock - start) / ship.segments[berthed].time);
@@ -407,7 +448,7 @@ export class Freighters {
   /** The next ship to load at a dock: seconds until it ties up (0 once it has) and until it casts off, and its near side. */
   visit(dockId: number): { ship: number; due: number; left: number; berth: THREE.Vector3; halfBeam: number; deck: number } | null {
     for (const ship of this.ships) {
-      if (ship.dockId !== dockId) continue;
+      if (ship.dockId !== dockId || ship.kind !== "freighter") continue;
       const berthed = ship.segments.findIndex((segment) => segment.moored);
       const due = ship.segments.slice(0, berthed).reduce((sum, segment) => sum + segment.time, 0) - ship.clock;
       const left = due + ship.segments[berthed].time;
@@ -417,13 +458,19 @@ export class Freighters {
     return null;
   }
 
+  /** Seconds until the next liner or yacht due at a dock ties up; 0 if none is on its way. */
+  passengersDue(dockId: number): number {
+    return Math.max(0, ...this.ships.filter((ship) => ship.dockId === dockId && ship.kind !== "freighter").map((ship) => berthTime(ship) - ship.clock));
+  }
+
   get count() {
     return this.ships.length;
   }
 
   /** An original container feeder (see freighter-model.ts); each ship's cargo differs. */
-  private createShip(hull: Hull) {
-    return createFreighter(++this.shipCount, hull.scale);
+  private createShip(kind: ShipKind, hull: Hull) {
+    this.shipCount++;
+    return kind === "liner" ? createLiner(hull.scale) : kind === "yacht" ? createYacht(hull.scale) : createFreighter(this.shipCount, hull.scale);
   }
 }
 

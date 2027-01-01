@@ -20,7 +20,7 @@ const BOX_H = 1.2;
 const BOX_L = 1.7;
 
 /** Top-view hull outline, bow at +z, scaled toward the centre by `inset`. */
-function hullShape(inset = 0) {
+export function hullShape(inset = 0) {
   const half = BEAM / 2 - inset;
   const stern = -LENGTH / 2 + inset;
   const bow = LENGTH / 2 - inset;
@@ -38,7 +38,7 @@ function hullShape(inset = 0) {
   return shape;
 }
 
-function upright(geometry: THREE.BufferGeometry, y: number) {
+export function upright(geometry: THREE.BufferGeometry, y: number) {
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, y, 0);
   return geometry;
@@ -69,7 +69,7 @@ function corrugatedTexture(): THREE.Texture | null {
 
 const lit = (color: number, emissive: number) => new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: 0, roughness: 0.4 });
 let containerMaterial: THREE.MeshStandardMaterial | null = null;
-const materials = {
+export const shipMaterials = {
   hull: new THREE.MeshStandardMaterial({ color: 0x4f8fc2, roughness: 0.55 }),
   bootTop: new THREE.MeshStandardMaterial({ color: 0x7e2a24, roughness: 0.8 }),
   bootLine: new THREE.MeshStandardMaterial({ color: 0xf0ede4, roughness: 0.6 }),
@@ -89,7 +89,7 @@ const materials = {
   flood: lit(0xd8d4c8, 0xfff0c0),
 };
 const nightMaterials: [THREE.MeshStandardMaterial, number][] = [
-  [materials.window, 1.1], [materials.port, 2.2], [materials.starboard, 2.2], [materials.white_light, 2.2], [materials.flood, 1.6],
+  [shipMaterials.window, 1.1], [shipMaterials.port, 2.2], [shipMaterials.starboard, 2.2], [shipMaterials.white_light, 2.2], [shipMaterials.flood, 1.6],
 ];
 
 /** Mixed container colours: blues, greys, salmon, rust, green and navy. */
@@ -120,21 +120,21 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   const bevel = { bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 2, curveSegments: 20 };
 
   // Hull: dark red below the waterline, a thin white boot line, pale-blue topsides.
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0.2), { depth: 0.6, ...bevel }), -0.55), materials.bootTop);
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0.06), { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), 0.05), materials.bootLine);
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0), { depth: DECK - 0.25, ...bevel }), 0.12), materials.hull);
-  add(upright(new THREE.ExtrudeGeometry(hullShape(0.18), { depth: 0.05, bevelEnabled: false, curveSegments: 20 }), DECK), materials.deck);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.2), { depth: 0.6, ...bevel }), -0.55), shipMaterials.bootTop);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.06), { depth: 0.08, bevelEnabled: false, curveSegments: 20 }), 0.05), shipMaterials.bootLine);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0), { depth: DECK - 0.25, ...bevel }), 0.12), shipMaterials.hull);
+  add(upright(new THREE.ExtrudeGeometry(hullShape(0.18), { depth: 0.05, bevelEnabled: false, curveSegments: 20 }), DECK), shipMaterials.deck);
   // Raised forecastle: the bow sweeps up above the deck line.
   const forecastle = new THREE.Shape();
   const fore = hullShape(0).getPoints(80).filter((point) => -point.y > LENGTH / 2 - 4.2);
   forecastle.setFromPoints(fore);
-  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.75, bevelEnabled: false }), DECK - 0.1), materials.hull);
-  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.05, bevelEnabled: false }), DECK + 0.66), materials.deck);
+  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.75, bevelEnabled: false }), DECK - 0.1), shipMaterials.hull);
+  add(upright(new THREE.ExtrudeGeometry(forecastle, { depth: 0.05, bevelEnabled: false }), DECK + 0.66), shipMaterials.deck);
   // A low white rail along the deck edge.
   const rail = new THREE.Shape();
   rail.add(hullShape(0.05));
   rail.holes.push(new THREE.Path(hullShape(0.14).getPoints(60).reverse()));
-  add(upright(new THREE.ExtrudeGeometry(rail, { depth: 0.22, bevelEnabled: false, curveSegments: 20 }), DECK + 0.02), materials.rail, 0, 0, 0, false);
+  add(upright(new THREE.ExtrudeGeometry(rail, { depth: 0.22, bevelEnabled: false, curveSegments: 20 }), DECK + 0.02), shipMaterials.rail, 0, 0, 0, false);
 
   // Container bays forward of the accommodation, separated by red lashing bridges.
   const containers: { x: number; y: number; z: number; colour: number }[] = [];
@@ -142,8 +142,8 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   const rows = 3;
   const bays = [-4.6, 3.2, 5.0, 6.75];
   for (const [bayIndex, z] of bays.entries()) {
-    box(materials.lashing, 0, DECK + 0.35, z - BOX_L / 2 - 0.06, BEAM - 0.5, 0.7, 0.1);
-    for (const x of [-BEAM / 2 + 0.35, BEAM / 2 - 0.35]) box(materials.lashing, x, DECK + 0.45, z - BOX_L / 2 - 0.06, 0.12, 0.9, 0.12);
+    box(shipMaterials.lashing, 0, DECK + 0.35, z - BOX_L / 2 - 0.06, BEAM - 0.5, 0.7, 0.1);
+    for (const x of [-BEAM / 2 + 0.35, BEAM / 2 - 0.35]) box(shipMaterials.lashing, x, DECK + 0.45, z - BOX_L / 2 - 0.06, 0.12, 0.9, 0.12);
     // The forward bays narrow with the bow.
     const across = bayIndex >= bays.length - 1 ? rows - 1 : rows;
     for (let row = 0; row < across; row++) {
@@ -155,8 +155,8 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
     }
   }
   // The open hatch, with a dark hold below.
-  box(materials.lashing, 0, DECK + 0.14, -0.6, 2.3, 0.28, 3.6);
-  box(materials.black, 0, DECK + 0.285, -0.6, 2.0, 0.02, 3.3, false);
+  box(shipMaterials.lashing, 0, DECK + 0.14, -0.6, 2.3, 0.28, 3.6);
+  box(shipMaterials.black, 0, DECK + 0.285, -0.6, 2.0, 0.02, 3.3, false);
   containerMaterial ??= new THREE.MeshStandardMaterial({ map: corrugatedTexture(), roughness: 0.75 });
   const stack = new THREE.InstancedMesh(new THREE.BoxGeometry(BOX_W, BOX_H, BOX_L), containerMaterial, containers.length);
   const matrix = new THREE.Matrix4();
@@ -182,8 +182,8 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   let y = DECK;
   for (const [level, { w, d }] of levels.entries()) {
     const height = 1.15;
-    box(materials.white, 0, y + height / 2, blockZ, w, height, d);
-    box(materials.gallery, 0, y + height + 0.03, blockZ, w + 0.3, 0.06, d + 0.3, false);
+    box(shipMaterials.white, 0, y + height / 2, blockZ, w, height, d);
+    box(shipMaterials.gallery, 0, y + height + 0.03, blockZ, w + 0.3, 0.06, d + 0.3, false);
     for (let x = -w / 2 + 0.4; x <= w / 2 - 0.35; x += 0.72) {
       if (random() < 0.85) windows.push(new THREE.Matrix4().makeTranslation(x, y + 0.68, blockZ + d / 2 + 0.02));
     }
@@ -195,41 +195,41 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   }
   // Bridge on top: a wide wheelhouse with a band of glass and wings out to the ship's sides.
   const bridgeY = y;
-  box(materials.white, 0, bridgeY + 0.35, blockZ + 0.3, 3.8, 0.7, 2.0);
-  box(materials.window, 0, bridgeY + 0.42, blockZ + 1.31, 3.7, 0.3, 0.04, false);
-  box(materials.white, 0, bridgeY + 0.25, blockZ + 0.9, BEAM + 0.1, 0.12, 0.8);
-  for (const side of [-1, 1]) box(materials.rail, side * (BEAM / 2), bridgeY + 0.45, blockZ + 0.9, 0.06, 0.3, 0.8, false);
-  box(materials.gallery, 0, bridgeY + 0.74, blockZ + 0.3, 4.0, 0.06, 2.2, false);
-  const windowMesh = new THREE.InstancedMesh(windowGeometry, materials.window, windows.length);
+  box(shipMaterials.white, 0, bridgeY + 0.35, blockZ + 0.3, 3.8, 0.7, 2.0);
+  box(shipMaterials.window, 0, bridgeY + 0.42, blockZ + 1.31, 3.7, 0.3, 0.04, false);
+  box(shipMaterials.white, 0, bridgeY + 0.25, blockZ + 0.9, BEAM + 0.1, 0.12, 0.8);
+  for (const side of [-1, 1]) box(shipMaterials.rail, side * (BEAM / 2), bridgeY + 0.45, blockZ + 0.9, 0.06, 0.3, 0.8, false);
+  box(shipMaterials.gallery, 0, bridgeY + 0.74, blockZ + 0.3, 4.0, 0.06, 2.2, false);
+  const windowMesh = new THREE.InstancedMesh(windowGeometry, shipMaterials.window, windows.length);
   windows.forEach((transform, index) => windowMesh.setMatrixAt(index, transform));
   ship.add(windowMesh);
-  const sideWindowMesh = new THREE.InstancedMesh(sideWindowGeometry, materials.window, sideWindows.length);
+  const sideWindowMesh = new THREE.InstancedMesh(sideWindowGeometry, shipMaterials.window, sideWindows.length);
   sideWindows.forEach((transform, index) => sideWindowMesh.setMatrixAt(index, transform));
   ship.add(sideWindowMesh);
 
   // Funnel behind the bridge: pale blue with a black top, and a radar mast in front.
-  box(materials.funnel, 0, bridgeY + 0.75, blockZ - 1.0, 1.3, 1.5, 1.0);
-  box(materials.black, 0, bridgeY + 1.58, blockZ - 1.0, 1.32, 0.2, 1.02);
-  add(new THREE.CylinderGeometry(0.06, 0.08, 1.8, 8), materials.mast, 0, bridgeY + 1.65, blockZ + 0.3);
-  box(materials.mast, 0, bridgeY + 2.2, blockZ + 0.3, 1.2, 0.05, 0.05, false);
-  box(materials.mast, 0, bridgeY + 2.45, blockZ + 0.45, 0.9, 0.06, 0.16, false);
+  box(shipMaterials.funnel, 0, bridgeY + 0.75, blockZ - 1.0, 1.3, 1.5, 1.0);
+  box(shipMaterials.black, 0, bridgeY + 1.58, blockZ - 1.0, 1.32, 0.2, 1.02);
+  add(new THREE.CylinderGeometry(0.06, 0.08, 1.8, 8), shipMaterials.mast, 0, bridgeY + 1.65, blockZ + 0.3);
+  box(shipMaterials.mast, 0, bridgeY + 2.2, blockZ + 0.3, 1.2, 0.05, 0.05, false);
+  box(shipMaterials.mast, 0, bridgeY + 2.45, blockZ + 0.45, 0.9, 0.06, 0.16, false);
   // Mooring deck at the stern and an orange lifeboat in davits on the port quarter.
-  box(materials.white, BEAM / 2 - 0.55, DECK + 0.45, -LENGTH / 2 + 1.6, 0.5, 0.9, 1.2);
-  const boat = add(new THREE.CapsuleGeometry(0.32, 1.3, 4, 10), materials.lifeboat, BEAM / 2 - 0.25, DECK + 1.15, -LENGTH / 2 + 2.0);
+  box(shipMaterials.white, BEAM / 2 - 0.55, DECK + 0.45, -LENGTH / 2 + 1.6, 0.5, 0.9, 1.2);
+  const boat = add(new THREE.CapsuleGeometry(0.32, 1.3, 4, 10), shipMaterials.lifeboat, BEAM / 2 - 0.25, DECK + 1.15, -LENGTH / 2 + 2.0);
   boat.rotation.x = Math.PI / 2 + 0.25;
   // Foremast on the forecastle.
-  add(new THREE.CylinderGeometry(0.05, 0.07, 1.6, 8), materials.mast, 0, DECK + 1.5, LENGTH / 2 - 2.0);
+  add(new THREE.CylinderGeometry(0.05, 0.07, 1.6, 8), shipMaterials.mast, 0, DECK + 1.5, LENGTH / 2 - 2.0);
 
   // Lights: red to port (+x when facing the bow), green to starboard, white masthead,
   // foremast and stern lights, and floodlights on the bridge front looking over the cargo.
   const lamp = (material: THREE.Material, x: number, ly: number, z: number, size = 0.13) =>
     add(new THREE.SphereGeometry(size, 8, 6), material, x, ly, z, false);
-  lamp(materials.port, BEAM / 2 + 0.02, bridgeY + 0.5, blockZ + 0.9);
-  lamp(materials.starboard, -BEAM / 2 - 0.02, bridgeY + 0.5, blockZ + 0.9);
-  lamp(materials.white_light, 0, bridgeY + 2.6, blockZ + 0.3);
-  lamp(materials.white_light, 0, DECK + 2.35, LENGTH / 2 - 2.0);
-  lamp(materials.white_light, 0, DECK + 0.5, -LENGTH / 2 - 0.05, 0.1);
-  for (const x of [-1.2, 1.2]) lamp(materials.flood, x, bridgeY + 0.15, blockZ + 1.75, 0.1);
+  lamp(shipMaterials.port, BEAM / 2 + 0.02, bridgeY + 0.5, blockZ + 0.9);
+  lamp(shipMaterials.starboard, -BEAM / 2 - 0.02, bridgeY + 0.5, blockZ + 0.9);
+  lamp(shipMaterials.white_light, 0, bridgeY + 2.6, blockZ + 0.3);
+  lamp(shipMaterials.white_light, 0, DECK + 2.35, LENGTH / 2 - 2.0);
+  lamp(shipMaterials.white_light, 0, DECK + 0.5, -LENGTH / 2 - 0.05, 0.1);
+  for (const x of [-1.2, 1.2]) lamp(shipMaterials.flood, x, bridgeY + 0.15, blockZ + 1.75, 0.1);
   const deckLight = new THREE.PointLight(0xffe2b0, 0, 16 * scale, 2);
   deckLight.position.set(0, bridgeY + 1.2, blockZ + 5);
   deckLight.name = "deck-light";
@@ -239,6 +239,13 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   cabinLight.name = "cabin-light";
   ship.add(cabinLight);
 
+  addFoam(ship);
+  ship.scale.setScalar(scale);
+  return ship;
+}
+
+/** The wake and bow wave every hull carries, set going by `setWake`. */
+export function addFoam(ship: THREE.Group) {
   // Foam: a churning V-shaped wake trailing the stern and a bow wave, both fading with speed.
   const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, WAKE_LENGTH, 1, 1), wakeMaterial());
   wake.rotation.x = -Math.PI / 2;
@@ -254,8 +261,6 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   bowWave.name = "bow-wave";
   bowWave.renderOrder = 1;
   ship.add(bowWave);
-  ship.scale.setScalar(scale);
-  return ship;
 }
 
 /**

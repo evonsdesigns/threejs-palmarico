@@ -2,7 +2,16 @@ import * as THREE from "three";
 import { buildingSurface, buildingTexture } from "../building-textures";
 import { markNightMaterial } from "../building-lights";
 
-export function createKit(ghost: boolean) {
+/** Where the sea is drawn below a building that has not been given a site. */
+const typicalWaterline = -1.2;
+
+/** Sets what floats beside a building on the sea, which lies `height` below its floor. */
+export function floatAt(model: THREE.Object3D, height: number) {
+  const afloat = model.getObjectByName("afloat");
+  if (afloat) afloat.position.y = -height;
+}
+
+function createParts(ghost: boolean) {
   const group = new THREE.Group();
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const gableEnd = new THREE.BufferGeometry();
@@ -128,7 +137,7 @@ export function createKit(ghost: boolean) {
     group.add(mesh);
     return mesh;
   };
-  const finish = () => {
+  const finish = (): THREE.Group => {
     for (const { material, matrices } of batches.values()) {
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
@@ -140,4 +149,22 @@ export function createKit(ghost: boolean) {
   return { group, ghost, box, litBox, gable, window, frontWindow, backWindow, leftWindow, porch, cottage, solid, finish };
 }
 
-export type Kit = ReturnType<typeof createKit>;
+export interface Kit extends ReturnType<typeof createParts> {
+  /** A kit for what floats alongside, with heights above the waterline; see `floatAt`. */
+  afloat: () => Kit;
+}
+
+export function createKit(ghost: boolean): Kit {
+  const parts = createParts(ghost);
+  let boats: Kit | null = null;
+  const afloat = () => {
+    if (!boats) {
+      boats = createKit(ghost);
+      boats.group.name = "afloat";
+      boats.group.position.y = typicalWaterline;
+      parts.group.add(boats.group);
+    }
+    return boats;
+  };
+  return { ...parts, afloat, finish: () => { boats?.finish(); return parts.finish(); } };
+}
