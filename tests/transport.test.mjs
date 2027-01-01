@@ -54,6 +54,8 @@ test("teamsters walk out from their office with handcarts, haul the load and wal
   assert.ok(carts.origins.every((point) => point.x === 30 && point.z === 30), "teamsters set out from the Teamster's Office");
   carts.sync(snapshot);
   assert.equal(carts.count, started, "the same month does not spawn twice");
+  const hauled = snapshot.goodsFlow.routes.reduce((sum, route) => sum + route.loads, 0);
+  assert.ok(Math.abs(carts.waitingAt(1).coffee - hauled) < 1e-9, "the crates wait at the farm for the carts");
   const teamster = scene.children[0];
   // The load rides in the cart bed and looks like the good being hauled.
   const load = () => teamster.getObjectByName("load");
@@ -61,6 +63,9 @@ test("teamsters walk out from their office with handcarts, haul the load and wal
   assert.equal(load().visible, false, "the cart goes out empty");
   for (let step = 0; step < 30 && !load().visible; step++) carts.update(0.5);
   assert.equal(load().visible, true, "it is loaded at the farm");
+  assert.ok((carts.waitingAt(1).coffee ?? 0) < hauled, "and its crates are gone from the yard");
+  for (let step = 0; step < 20; step++) carts.update(0.5);
+  assert.deepEqual(carts.waitingAt(1), {}, "until the last cart has been");
   for (let step = 0; step < 200 && carts.count; step++) carts.update(0.5);
   assert.equal(carts.count, 0, "teamsters walk home and finish");
   assert.equal(scene.children.length, 0);

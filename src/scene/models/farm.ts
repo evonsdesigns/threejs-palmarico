@@ -1,5 +1,7 @@
+import * as THREE from "three";
 import type { FarmCrop } from "../../logic/game";
 import { agriProps } from "./agri-props";
+import { at, Foliage, scatter } from "./foliage";
 import type { Kit } from "./kit";
 
 const TILE = 0xa6573b;
@@ -12,9 +14,9 @@ const STONE = 0x9a968a;
 
 // Farmhouse compound: house, barn, tool shed, well and crop-specific produce. Crops are planted on adjacent tiles.
 export function buildFarm(kit: Kit, crop: FarmCrop) {
-  const { box, gable, window } = kit;
+  const { box, gable, solid, window } = kit;
   const props = agriProps(kit);
-  const { yawBox, crate, sack, barrel, hayBale, wheelbarrow, basket, bananaBunch, fence, braceXY, shedRoof, gableTrim, door, shutters, flowerBox, chicken } = props;
+  const { yawBox, sack, barrel, hayBale, fence, braceXY, shedRoof, gableTrim, door, shutters, flowerBox, chicken } = props;
 
   // Yard ground, grass verges and a trodden path from the gate.
   box(0x756345, 0, 0.04, 0, 15.9, 0.08, 11.9);
@@ -214,13 +216,7 @@ export function buildFarm(kit: Kit, crop: FarmCrop) {
   }
   box(0xd9c690, -0.6, 0.12, 1.9, 0.5, 0.02, 0.3);
 
-  // ---- Wheelbarrow and crop-specific produce ----
-  const load: Record<FarmCrop, number> = {
-    corn: 0xe0c25a, pineapple: 0xcf9a3a, coffee: 0x8c2a22, sugar: 0x9a9a4a, tobacco: 0x9a7038, papaya: 0xdf9a3a, bananas: 0x9fb54a,
-  };
-  wheelbarrow(1.1, 0, 4.7, -0.5, load[crop]);
-  for (let i = 0; i < 4; i++) box(0x2f2f2b, 0.5 + i * 0.3, 0.13, 5.3 - i * 0.12, 0.12, 0.02, 0.06);
-
+  // ---- Crop-specific equipment; the harvest itself is stacked along the front (see dock-stock) ----
   const cx = 3.6;
   const cz = 3.1;
   if (crop === "coffee") {
@@ -237,9 +233,6 @@ export function buildFarm(kit: Kit, crop: FarmCrop) {
     for (let i = 0; i < 6; i++) box(0x8f8574, cx - 1.6 + i * 0.64, 0.255, cz - 1.0 + (i % 4) * 0.65, 0.2, 0.02, 0.5);
     yawBox(0xa58b62, cx + 1.1, 0.5, cz + 0.4, 0.6, 0, 0, 0, 0.05, 0.05, 1.6, -0.5);
     yawBox(0x7d6b55, cx + 1.1, 0.25, cz + 0.4, 0.6, 0, 0, 0.75, 0.5, 0.08, 0.06);
-    for (const [x, z, y, yaw] of [[1.4, 1.2, 0, 0.2], [2.1, 1.1, 0, -0.1], [1.75, 1.15, 0.62, 0.05], [0.7, 2.3, 0, 1.2]] as const) sack(x, y, z, 0xc2a978, yaw, 0x7a3b28);
-    basket(5.9, 0.1, 5.0, 0x8c2a22, 0x5a3a26);
-    basket(6.6, 0.1, 4.8, 0xa3402c, 0x6e3a26);
   } else if (crop === "tobacco") {
     // Curing rack with hanging leaves under a small tin roof, plus bales of cured leaf.
     for (const dx of [-1.6, 1.6]) for (const dz of [-0.9, 0.9]) box(DARK_WOOD, cx + dx, 1.4, cz + dz, 0.14, 2.8, 0.14);
@@ -253,25 +246,6 @@ export function buildFarm(kit: Kit, crop: FarmCrop) {
         box(color, cx - 1.4 + j * 0.47, 2.0, lz, 0.28, 0.8, 0.05, 0, (j % 2) * 0.3);
       }
     }
-    crate(1.2, 0, 1.4, 0.9, 0.6, 0.7, 0x8a6a3a, 0xb08a45);
-    crate(1.25, 0.6, 1.4, 0.8, 0.5, 0.6, 0x9a7038);
-    for (const [x, z] of [[2.3, 1.3], [5.8, 4.9]] as const) {
-      box(0x9a7038, x, 0.35, z, 0.8, 0.5, 0.55);
-      box(0x6e5a3a, x, 0.35, z, 0.82, 0.06, 0.57);
-    }
-  } else if (crop === "bananas") {
-    // Rack of hanging bunches and crates of green bananas.
-    for (const dx of [-1.5, 1.5]) {
-      box(DARK_WOOD, cx + dx, 1.25, cz, 0.16, 2.5, 0.16);
-      box(DARK_WOOD, cx + dx, 0.1, cz, 0.2, 0.2, 1.2);
-    }
-    box(DARK_WOOD, cx, 2.45, cz, 3.3, 0.14, 0.14);
-    for (let i = 0; i < 5; i++) bananaBunch(cx - 1.1 + i * 0.55, 2.4, cz, i === 2);
-    shedRoof(cx, cz, 3.6, 1.6, 2.6, 0.3, 0x7a9a4a, false);
-    for (const [x, z, y] of [[1.4, 1.3, 0], [2.3, 1.3, 0], [1.85, 1.3, 0.62]] as const) crate(x, y, z, 0.85, 0.6, 0.6, 0x9fb54a, 0xb8c254);
-    for (let i = 0; i < 3; i++) box(0x5f9a42, 6.0 + i * 0.3, 0.14, 4.9 - i * 0.2, 0.8, 0.04, 0.35, 0, i * 0.6);
-    bananaBunch(6.2, 1.05, 4.9, true);
-    box(0x8a6440, 6.2, 0.3, 4.9, 0.7, 0.5, 0.7);
   } else if (crop === "sugar") {
     // Bundles of cut cane, a small ox-driven press (trapiche) and molasses barrels.
     for (let row = 0; row < 3; row++) {
@@ -284,10 +258,6 @@ export function buildFarm(kit: Kit, crop: FarmCrop) {
     }
     for (let i = 0; i < 5; i++) yawBox(0xa3a453, 1.1, 1.1, 1.3, 0.3, (i - 2) * 0.12, 0, 0, 0.08, 2.2, 0.08, (i - 2) * 0.06);
     box(0x8b6d3c, 1.1, 1.0, 1.3, 0.5, 0.08, 0.45);
-    box(STONE, 5.9, 0.35, 4.7, 1.1, 0.6, 1.1);
-    for (const dx of [-0.2, 0.2]) box(0x6e706a, 5.9 + dx, 1.0, 4.7, 0.3, 0.7, 0.3);
-    box(DARK_WOOD, 5.9, 1.45, 4.7, 0.18, 0.2, 2.2);
-    box(0x5d4d3a, 5.9, 1.45, 3.55, 0.08, 0.6, 0.08);
     barrel(1.3, 0, 2.5, 0.9, 0.32, 0x7d6b55, 0x2f1c10);
     barrel(0.6, 0, 2.2, 0.9, 0.32, 0x7d6b55, 0x2f1c10);
   } else if (crop === "corn") {
@@ -307,44 +277,20 @@ export function buildFarm(kit: Kit, crop: FarmCrop) {
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(DARK_WOOD, cx + sx * 1.42, 1.95, cz + sz * 0.72, 0.12, 2, 0.12);
     gable(cx, cz, 3.2, 2.0, 2.95, 0.7, METAL, 3);
     yawBox(DARK_WOOD, cx + 1.6, 0.6, cz + 1.1, -0.3, 0, 0, 0, 0.5, 0.06, 1.5, 0.9);
-    for (const [x, z, yaw] of [[1.3, 1.2, 0.1], [2.0, 1.15, -0.3]] as const) sack(x, 0.1, z, 0xd0b98a, yaw, 0x7a6a3a);
-    basket(6.0, 0.1, 4.9, 0xe0c25a, 0xc98a3a);
-    basket(6.6, 0.1, 5.1, 0xe0c25a, 0x9fb760);
-  } else if (crop === "pineapple") {
-    // Stacked crates of pineapples with crowns, and a sorting table.
-    const pineCrate = (x: number, y: number, z: number) => {
-      crate(x, y, z, 0.9, 0.5, 0.65);
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-        const fx = x - 0.3 + i * 0.2;
-        const fz = z - 0.13 + j * 0.26;
-        box(0xcf9a3a, fx, y + 0.55, fz, 0.17, 0.24, 0.17);
-        box(0x5a7f3e, fx, y + 0.74, fz, 0.06, 0.16, 0.12);
-        box(0x6e9256, fx, y + 0.72, fz, 0.12, 0.12, 0.05);
-      }
-    };
-    pineCrate(cx - 1.2, 0.1, cz - 0.9);
-    pineCrate(cx - 0.2, 0.1, cz - 0.9);
-    pineCrate(cx - 0.7, 0.6, cz - 0.9);
-    pineCrate(cx + 1.2, 0.1, cz + 1.4);
-    box(0x8a6440, cx + 0.6, 0.85, cz - 0.4 + 0.6, 2, 0.1, 0.9);
-    for (const dx of [-0.9, 0.9]) for (const dz of [-0.35, 0.35]) box(DARK_WOOD, cx + 0.6 + dx, 0.45, cz + 0.2 + dz, 0.08, 0.8, 0.08);
-    for (let i = 0; i < 6; i++) {
-      const fx = cx - 0.1 + i * 0.28;
-      box(i % 2 ? 0xcf9a3a : 0xb8a440, fx, 1.05, cz + 0.2, 0.18, 0.28, 0.18);
-      box(0x5a7f3e, fx, 1.3, cz + 0.2, 0.06, 0.22, 0.14);
-    }
-    for (let i = 0; i < 7; i++) box(0x6e9256, 5.9 + (i % 3) * 0.25, 0.18, 4.8 + Math.floor(i / 3) * 0.25, 0.22, 0.08, 0.06, 0, i);
-    basket(6.6, 0.1, 4.8, 0xcf9a3a, 0x5a7f3e);
   } else {
-    // Papaya: crates of fruit and baskets beside a packing table.
-    for (const [x, z, y] of [[cx - 1.2, cz - 0.9, 0.1], [cx - 0.2, cz - 0.9, 0.1], [cx - 0.7, cz - 0.9, 0.7], [cx + 1.3, cz + 1.35, 0.1]] as const) {
-      crate(x, y, z, 0.9, 0.55, 0.65, 0xdf9a3a, 0x9fb04a);
+    // Fruit is washed and packed at a table under a palm-thatched shelter.
+    for (const dx of [-1.7, 1.7]) for (const dz of [-0.9, 0.9]) solid(new THREE.CylinderGeometry(0.07, 0.09, 2.3, 7), DARK_WOOD, cx + dx, 1.15, cz - 0.4 + dz);
+    for (const dx of [-1.7, 1.7]) box(DARK_WOOD, cx + dx, 2.3, cz - 0.4, 0.12, 0.12, 2.2);
+    const thatch = new Foliage();
+    const random = scatter(5);
+    for (const side of [-1, 1]) for (let row = 0; row < 4; row++) for (let i = 0; i < 20; i++) {
+      const t = row / 4;
+      thatch.leaf([0xb59a5c, 0xa3894f, 0xc2a868, 0x94804c][Math.floor(random() * 4)], at(cx - 2 + i * 0.21 + random() * 0.05, 3.15 - t * 0.85, cz - 0.4 + side * t * 1.15),
+        at((random() - 0.5) * 0.25, -0.62, side), { length: 0.75, width: 0.3, bend: 0.12, cup: -0.2, widest: 0.4, segments: 3, light: at(0, 0.8, side * 0.6) });
     }
-    box(0x8a6440, cx + 0.5, 0.85, cz + 0.2, 2, 0.1, 0.9);
-    for (const dx of [-0.9, 0.9]) for (const dz of [-0.35, 0.35]) box(DARK_WOOD, cx + 0.5 + dx, 0.45, cz + 0.2 + dz, 0.08, 0.8, 0.08);
-    for (let i = 0; i < 6; i++) box(i % 2 ? 0xdf9a3a : 0xa3ad48, cx - 0.2 + i * 0.28, 1.05, cz + 0.2 + (i % 2) * 0.15, 0.17, 0.3, 0.17);
-    box(0xe8823a, cx + 1.3, 0.93, cz + 0.45, 0.3, 0.04, 0.18);
-    basket(6.0, 0.1, 4.9, 0xdf9a3a, 0xa3ad48);
-    basket(6.6, 0.1, 5.1, 0xdf9a3a, 0xe8823a);
+    thatch.finish(kit);
+    box(0x8a7444, cx, 3.14, cz - 0.4, 4.3, 0.12, 0.2);
+    box(0x9a7a52, cx, 0.9, cz - 0.4, 2.6, 0.08, 0.9);
+    for (const dx of [-1.15, 1.15]) for (const dz of [-0.35, 0.35]) box(DARK_WOOD, cx + dx, 0.45, cz - 0.4 + dz, 0.08, 0.86, 0.08);
   }
 }

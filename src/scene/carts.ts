@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { roadMovementMultiplier, type BuildingType, type GameSnapshot } from "../logic/game";
-import { teamsterJobs, type Commodity } from "../logic/inventory";
+import { teamsterJobs, type Commodity, type Stock } from "../logic/inventory";
 import { createCartLoad } from "./cart-loads";
 
 /** A step of a path; `y` where it leaves the ground (a pier, a gangway). */
@@ -18,6 +18,8 @@ interface Cart {
   /** The dock it delivers to, until it has gone aboard a ship there or found none. */
   dockId: number | null;
   load: THREE.Object3D;
+  /** What it was sent to fetch, and from which building. */
+  order: { from: number; good: Commodity; loads: number };
   limbs: THREE.Object3D[];
   stride: number;
   /** Teamster's Office the hauler belongs to, or null when a producer's worker hauls. */
@@ -136,6 +138,7 @@ export class Carts {
       if (from === undefined || to === undefined) continue;
       const near = (index: number) => Math.hypot(state.placed[index].x - state.placed[from].x, state.placed[index].z - state.placed[from].z);
       const trips = Math.min(MAX_TRIPS_PER_ROUTE, Math.max(1, Math.round(haul.loads)));
+      const sent = this.carts.length;
       for (let trip = 0; trip < trips && this.carts.length < MAX_CARTS; trip++) {
         const office = haul.self ? null : offices.filter((index) => free(index, teamsterJobs) > 0).sort((a, b) => near(a) - near(b))[0] ?? null;
         if (!haul.self && office === null) break;
@@ -146,11 +149,13 @@ export class Carts {
         const legs = office === null
           ? [this.pathFor(from, to, state), this.pathFor(to, from, state)]
           : [this.pathFor(office, from, state), this.pathFor(from, to, state), this.pathFor(to, office, state)];
-        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], haul.good, stagger, citizenId, state.placed[to].type === "dock" ? haul.to : null);
+        this.spawn(legs, office === null ? 0 : 1, office, base, state.placed[base], { from: haul.from, good: haul.good, loads: haul.loads }, stagger, citizenId, state.placed[to].type === "dock" ? haul.to : null);
         // The hauler leaves the street crowd for the whole trip and reappears at work.
         if (citizenId !== null && this.dispatch) this.dispatch(citizenId, base, stagger + this.tripSeconds(legs));
         stagger += 1.1 + Math.random() * 0.6;
       }
+      // Between them the carts on this route take it all.
+      for (const cart of this.carts.slice(sent)) cart.order.loads /= this.carts.length - sent;
     }
   }
 
@@ -256,6 +261,15 @@ export class Carts {
     return this.carts.length;
   }
 
+  /** Goods already spoken for that still stand at a building, until the cart sent for them gets there. */
+  waitingAt(buildingId: number): Stock {
+    const waiting: Stock = {};
+    for (const { order, leg, loadedLeg, delay } of this.carts) {
+      if (order.from === buildingId && (leg < loadedLeg || delay > 0)) waiting[order.good] = (waiting[order.good] ?? 0) + order.loads;
+    }
+    return waiting;
+  }
+
   /** Carts belonging to Teamster's Offices (the rest are producers hauling their own goods). */
   get teamsterCount() {
     return this.carts.filter((cart) => cart.office !== null).length;
@@ -294,7 +308,7 @@ export class Carts {
   }
 
   /** A citizen pushing a two-wheeled handcart (cart ahead, along +z). */
-  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], good: Commodity, delay: number, citizenId: number | null, dockId: number | null) {
+  private spawn(legs: Point[][], loadedLeg: number, office: number | null, base: number, workplace: GameSnapshot["placed"][number], order: Cart["order"], delay: number, citizenId: number | null, dockId: number | null) {
     const { geometry: g, materials: m } = this;
     const model = new THREE.Group();
     if (citizenId !== null) model.userData.citizenId = citizenId;
@@ -318,7 +332,7 @@ export class Carts {
       handle.rotation.x = 0.25;
     }
     // The load looks like the good itself: logs, planks, sacks, fruit, ore, barrels...
-    const load = createCartLoad(good);
+    const load = createCartLoad(order.good);
     load.position.set(0, 0.56, 0.95);
     barrow.add(load);
     load.visible = loadedLeg === 0;
@@ -332,6 +346,6 @@ export class Carts {
     const start = legs[0][0];
     model.position.set(start.x, this.ground(start.x, start.z) ?? 0, start.z);
     this.scene.add(model);
-    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, dockId, load, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
+    this.carts.push({ model, legs, leg: 0, segment: 0, progress: 0, delay, loadedLeg, dockId, load, order, limbs: hauler?.limbs ?? [], stride: Math.random() * 6, office, baseId: workplace.id, base, citizenId });
   }
 }

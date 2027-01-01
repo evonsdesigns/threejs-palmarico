@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { DockStock, buildCrates, crateSize, planStacks, stackHeight, DockLedger, yardSpots } from "../src/scene/dock-stock.ts";
+import { harvestCrates, DockStock, buildCrates, crateSize, planStacks, stackHeight, DockLedger, yardSpots } from "../src/scene/dock-stock.ts";
 import { commodityLabels, dockStorage } from "../src/logic/inventory.ts";
 import { ShipLoading } from "../src/scene/ship-loading.ts";
 import { Freighters, MOOR_TIME } from "../src/scene/ships.ts";
@@ -108,4 +108,39 @@ test("teamsters meet the ship, carry crates up the gangway and are all ashore be
   assert.deepEqual([...crew].sort(), [1, 2], "the office's own teamsters, not the dockworker");
   assert.ok(boarded > 10, "they go up onto the deck");
   assert.equal(loading.crew.length, 0, "and walk home afterwards");
+});
+
+test("a farm's harvest stands in its yard until it is hauled off, every stack open", async () => {
+  const { farmYard } = await import("../src/scene/dock-stock.ts");
+  const { producerStorage } = await import("../src/logic/inventory.ts");
+  const full = planStacks({ bananas: producerStorage }, undefined, farmYard);
+  assert.equal(crates(full), producerStorage, "a full store fits in the yard");
+  assert.ok(full.every((stack) => stack.open && stack.crates <= farmYard.high));
+  for (const spot of farmYard.spots) assert.ok(spot.x - crateSize / 2 > 0.3 && spot.x + crateSize / 2 < 7.8 && spot.z + crateSize / 2 < 5.7, "inside the fence, clear of the gate");
+  const scene = new THREE.Scene();
+  const yards = new DockStock(scene);
+  const model = new THREE.Group();
+  const show = (stock, building = {}) => { yards.update({ placed: [{ id: 3, type: "farm", crop: "bananas", ...building }], inventories: { 3: stock } }, () => model, () => []); };
+  const open = () => { let count = 0; scene.traverse((child) => { if (child.name === "open-crate") count++; }); return count; };
+  show({ bananas: 6 });
+  assert.equal(open(), 3);
+  show({ bananas: 1 });
+  assert.equal(open(), 1, "the teamsters took the rest");
+  show({});
+  assert.equal(open(), 0);
+  assert.deepEqual(harvestCrates("bananas", 13, { bananas: 0.1 }, {}), { bananas: 3 }, "food the town has yet to collect, and a small load for the Dock");
+  assert.deepEqual(harvestCrates("coffee", 0, {}, { coffee: 2.2 }), { coffee: 2 });
+});
+
+test("crops come in a few shapes each, and only a grown one bears fruit", async () => {
+  const { cropPlant, plantKinds } = await import("../src/scene/models/crop-plants.ts");
+  for (const crop of ["bananas", "papaya", "pineapple", "corn", "coffee", "tobacco", "sugar"]) for (let kind = 0; kind < plantKinds; kind++) {
+    const grown = cropPlant(crop, kind, true);
+    grown.computeBoundingBox();
+    const { min, max } = grown.boundingBox;
+    assert.ok(min.y > -0.1 && max.y < 4.2 && Math.max(-min.x, max.x, -min.z, max.z) < 2, `${crop} ${kind} stays on its plot`);
+    assert.ok(grown.attributes.position.array.every(Number.isFinite));
+    assert.ok(cropPlant(crop, kind, false).attributes.position.count <= grown.attributes.position.count);
+    assert.equal(cropPlant(crop, kind, true), grown, "shaped once");
+  }
 });

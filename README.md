@@ -294,8 +294,9 @@ Dock or another ship: a ship waits out at sea until its whole visit is clear, an
 no ship can reach gets none. Ships are as big as the water allows: tight inlets get a
 smaller one. They rock gently while loading and trail foam that stays
 small near shore.
-When valuables fly out as air cargo, a twin-prop cargo plane glides down onto each staffed
-Airport's runway, stops, turns round and takes off. Both show navigation lights at night.
+When valuables fly out as air cargo, a jet glides down onto each staffed
+Airport's runway, taxis to the terminal, is pushed back and takes off; the next waits until the
+sky is clear. Both show navigation lights at night.
 
 **Smoke.** Working factories, power plants, mines and logging camps puff grey smoke
 that drifts on the wind, thicker the more fully staffed they are; idle or unfinished
@@ -485,8 +486,8 @@ one of the office's own employees, so there are never more carts out than teamst
 one to open their details. A producer whose storage fills up before
 teamsters come sends one of its own workers off with a load.
 Goods waiting at a Dock stand on its loading yards in labelled crates, one per load, the front
-crate of each good open to show what it is. Teamsters set off from their office in time to
-meet the ship and carry the crates up its gangway, and carts arriving meanwhile go straight
+crate of each good open to show what it is. A farm's harvest is stacked in its yard the same way until the
+town or a teamster's cart collects it. Teamsters set off from their office in time to meet the ship and carry the crates up its gangway, and carts arriving meanwhile go straight
 aboard; if no teamster is free, dockworkers load it. Freighters visibly sail in to each staffed Dock, moor while loading and sail away.
 When tourists land or leave, a liner calls at the dock they use (a yacht when everyone landing is wealthy),
 and they come ashore once it has tied up.

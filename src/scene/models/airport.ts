@@ -1,210 +1,250 @@
 import * as THREE from "three";
+import { markNightMaterial } from "../building-lights";
+import { createAirliner } from "./airliner";
+import { at, Foliage, scatter } from "./foliage";
 import type { Kit } from "./kit";
-import { face, door, wallLamp } from "./services-parts";
 
-function pole(kit: Kit, x: number, z: number, height: number, color = 0x777a76) {
-  kit.box(color, x, height / 2, z, 0.08, height, 0.08);
+const ASPHALT = 0x3f4446;
+const CONCRETE = 0xa9a99f;
+const PAINT = 0xf0eee4;
+const TAXI_LINE = 0xe3b93c;
+const WALL = 0xf1ece0;
+const SHELL = 0xf7f4ec;
+const TEAL = 0x2f8c90;
+const STEEL = 0x8c9599;
+const GLASS = 0x4d7480;
+
+/** A half-ellipse shell, `thick` all round, drawn across x and run along z. */
+function vault(width: number, rise: number, thick: number, length: number) {
+  const shape = new THREE.Shape();
+  shape.absellipse(0, 0, width / 2, rise, 0, Math.PI, false, 0);
+  shape.lineTo(-width / 2 + thick, 0);
+  shape.absellipse(0, 0, width / 2 - thick, rise - thick, Math.PI, 0, true, 0);
+  return new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false, curveSegments: 20 }).translate(0, 0, -length / 2);
+}
+/** The flat end of a vault. */
+function lunette(width: number, rise: number) {
+  const shape = new THREE.Shape();
+  shape.absellipse(0, 0, width / 2, rise, 0, Math.PI, false, 0);
+  return new THREE.ShapeGeometry(shape, 20);
 }
 
+function signTexture(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 96;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.fillStyle = "#2f8c90";
+  context.fillRect(0, 0, 1024, 96);
+  context.fillStyle = "#fffaf0";
+  context.font = "bold 66px 'Gill Sans', 'Century Gothic', sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("AEROPUERTO  DE  PALMARICO", 512, 50, 980);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+let sign: THREE.Texture | null | undefined;
+
+/** A runway along the back, an apron with stands either side, and a vaulted terminal, tower and hangar facing the road. */
 export function buildAirport(kit: Kit) {
-  const { box, solid, window } = kit;
-  const tarmac = 0x4f5655;
-  const white = 0xe9e9dc;
-  const wall = 0xc9c5b4;
-  const blue = 0x587a82;
+  const { box, litBox, solid, ghost } = kit;
+  const lit = (geometry: THREE.BufferGeometry, color: number, x: number, y: number, z: number) => {
+    const mesh = solid(geometry, color, x, y, z);
+    if (!ghost) markNightMaterial(mesh.material as THREE.MeshStandardMaterial);
+    return mesh;
+  };
+  const pipe = (color: number, x: number, y: number, z: number, height: number, radius: number, top = radius, sides = 12) => solid(new THREE.CylinderGeometry(top, radius, height, sides), color, x, y + height / 2, z);
 
-  box(0x858676, 0, 0.04, 0, 47.8, 0.08, 23.6);
-  box(0x9c987f, 0, 0.09, 0, 46.9, 0.06, 22.9);
-  for (let x = -23.2; x <= 23.2; x += 1.5) box(0x8e8a75, x, 0.13, 0, 0.035, 0.015, 22.4);
-  for (let z = -11.2; z <= 11.2; z += 1.5) box(0x8e8a75, 0, 0.13, z, 46.4, 0.015, 0.035);
-
-  box(tarmac, 0, 0.18, -7.25, 45.4, 0.14, 5.7);
-  box(0x5b625f, 0, 0.265, -7.25, 44.8, 0.035, 5.1);
-  for (const z of [-9.7, -4.8]) box(white, 0, 0.29, z, 43.9, 0.035, 0.11);
-  for (let x = -18.7; x <= 18.8; x += 2.0) box(white, x, 0.32, -7.25, 1.05, 0.04, 0.18);
+  // ---- Ground: lawn, runway and apron ----
+  box(0x566f38, 0, 0.05, 0, 47.8, 0.1, 23.6);
+  box(0x5b6058, 0, 0.1, -7.25, 46.6, 0.12, 6.4);
+  box(ASPHALT, 0, 0.2, -7.25, 46, 0.2, 5.6);
+  for (const z of [-9.85, -4.65]) box(PAINT, 0, 0.305, z, 45, 0.02, 0.1);
+  for (let x = -15; x <= 15; x += 2.5) box(PAINT, x, 0.305, -7.25, 1.4, 0.02, 0.14);
   for (const end of [-1, 1]) {
-    const x = end * 20.25;
-    for (let z = -9.4; z <= -5.1; z += 0.48) box(white, x, 0.32, z, 0.14, 0.04, 0.38);
-    box(white, x, 0.32, -7.25, 0.75, 0.04, 3.5);
-    for (const dx of [-0.48, 0.48]) box(0xc9d2cd, x + dx, 0.33, -7.25, 0.05, 0.04, 4.45);
+    // Threshold bars, the runway number and touchdown marks at both ends.
+    for (let i = 0; i < 8; i++) box(PAINT, end * 21.4, 0.305, -9.2 + i * 0.56, 1.7, 0.02, 0.26);
+    for (const z of [-7.75, -6.75]) box(PAINT, end * 19.3, 0.305, z, 0.9, 0.02, 0.16);
+    box(PAINT, end * 18.9, 0.305, -7.25, 0.14, 0.02, 1.1);
+    for (const z of [-8.6, -5.9]) box(PAINT, end * 16.6, 0.305, z, 1.6, 0.02, 0.4);
   }
-  for (let x = -22.2; x <= 22.2; x += 1.2) {
-    for (const z of [-10.1, -4.4]) box(0x646c69, x, 0.16, z, 0.06, 0.08, 0.06);
+  // Tyre marks where they all touch down.
+  for (const [x, z, length] of [[-17, -8, 5], [-16, -6.5, 6], [-14, -7.9, 4], [-12.5, -6.6, 5]] as const) box(0x34383a, x, 0.303, z, length, 0.01, 0.16);
+  for (let x = -22; x <= 22; x += 2.2) for (const z of [-10.15, -4.35]) litBox(0xf6e2a8, x, 0.24, z, 0.12, 0.16, 0.12);
+
+  box(CONCRETE, -5.6, 0.16, -0.35, 34, 0.16, 8.2);
+  box(CONCRETE, -16.9, 0.161, 6.2, 11.4, 0.16, 6.4);
+  for (let x = -22; x <= 11; x += 3) box(0x969689, x, 0.243, -0.35, 0.04, 0.008, 8.2);
+  for (let z = -3; z <= 3; z += 3) box(0x969689, -5.6, 0.243, z, 34, 0.008, 0.04);
+  for (const [x, z, w, d] of [[2, 0.4, 2.2, 3], [-16.5, 5.4, 2.6, 4], [-4, -3.4, 5, 0.8]] as const) box(0x9a9a90, x, 0.246, z, w, 0.006, d);
+  // Yellow lines from the runway round to the gate and the far stand.
+  const line = (points: [number, number][]) => points.slice(1).forEach(([x, z], i) => {
+    const [fromX, fromZ] = points[i];
+    box(TAXI_LINE, (x + fromX) / 2, 0.312, (z + fromZ) / 2, 0.12, 0.012, Math.hypot(x - fromX, z - fromZ) + 0.05, 0, Math.atan2(x - fromX, z - fromZ));
+  });
+  const turnOff = (x: number, end: number): [number, number][] => [...Array.from({ length: 9 }, (_, i) => [x - 4 + Math.sin(i / 8 * Math.PI / 2) * 4, -7.25 + (1 - Math.cos(i / 8 * Math.PI / 2)) * 4] as [number, number]), [x, end]];
+  line(turnOff(2, 1.9));
+  line(turnOff(-16.9, 8.6));
+  for (const [x, z] of [[2, 1.9], [-16.9, 8.6]]) box(TAXI_LINE, x, 0.312, z, 1.2, 0.012, 0.12);
+
+  // ---- Terminal: three white vaults over walls of glass ----
+  const middle = -1.2;
+  const span = 4.9;
+  const front = 10.1;
+  const back = 4.9;
+  const deep = front - back;
+  const center = (front + back) / 2;
+  const wall = 2.7;
+  box(0xcfc8b6, middle, 0.22, center, 15.6, 0.24, deep + 1);
+  box(WALL, middle, 0.34 + wall / 2, center, span * 3 - 0.3, wall, deep - 0.3);
+  box(0xd7d0be, middle, 0.55, center, span * 3 - 0.24, 0.44, deep - 0.24);
+  for (let bay = -1; bay <= 1; bay++) {
+    const x = middle + bay * span;
+    solid(vault(span, 1.75, 0.2, deep + 1.5), SHELL, x, 0.34 + wall, center);
+    for (const side of [-1, 1]) {
+      const z = side > 0 ? front - 0.1 : back + 0.1;
+      const glass = lit(lunette(span - 0.4, 1.55), GLASS, x, 0.34 + wall, z);
+      if (side < 0) glass.rotation.y = Math.PI;
+      // Glazing between white mullions, up into the arch.
+      litBox(GLASS, x, 1.95, z + side * 0.04, span - 0.9, 2.1, 0.06);
+      for (let i = -3; i <= 3; i++) {
+        const across = i * (span - 0.9) / 6;
+        const arch = 1.5 * Math.sqrt(Math.max(0, 1 - (across / (span / 2 - 0.2)) ** 2));
+        box(WALL, x + across, 0.9 + (wall - 0.56 + arch) / 2, z + side * 0.08, 0.07, wall - 0.56 + arch, 0.07);
+      }
+      box(WALL, x, 2.05, z + side * 0.08, span - 0.9, 0.06, 0.07);
+      box(WALL, x, 0.34 + wall, z + side * 0.08, span - 0.2, 0.14, 0.12);
+    }
+  }
+  for (const edge of [-1.5, -0.5, 0.5, 1.5]) for (const z of [back - 0.55, front + 0.55]) pipe(SHELL, middle + edge * span + (edge === -1.5 ? 0.16 : edge === 1.5 ? -0.16 : 0), 0.3, z, wall + 0.1, 0.13, 0.2);
+  // The way in from the road, under a thin canopy with the airport's name.
+  box(0x6f5138, middle, 1.35, front + 0.02, 2.2, 2.1, 0.06);
+  litBox(0x8fb8bd, middle - 0.5, 1.35, front + 0.06, 0.92, 1.95, 0.04);
+  litBox(0x8fb8bd, middle + 0.5, 1.35, front + 0.06, 0.92, 1.95, 0.04);
+  box(SHELL, middle, 2.72, front + 0.65, 7.4, 0.13, 1.5);
+  if (sign === undefined) sign = signTexture();
+  box(TEAL, middle, 2.98, front + 1.3, 7.2, 0.46, 0.08);
+  solid(new THREE.PlaneGeometry(7.1, 0.42), sign ? 0xffffff : TEAL, middle, 2.98, front + 1.35, sign);
+  // Airside: doors for passengers and a covered walk.
+  for (const x of [middle - span, middle + span]) box(0x54707a, x, 1.3, back - 0.02, 1.2, 1.9, 0.06);
+  for (const x of [-5.4, 4.6]) {
+    litBox(0xf3dfae, x, 2.5, back - 0.2, 0.3, 0.14, 0.2);
+  }
+  // Forecourt, kerb and a car waiting.
+  box(0x55585a, middle, 0.13, 11.35, 27, 0.08, 0.9);
+  box(0xc9c4b5, middle, 0.16, 10.85, 20, 0.14, 0.14);
+  const car = (x: number, z: number, color: number) => {
+    solid(new THREE.CapsuleGeometry(0.23, 0.95, 4, 10).rotateZ(Math.PI / 2).scale(1, 0.75, 1), color, x, 0.42, z);
+    lit(new THREE.CapsuleGeometry(0.19, 0.38, 4, 10).rotateZ(Math.PI / 2).scale(1, 0.9, 1), 0x35505a, x - 0.05, 0.6, z);
+    for (const dx of [-0.38, 0.38]) solid(new THREE.CylinderGeometry(0.12, 0.12, 0.5, 12).rotateX(Math.PI / 2), 0x23282b, x + dx, 0.28, z);
+  };
+  car(3.4, 11.4, 0xc8503c);
+  car(-5.8, 11.4, 0xe9c65a);
+
+  // ---- Control tower ----
+  const tx = -9.9;
+  const tz = 7.3;
+  box(WALL, tx, 1, tz, 2, 1.9, 2.8);
+  litBox(GLASS, tx, 1.25, tz + 1.41, 1.2, 0.7, 0.06);
+  pipe(WALL, tx, 0, tz, 8.2, 0.95, 0.62, 20);
+  for (let y = 2.6; y < 7.6; y += 1.1) lit(new THREE.BoxGeometry(0.22, 0.6, 0.1), GLASS, tx, y, tz + 0.93 - y * 0.042);
+  pipe(TEAL, tx, 7.9, tz, 0.35, 0.7, 1.5, 24);
+  pipe(SHELL, tx, 8.25, tz, 0.16, 1.75, 1.75, 24);
+  lit(new THREE.CylinderGeometry(1.72, 1.32, 1.25, 10), 0x5f8f9b, tx, 9.03, tz);
+  for (let i = 0; i < 10; i++) {
+    const angle = i / 10 * Math.PI * 2;
+    const post = solid(new THREE.BoxGeometry(0.07, 1.32, 0.07), SHELL, tx + Math.sin(angle) * 1.53, 9.03, tz + Math.cos(angle) * 1.53);
+    post.rotation.set(0.31, angle, 0, "YXZ");
+  }
+  pipe(SHELL, tx, 9.65, tz, 0.2, 1.95, 1.8, 24);
+  pipe(STEEL, tx, 9.85, tz, 0.35, 0.5, 0.35);
+  pipe(STEEL, tx, 10.2, tz, 1.9, 0.045, 0.025, 6);
+  pipe(STEEL, tx + 0.8, 9.85, tz - 0.5, 1.2, 0.03, 0.02, 6);
+  const dish = solid(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 20, 1, false, 0, Math.PI), 0xd5d9da, tx, 10.75, tz);
+  dish.rotation.set(Math.PI / 2, 0, 0);
+  lit(new THREE.SphereGeometry(0.09, 8, 6), 0xd24a34, tx, 12.15, tz);
+
+  // ---- Hangar: a ribbed arch open to the apron ----
+  const hx = 14.6;
+  const hz = 6.8;
+  box(CONCRETE, hx, 0.18, 3, 9.6, 0.18, 14.4 - 3.6);
+  solid(vault(8.8, 4.3, 0.16, 7), 0xaab4b5, hx, 0.26, hz);
+  for (let z = -3.3; z <= 3.31; z += 1.1) solid(vault(9, 4.4, 0.16, 0.16), 0x8b979a, hx, 0.26, hz + z);
+  solid(lunette(8.5, 4.15), WALL, hx, 0.26, hz + 3.35);
+  box(TEAL, hx, 2.55, hz + 3.42, 7, 0.34, 0.04);
+  for (let i = -2; i <= 2; i++) litBox(GLASS, hx + i * 1.15, 3.2, hz + 3.42, 0.85, 0.55, 0.05);
+  box(0x6c787c, hx, 1.2, hz + 3.42, 2.4, 1.9, 0.06);
+  for (let y = 0.45; y < 2.1; y += 0.24) box(0x596468, hx, y, hz + 3.46, 2.3, 0.03, 0.02);
+  // Its great doors stand slid open to either side.
+  for (const side of [-1, 1]) for (let i = 0; i < 2; i++) {
+    box(i ? 0xb9c2c3 : 0xa2adaf, hx + side * (3.05 - i * 0.75), 1.45, hz - 3.5 - i * 0.12, 1.1, 2.4, 0.08);
+  }
+  solid(lunette(8.5, 4.15), 0x2b3335, hx, 0.26, hz + 3.1).rotation.y = Math.PI;
+  for (const [x, y] of [[-3, 0.5], [-2.3, 0.5], [-2.65, 1.1], [2.7, 0.5]]) box(0xa88352, hx + x, y, hz + 2, 0.6, 0.55, 0.6);
+
+  // ---- Out on the apron ----
+  const parked = createAirliner(ghost);
+  parked.position.set(-16.9, 0.25, 4.9);
+  kit.group.add(parked);
+  const wheels = (x: number, z: number, along: readonly number[], width: number, radius = 0.15) => {
+    for (const dz of along) solid(new THREE.CylinderGeometry(radius, radius, width, 12).rotateZ(Math.PI / 2), 0x23282b, x, 0.24 + radius, z + dz);
+  };
+  // Fuel bowser.
+  box(TEAL, 9.4, 0.85, 3.05, 0.8, 0.8, 0.6);
+  litBox(0x35505a, 9.4, 1.02, 3.37, 0.7, 0.35, 0.04);
+  solid(new THREE.CapsuleGeometry(0.4, 1.3, 6, 14).rotateX(Math.PI / 2), 0xe9ecec, 9.4, 1.0, 1.75);
+  box(0x4a5356, 9.4, 0.5, 2, 0.7, 0.14, 2.5);
+  wheels(9.4, 2, [-0.8, -0.4, 0.95], 0.84);
+  // Baggage tug and its train of carts.
+  box(0xe7b83a, -7.6, 0.55, 0.9, 0.6, 0.35, 0.9);
+  box(0x2c3336, -7.6, 0.85, 0.65, 0.5, 0.35, 0.12);
+  wheels(-7.6, 0.9, [-0.28, 0.28], 0.64, 0.12);
+  for (let i = 0; i < 3; i++) {
+    const z = 2.15 + i * 1.05;
+    box(0x6a7477, -7.6, 0.46, z, 0.62, 0.08, 0.85);
+    wheels(-7.6, z, [-0.25, 0.25], 0.64, 0.1);
+    for (let bag = 0; bag < 4; bag++) box([0x7a4a32, 0x35506b, 0xa23f36, 0x4d6a4a, 0xc2a36a][(i * 2 + bag) % 5], -7.75 + bag % 2 * 0.29, 0.62 + Math.floor(bag / 3) * 0.2, z - 0.2 + Math.floor(bag / 2) * 0.35, 0.25, 0.22, 0.3);
+  }
+  // Steps on wheels, waiting for the next flight.
+  for (let i = 0; i < 7; i++) box(0xd7dcdd, 7.6, 0.4 + i * 0.14, 3.8 - i * 0.2, 0.55, 0.05, 0.22);
+  for (const dx of [-0.29, 0.29]) {
+    const rail = solid(new THREE.BoxGeometry(0.04, 0.3, 1.75), TEAL, 7.6 + dx, 1.05, 3.2);
+    rail.rotation.x = 0.61;
+  }
+  wheels(7.6, 3.1, [-0.5, 0.5], 0.6, 0.12);
+  // Floodlight masts and a windsock.
+  for (const x of [-11.2, 8.2]) {
+    pipe(STEEL, x, 0.1, 4, 4.8, 0.08, 0.05, 8);
+    for (const dx of [-0.35, 0.35]) litBox(0xf6ecc8, x + dx, 4.85, 3.9, 0.5, 0.22, 0.14);
+    box(STEEL, x, 4.85, 4, 1.3, 0.08, 0.08);
+  }
+  pipe(0xd8dcdc, 21.6, 0.1, -2.6, 3.2, 0.06, 0.04, 8);
+  for (let i = 0; i < 5; i++) {
+    const cone = solid(new THREE.CylinderGeometry(0.27 - i * 0.035, 0.27 - (i + 1) * 0.035, 0.36, 12, 1, true), i % 2 ? WALL : 0xe2632f, 21.4 - i * 0.34, 3.15 - i * 0.05, -2.6);
+    cone.rotation.z = -Math.PI / 2 + 0.15;
   }
 
-  box(0x646d69, 0, 0.17, -3.85, 43.5, 0.12, 1.45);
-  box(0x797e77, 0, 0.245, -3.85, 42.8, 0.025, 1.12);
-  for (let x = -21.3; x <= 21.3; x += 1.25) box(0xe4ddca, x, 0.27, -3.85, 0.38, 0.035, 0.12);
-  box(0x737872, 0, 0.17, -0.3, 25.8, 0.11, 8.0);
-  box(0x858980, 0, 0.235, -0.3, 25.3, 0.025, 7.6);
-  for (let x = -12.1; x <= 12.1; x += 0.9) box(0x98998e, x, 0.25, -0.3, 0.025, 0.012, 7.3);
-  for (let z = -3.8; z <= 3.4; z += 0.9) box(0x98998e, 0, 0.25, z, 25.0, 0.012, 0.025);
-  for (const x of [-11.8, 11.8]) {
-    box(white, x, 0.27, -2.0, 0.18, 0.04, 1.2);
-    box(white, x, 0.27, 1.3, 0.18, 0.04, 1.2);
+  // ---- Planting along the road ----
+  const green = new Foliage();
+  const random = scatter(23);
+  for (const [x, z, height] of [[-12.3, 10.3, 3.4], [-9.6, 10.3, 3], [7.6, 10.2, 3.2], [9.1, 9.4, 2.7], [20.6, 9.9, 3.6], [22.2, 7.6, 3], [21.4, 3.2, 3.3]] as const) {
+    const bow = at((random() - 0.5) * 0.5, 0, (random() - 0.5) * 0.5);
+    const top = at(x, height, z).add(bow);
+    green.stem(0x8d7a5e, [at(x, 0.1, z), at(x, height * 0.5, z).addScaledVector(bow, 0.3), top], 0.16, 0.09, 7);
+    for (let i = 0; i < 13; i++) {
+      const angle = i * 2.4;
+      green.leaf(i % 2 ? 0x4c8a3d : 0x5f9d48, top, at(Math.cos(angle), 0.75 - i * 0.07, Math.sin(angle)), { length: 1.45, width: 0.36, bend: 0.62, cup: -0.5, widest: 0.42, segments: 5 }, 0x6fab52);
+    }
   }
-
-  box(0xaaa18d, -1.2, 0.24, 7.45, 15.8, 0.32, 6.5);
-  box(0x8d8a7e, -1.2, 0.44, 7.45, 15.3, 0.12, 6.0);
-  box(wall, -1.2, 2.18, 7.45, 14.8, 3.5, 5.6);
-  box(0xa19781, -1.2, 0.68, 7.45, 15.0, 0.35, 5.8);
-  box(0xe2ddce, -1.2, 4.0, 7.45, 15.0, 0.22, 5.8);
-  box(0x8b8b80, -1.2, 4.18, 7.45, 15.5, 0.14, 6.1);
-  box(0x74776f, -1.2, 4.38, 7.45, 14.0, 0.18, 5.3);
-  for (const x of [-8.35, 5.95]) for (const z of [4.65, 10.25]) {
-    box(0xded8c8, x, 2.16, z, 0.22, 3.55, 0.22);
-    box(0xb9b09b, x, 0.9, z, 0.4, 0.14, 0.4);
+  for (let x = -14.5; x <= 20; x += 0.95) {
+    if (Math.abs(x - middle) < 9.2 || x > 10 && x < 19.2) continue;
+    green.mass(random, { center: at(x, 0.35, 11.2 - (x > 0 ? 0.4 : 0)), radius: 0.48, height: 0.38, count: 22, leaf: { length: 0.24, width: 0.13 }, shades: [0x3f7436, 0x4f8a40, 0x68a24f], heart: 0x2f5a2a, low: -0.1 });
+    if (random() > 0.4) green.flower(0xe5486d, 0xf6d24d, at(x, 0.72, 11.35 - (x > 0 ? 0.4 : 0)), at(0, 1, 0.5), 0.13);
   }
-  for (const x of [-7.3, -5.1, -2.9, -0.7, 1.5, 3.7]) {
-    window(x, 2.5, 10.28, 1.65, 1.55, 0);
-    box(0x6a726e, x, 2.47, 10.42, 0.09, 1.75, 0.04);
-    box(0xe1dac8, x, 1.4, 10.36, 1.95, 0.12, 0.18);
-  }
-  const terminalFront = face(kit, -1.2, 10.3, 0);
-  door(terminalFront, 0, 0.75, 2.1, 2.6, { leaf: 0x7d6953, frame: 0xe4ddca, trim: 0x4c4941, double: true, glazed: true, glass: blue });
-  wallLamp(terminalFront, -1.7, 3.25, 0xf3d78b);
-  wallLamp(terminalFront, 1.7, 3.25, 0xf3d78b);
-  box(0x69634f, -1.2, 5.0, 10.58, 4.8, 0.62, 0.18);
-  box(0xe6d5aa, -1.2, 5.02, 10.7, 4.4, 0.43, 0.035);
-  for (let x = -3.0; x <= 0.6; x += 0.45) box(0x493f32, x, 5.02, 10.74, 0.07, 0.22, 0.03);
-  for (const x of [-7.0, -4.0, -1.2, 1.6, 4.6]) {
-    box(0x82775f, x, 2.45, 4.52, 0.22, 4.2, 0.22);
-    box(0xb3a689, x, 4.62, 4.52, 0.32, 0.14, 0.32);
-  }
-  box(0xd2c6ac, -1.2, 4.55, 4.55, 14.8, 0.18, 1.0);
-  for (let x = -8.0; x <= 5.5; x += 0.28) box(0xbfb49d, x, 4.65, 4.48, 0.06, 0.16, 0.76);
-  box(0x77776c, -1.2, 2.3, 4.0, 14.2, 0.18, 0.18);
-  for (let x = -7.5; x < 5.3; x += 0.5) box(0x77776c, x, 2.2, 4.0, 0.07, 0.42, 0.07);
-
-  for (const x of [-8.3, -7.2, -6.1]) {
-    box(0x8c8c7d, x, 2.8, 6.6, 0.42, 0.35, 0.42);
-    box(0x696b64, x, 3.35, 6.6, 0.32, 0.8, 0.32);
-    box(0x4f5350, x, 3.8, 6.6, 0.68, 0.12, 0.68);
-    for (const z of [6.3, 6.9]) box(0x4b514e, x, 3.43, z, 0.19, 0.3, 0.03);
-  }
-  for (const x of [-7.2, 3.4]) {
-    box(0x777d78, x, 0.8, 10.75, 0.18, 1.5, 0.18);
-    box(0xf0dc9d, x, 1.68, 10.75, 0.34, 0.38, 0.34);
-    box(0x3f4542, x, 1.91, 10.75, 0.42, 0.08, 0.42);
-  }
-
-  box(0x9a927f, 13.6, 0.24, 7.2, 9.0, 0.32, 6.5);
-  box(0x858477, 13.6, 0.44, 7.2, 8.6, 0.12, 6.1);
-  box(0xc0b9a5, 13.6, 2.55, 7.2, 8.0, 4.1, 5.4);
-  box(0x96917f, 13.6, 4.65, 7.2, 8.3, 0.2, 5.8);
-  const hangarRoof = new THREE.CylinderGeometry(2.85, 2.85, 8.4, 16, 1, true, Math.PI, Math.PI);
-  hangarRoof.rotateZ(Math.PI / 2);
-  solid(hangarRoof, 0x777c76, 13.6, 4.65, 7.2);
-  for (let z = 4.9; z <= 9.5; z += 0.38) box(0x69716c, 13.6, 4.6, z, 8.3, 0.07, 0.06);
-  box(0x666b66, 13.6, 2.1, 10.0, 7.6, 3.3, 0.14);
-  box(0x8e938d, 13.6, 2.05, 10.1, 7.2, 2.8, 0.12);
-  for (let x = 10.25; x <= 17.0; x += 0.36) box(0x777c76, x, 2.1, 10.18, 0.04, 2.65, 0.045);
-  for (const x of [9.75, 17.45]) {
-    box(0xd2cbb7, x, 2.45, 10.22, 0.24, 4.4, 0.22);
-    box(0x8e8c80, x, 0.75, 10.25, 0.5, 0.16, 0.45);
-  }
-  for (const z of [4.6, 9.8]) {
-    box(0xd5cdb9, 13.6, 0.7, z, 8.4, 0.26, 0.22);
-    for (let x = 9.7; x < 17.6; x += 1.1) box(0x858479, x, 0.92, z, 0.12, 0.22, 0.2);
-  }
-  for (const x of [10.0, 17.2]) {
-    box(0x6c756f, x, 2.8, 10.33, 0.1, 3.0, 0.12);
-    box(0x6c756f, x, 1.32, 10.33, 0.65, 0.1, 0.12);
-  }
-  for (const x of [11.0, 16.2]) {
-    box(0x797a70, x, 3.2, 10.35, 0.14, 0.45, 0.15);
-    box(0xead597, x, 3.48, 10.38, 0.35, 0.36, 0.35);
-    box(0x454a46, x, 3.69, 10.38, 0.42, 0.06, 0.42);
-  }
-
-  box(0x8d8878, -8.35, 0.22, 6.9, 3.3, 0.3, 3.5);
-  box(0xc3bca7, -8.35, 2.1, 6.9, 2.45, 3.5, 2.7);
-  box(0xb4ad9a, -8.35, 4.0, 6.9, 3.05, 0.28, 3.15);
-  for (let y = 0.8; y <= 3.8; y += 0.7) box(0x999381, -8.35, y, 5.5, 2.5, 0.05, 0.03);
-  for (let y = 0.8; y <= 3.8; y += 0.7) box(0x999381, -9.6, y, 6.9, 0.03, 0.05, 2.5);
-  box(0x535b59, -8.35, 6.6, 6.9, 3.1, 2.8, 3.2);
-  box(0x404a4c, -8.35, 8.15, 6.9, 3.45, 0.35, 3.55);
-  box(0x515e60, -8.35, 9.45, 6.9, 3.0, 2.2, 3.1);
-  for (const x of [-9.65, -8.8, -7.95, -7.1]) window(x, 9.45, 8.5, 0.65, 1.1, 0);
-  for (const z of [5.65, 6.5, 7.35, 8.2]) window(-6.85, 9.45, z, 0.65, 1.1, Math.PI / 2);
-  box(0xd8d5ca, -8.35, 10.68, 6.9, 3.35, 0.16, 3.45);
-  for (const x of [-9.8, -6.9]) box(0x6f7773, x, 4.8, 6.9, 0.12, 1.6, 0.12);
-  box(0xc7c5b8, -8.35, 5.55, 6.9, 3.45, 0.16, 3.5);
-  box(0x4e5655, -8.35, 12.0, 6.9, 0.12, 2.4, 0.12);
-  box(0x4e5655, -8.35, 13.0, 6.9, 0.5, 0.08, 0.5);
-  for (const x of [-9.55, -7.15]) {
-    box(0x606966, x, 12.9, 6.9, 0.08, 1.7, 0.08);
-    box(0x606966, -8.35, 12.9, x === -9.55 ? 5.7 : 8.1, 2.5, 0.08, 0.08);
-  }
-  box(0x555e5b, -8.35, 13.85, 6.9, 3.3, 0.16, 3.5);
-  box(0xc6c0aa, -8.35, 4.15, 5.15, 1.8, 0.12, 0.7);
-  for (const x of [-9.8, -6.9]) box(0x7b817b, x, 2.0, 5.15, 0.16, 4.0, 0.16);
-
-  const planeX = 7.4;
-  const planeZ = 0.25;
-  box(0xf0eee4, planeX, 1.68, planeZ, 9.1, 1.02, 1.0);
-  const fuselage = solid(new THREE.CylinderGeometry(0.52, 0.58, 8.8, 16), 0xf0eee4, planeX, 1.68, planeZ);
-  fuselage.rotation.z = Math.PI / 2;
-  const nose = solid(new THREE.ConeGeometry(0.52, 1.5, 16), 0xd9ded8, planeX + 5.05, 1.68, planeZ);
-  nose.rotation.z = -Math.PI / 2;
-  box(0xd9ded8, planeX - 4.65, 1.72, planeZ, 0.95, 0.75, 0.84);
-  box(0x566873, planeX + 4.18, 1.96, planeZ, 0.12, 0.3, 0.66);
-  box(0x5b6870, planeX + 4.0, 2.34, planeZ, 0.65, 0.1, 0.72);
-  box(0xf0eee4, planeX, 1.64, planeZ, 2.2, 0.14, 8.6);
-  box(0xd5dbd5, planeX, 1.67, planeZ, 2.0, 0.035, 8.35);
-  for (const z of [-3.55, 4.05]) {
-    box(0xe6e5dc, planeX - 3.15, 1.69, z, 2.0, 0.14, 2.2);
-    box(0x56636a, planeX - 3.14, 1.78, z, 1.85, 0.05, 0.2);
-  }
-  for (let x = planeX - 3.6; x <= planeX + 3.5; x += 0.62) {
-    box(0x4d6972, x, 1.96, planeZ + 0.53, 0.28, 0.24, 0.045);
-    box(0x4d6972, x, 1.96, planeZ - 0.53, 0.28, 0.24, 0.045);
-    box(0xe3e0d4, x + 0.18, 1.96, planeZ + 0.56, 0.035, 0.29, 0.035);
-  }
-  box(0xc34536, planeX - 0.5, 2.25, planeZ + 0.55, 5.0, 0.16, 0.035);
-  box(0xc34536, planeX - 0.5, 2.25, planeZ - 0.55, 5.0, 0.16, 0.035);
-  for (const z of [-2.55, 2.95]) {
-    const engine = solid(new THREE.CylinderGeometry(0.42, 0.42, 1.65, 12), 0x777f7e, planeX - 0.3, 1.3, z);
-    engine.rotation.z = Math.PI / 2;
-    for (const dx of [-1.22, 0.68]) box(0x606864, planeX + dx, 1.3, z, 0.12, 0.67, 0.67);
-    const spinner = solid(new THREE.CylinderGeometry(0.12, 0.19, 0.35, 10), 0xb9b9ad, planeX + 1.0, 1.3, z);
-    spinner.rotation.z = Math.PI / 2;
-    box(0x343936, planeX + 1.24, 1.3, z, 0.1, 1.35, 0.08);
-    box(0x343936, planeX + 1.24, 1.3, z, 0.1, 0.08, 1.35);
-  }
-  for (const z of [-1.7, 2.2]) {
-    box(0x53544e, planeX - 1.5, 0.75, z, 0.12, 1.3, 0.12);
-    solid(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 12), 0x343633, planeX - 1.5, 0.2, z);
-  }
-  box(0x55564f, planeX + 3.4, 0.72, planeZ, 0.12, 1.2, 0.12);
-  solid(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 12), 0x343633, planeX + 3.4, 0.2, planeZ);
-  for (const [x, z] of [[planeX - 1.3, planeZ], [planeX + 5.8, planeZ], [planeX, planeZ + 4.3]] as const) {
-    box(0xc54d37, x, 0.5, z, 0.22, 0.5, 0.22);
-    box(0xe0d6b7, x, 0.8, z, 0.3, 0.12, 0.3);
-  }
-
-  pole(kit, 20.6, 3.1, 4.3);
-  box(0x3f4843, 20.6, 4.2, 3.1, 0.08, 0.08, 0.08);
-  for (let i = 0; i < 7; i++) {
-    const y = 4.0 - i * 0.17;
-    const z = 3.1 + (i % 2 ? 0.9 : 0.15);
-    box(i % 2 ? 0xe7e2ca : 0xb94a38, 20.6, y, z, 0.12, 0.17, 0.95);
-  }
-  for (const x of [-21.8, -17.8, 17.8, 21.8]) {
-    box(0x77786b, x, 0.48, 2.5, 0.16, 0.9, 0.16);
-    box(0xe5cf8c, x, 0.98, 2.5, 0.3, 0.24, 0.3);
-    box(0x494c45, x, 1.12, 2.5, 0.4, 0.06, 0.4);
-  }
-  for (const x of [-22.4, 22.4]) {
-    box(0x61635a, x, 0.25, 0, 0.12, 0.4, 6.4);
-    for (const z of [-2.2, 0.0, 2.2]) box(0xebe4d0, x, 0.48, z, 0.22, 0.28, 0.22);
-  }
-
-  pole(kit, 6.8, 9.8, 2.2, 0x8a8880);
-  box(0x343a36, 6.8, 2.31, 9.8, 0.18, 0.12, 0.18);
-  for (const x of [-5.5, 4.6, 11.0, 18.8]) {
-    box(0x77786c, x, 0.78, 4.0, 0.14, 1.5, 0.14);
-    box(0xf0d88d, x, 1.62, 4.0, 0.28, 0.32, 0.28);
-    box(0x484b45, x, 1.8, 4.0, 0.34, 0.06, 0.34);
-  }
+  green.finish(kit);
 }

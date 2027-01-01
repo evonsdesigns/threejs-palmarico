@@ -153,6 +153,25 @@ export class Foliage {
     }
   }
 
+  /** Everything in one shape, with the colours painted on. */
+  shape(): THREE.BufferGeometry {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const colors: number[] = [];
+    const paint = new THREE.Color();
+    for (const [color, shape] of this.shapes) {
+      paint.setHex(color);
+      for (const value of shape.positions) positions.push(value);
+      for (const value of shape.normals) normals.push(value);
+      for (let i = 0; i < shape.positions.length; i += 3) colors.push(paint.r, paint.g, paint.b);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    return geometry;
+  }
+
   finish(kit: Kit, size = 1) {
     for (const [color, { positions, normals }] of this.shapes) {
       const geometry = new THREE.BufferGeometry();

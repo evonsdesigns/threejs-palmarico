@@ -51,9 +51,9 @@
 .game-menu__summary ul { margin: 0; padding-left: 16px; }
 .game-menu__body > .game-menu__check { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .game-menu p { margin: 0 0 6px; }
-.game-menu button { border: 2px ridge #ad9c78; background: #4a4035; color: #f0dfb6; cursor: pointer; font: inherit; padding: 3px 6px; }
-.game-menu button:disabled { opacity: .5; cursor: default; }
-.game-menu button:focus-visible, .game-menu input:focus-visible { outline: 2px solid white; }
+.game-menu:where(:not(.game-menu--desk)) button { border: 2px ridge #ad9c78; background: #4a4035; color: #f0dfb6; cursor: pointer; font: inherit; padding: 3px 6px; }
+.game-menu:where(:not(.game-menu--desk)) button:disabled { opacity: .5; cursor: default; }
+.game-menu:where(:not(.game-menu--desk)) button:focus-visible, .game-menu:where(:not(.game-menu--desk)) input:focus-visible { outline: 2px solid white; }
 .game-menu__slot { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
 .game-menu__slot span { flex: 1; min-width: 0; }
 .game-menu__slot small { display: block; color: #baad93; overflow-wrap: anywhere; }

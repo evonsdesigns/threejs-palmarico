@@ -47,7 +47,8 @@ import { createCondemnedMark, animateConstruction, createConstructionSite, setCo
 import { WorkLights } from "./work-lights";
 import { GroundTiles } from "./ground-tiles";
 import { ShipLoading } from "./ship-loading";
-import { DockStock } from "./dock-stock";
+import { mealsProduced } from "../logic/food";
+import { DockStock, harvestCrates } from "./dock-stock";
 import { Carts } from "./carts";
 import { Freighters } from "./ships";
 import { Smoke } from "./smoke";
@@ -501,7 +502,8 @@ class GameScene {
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.gunboats.update(simulationDelta);
     if (this.ready && this.dockStock.update(game.getSnapshot(), (index) => this.placedModels[index], (id) => this.freighters.callersAt(id),
-      { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z })) this.renderer.shadowMap.needsUpdate = true;
+      { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z },
+      this.harvestAt)) this.renderer.shadowMap.needsUpdate = true;
     if (this.ready) this.shipLoading.update(simulationDelta, game.getSnapshot());
     this.cargoPlanes.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
     this.touristWalkers.update(simulationDelta);
@@ -857,6 +859,7 @@ class GameScene {
     group.traverse((child) => {
       // Shared parts (work lights) outlive any one building.
       if (child instanceof THREE.Mesh && !child.userData.shared) {
+        if (child instanceof THREE.InstancedMesh) child.dispose();
         if (!child.userData.sharedGeometry) child.geometry.dispose();
         const materials = Array.isArray(child.material) ? child.material : [child.material];
         materials.forEach((material) => material.dispose());
@@ -1901,6 +1904,14 @@ class GameScene {
     }
     this.fieldTiles = claimed;
     queueMicrotask(() => { if (!this.restoring) game.setFieldTrees(wooded); });
+  };
+
+  /** What stands in a farm's yard: the month's food, which the town carries off as the month goes by, and loads for the Dock until their cart comes. */
+  private readonly harvestAt = (index: number) => {
+    const { placed, inventories, foodStocks, buildingProductivity } = game.getSnapshot();
+    const building = placed[index];
+    const meals = (foodStocks[building.id] ?? 0) + mealsProduced(building, buildingProductivity[index] ?? 0) * (1 - game.monthFraction);
+    return harvestCrates(building.crop ?? "corn", meals, inventories[building.id] ?? {}, this.carts.waitingAt(building.id));
   };
 
   private plantable(tileX: number, tileZ: number) {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { GameSnapshot } from "../logic/game";
 import { commodityLabels, type Commodity, type Stock } from "../logic/inventory";
 import { createCartLoad } from "./cart-loads";
@@ -6,7 +7,8 @@ import { createCartLoad } from "./cart-loads";
 /**
  * Goods waiting for export, stacked on each Dock's loading yards: one crate a load, three
  * high, grouped by good. Every crate is labelled, and the front stack of each good has its
- * top crate open with the goods showing.
+ * top crate open with the goods showing. A farm's harvest stands in its yard the same way
+ * until it is hauled off, two high with every stack open.
  */
 export const crateSize = 1.1;
 const spacing = 1.22;
@@ -23,13 +25,18 @@ function grid(x0: number, columns: number, z0: number, rows: number) {
   return Array.from({ length: rows * columns }, (_, i) => ({ x: x0 + (i % columns) * spacing, z: z0 - Math.floor(i / columns) * spacing }));
 }
 
+interface Yard { spots: readonly { x: number; z: number }[]; ground: number; high: number; open: "front" | "all" }
+const dockYard: Yard = { spots: yardSpots, ground: yardHeight, high: stackHeight, open: "front" };
+/** Along the farm's front fence, clear of the gate. */
+export const farmYard: Yard = { spots: grid(1.3, 5, 4.95, 1), ground: 0.08, high: 2, open: "all" };
+
 export interface StackPlan { good: Commodity; crates: number; open: boolean; x: number; z: number }
 
 /**
  * Which stacks stand where for a stock of goods, biggest piles first. `toward` is the way to
  * the viewer in the dock's frame: open crates go on the near side, where nothing hides them.
  */
-export function planStacks(stock: Stock, toward: { x: number; z: number } = { x: 0, z: 1 }): StackPlan[] {
+export function planStacks(stock: Stock, toward: { x: number; z: number } = { x: 0, z: 1 }, { spots: yardSpots, high, open }: Yard = dockYard): StackPlan[] {
   const piles = (Object.entries(stock) as [Commodity, number][])
     // A part load still fills a crate once there is a fair amount in it.
     .map(([good, loads]) => ({ good, crates: loads >= 0.25 ? Math.max(1, Math.round(loads)) : 0 }))
@@ -37,9 +44,9 @@ export function planStacks(stock: Stock, toward: { x: number; z: number } = { x:
     .sort((a, b) => b.crates - a.crates || a.good.localeCompare(b.good));
   const stacks: StackPlan[] = [];
   // Every good's front stack goes along the front rows, where it can be seen; the rest fill in behind.
-  for (const pile of piles) stacks.push({ good: pile.good, crates: Math.min(stackHeight, pile.crates), open: true, x: 0, z: 0 });
+  for (const pile of piles) stacks.push({ good: pile.good, crates: Math.min(high, pile.crates), open: true, x: 0, z: 0 });
   for (const pile of piles) {
-    for (let left = pile.crates - stackHeight; left > 0; left -= stackHeight) stacks.push({ good: pile.good, crates: Math.min(stackHeight, left), open: false, x: 0, z: 0 });
+    for (let left = pile.crates - high; left > 0; left -= high) stacks.push({ good: pile.good, crates: Math.min(high, left), open: open === "all", x: 0, z: 0 });
   }
   // Fill one yard before the other, keeping the ground nearest the pier's foot; then stand the
   // stacks in those spots nearest first, so the open ones face the viewer and the tall ones back them.
@@ -89,7 +96,12 @@ export class DockLedger {
 }
 
 const box = new THREE.BoxGeometry(crateSize, crateSize, crateSize);
-const board = new THREE.BoxGeometry(1, 1, 1);
+const openHeight = crateSize * 0.72;
+const openSides = mergeGeometries([-1, 1].flatMap((side) => [
+  new THREE.BoxGeometry(crateSize, openHeight, 0.07).translate(0, openHeight / 2, side * (crateSize / 2 - 0.035)),
+  new THREE.BoxGeometry(0.07, openHeight, crateSize - 0.14).translate(side * (crateSize / 2 - 0.035), openHeight / 2, 0),
+]))!;
+const openFloor = new THREE.BoxGeometry(crateSize - 0.1, 0.05, crateSize - 0.1).translate(0, openHeight * 0.45, 0);
 const darkWood = new THREE.MeshStandardMaterial({ color: 0x6d4e2e, roughness: 0.95 });
 const lid = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 });
 const sides = new Map<Commodity, THREE.MeshStandardMaterial>();
@@ -161,22 +173,13 @@ function openCrate(good: Commodity) {
   const crate = new THREE.Group();
   crate.name = "open-crate";
   crate.userData.good = good;
-  const height = crateSize * 0.72;
-  const panel = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material) => {
-    const mesh = new THREE.Mesh(board, material);
-    mesh.scale.set(w, h, d);
-    mesh.position.set(x, y, z);
+  for (const [shape, material] of [[openSides, sideMaterial(good)], [openFloor, darkWood]] as const) {
+    const mesh = new THREE.Mesh(shape, material);
     mesh.castShadow = mesh.receiveShadow = true;
     crate.add(mesh);
-  };
-  const half = crateSize / 2;
-  for (const side of [-1, 1]) {
-    panel(crateSize, height, 0.07, 0, height / 2, side * (half - 0.035), sideMaterial(good));
-    panel(0.07, height, crateSize - 0.14, side * (half - 0.035), height / 2, 0, sideMaterial(good));
   }
-  panel(crateSize - 0.1, 0.05, crateSize - 0.1, 0, height * 0.45, 0, darkWood);
   const goods = createCartLoad(good);
-  goods.position.y = height * 0.48;
+  goods.position.y = openHeight * 0.48;
   goods.scale.setScalar(0.92);
   crate.add(goods);
   return crate;
@@ -195,19 +198,19 @@ export function createCrate(good: Commodity): THREE.Object3D {
   return crate;
 }
 
-/** The crates for one stock of goods, in the dock's own frame. */
-export function buildCrates(stock: Stock, toward?: { x: number; z: number }): THREE.Group {
+/** The crates for one stock of goods, in the building's own frame. */
+export function buildCrates(stock: Stock, toward?: { x: number; z: number }, yard: Yard = dockYard): THREE.Group {
   const group = new THREE.Group();
   if (!lid.map) lid.map = crateTexture(null);
   if (!lid.map) lid.color.setHex(0xa97f4e);
   const closed = new Map<Commodity, THREE.Matrix4[]>();
   const place = new THREE.Object3D();
-  planStacks(stock, toward).forEach((stack, spot) => {
+  planStacks(stock, toward, yard).forEach((stack, spot) => {
     // Set down by hand, so never quite square.
     const nudge = (salt: number) => Math.abs(Math.sin((spot + 1) * 12.9898 + salt * 78.233) * 43758.5453) % 1 - 0.5;
     const solid = stack.crates - (stack.open ? 1 : 0);
     for (let level = 0; level < solid; level++) {
-      place.position.set(stack.x + nudge(level) * 0.07, yardHeight + (level + 0.5) * crateSize, stack.z + nudge(level + 5) * 0.07);
+      place.position.set(stack.x + nudge(level) * 0.07, yard.ground + (level + 0.5) * crateSize, stack.z + nudge(level + 5) * 0.07);
       place.rotation.y = nudge(level + 9) * 0.12;
       place.updateMatrix();
       if (!closed.has(stack.good)) closed.set(stack.good, []);
@@ -215,7 +218,7 @@ export function buildCrates(stock: Stock, toward?: { x: number; z: number }): TH
     }
     if (stack.open) {
       const crate = openCrate(stack.good);
-      crate.position.set(stack.x, yardHeight + solid * crateSize, stack.z);
+      crate.position.set(stack.x, yard.ground + solid * crateSize, stack.z);
       crate.rotation.y = nudge(3) * 0.12;
       group.add(crate);
     }
@@ -231,7 +234,25 @@ export function buildCrates(stock: Stock, toward?: { x: number; z: number }): TH
   return group;
 }
 
-/** Keeps every Dock's crates in step with its stock. */
+/** Meals in a crate kept for the island's own table. */
+export const mealsPerCrate = 6;
+/**
+ * Crates in a farm's yard: food the town has yet to collect, and loads for the Dock, of which
+ * even a small one is worth a crate.
+ */
+export function harvestCrates(crop: Commodity, meals: number, ...loads: Stock[]): Stock {
+  const crates: Stock = {};
+  const goods = new Set(loads.flatMap((stock) => Object.keys(stock) as Commodity[]));
+  for (const good of goods) {
+    const sum = loads.reduce((total, stock) => total + (stock[good] ?? 0), 0);
+    if (sum > 0.02) crates[good] = Math.max(1, Math.round(sum));
+  }
+  const kept = Math.round(meals / mealsPerCrate);
+  if (kept) crates[crop] = (crates[crop] ?? 0) + kept;
+  return crates;
+}
+
+/** Keeps the crates on every Dock and farm in step with its stock. */
 export class DockStock {
   private readonly docks = new Map<number, { group: THREE.Group; key: string; ledger: DockLedger }>();
   private readonly scene: THREE.Scene;
@@ -240,28 +261,31 @@ export class DockStock {
     this.scene = scene;
   }
 
-  /** `modelAt` gives a placed building's model and `view` the horizontal way to the camera. Returns whether anything changed (for the shadow map). */
-  update(state: Pick<GameSnapshot, "placed" | "inventories">, modelAt: (index: number) => THREE.Object3D | undefined, callersAt: (dockId: number) => Caller[], view: { x: number; z: number } = { x: 0, z: 1 }): boolean {
+  /** `modelAt` gives a placed building's model, `view` the horizontal way to the camera and `harvestAt` the crates in a farm's yard. Returns whether anything changed (for the shadow map). */
+  update(state: Pick<GameSnapshot, "placed" | "inventories">, modelAt: (index: number) => THREE.Object3D | undefined, callersAt: (dockId: number) => Caller[], view: { x: number; z: number } = { x: 0, z: 1 },
+    harvestAt: (index: number) => Stock = (index) => state.inventories[state.placed[index].id] ?? {}): boolean {
     let changed = false;
     const present = new Set<number>();
     state.placed.forEach((building, index) => {
-      if (building.type !== "dock" || building.underConstruction || building.demolishing) return;
+      if (building.type !== "dock" && building.type !== "farm" || building.underConstruction || building.demolishing) return;
       const model = modelAt(index);
       if (!model) return;
       present.add(building.id);
       const stock = state.inventories[building.id] ?? {};
       let dock = this.docks.get(building.id);
       if (!dock) this.docks.set(building.id, dock = { group: new THREE.Group(), key: "", ledger: new DockLedger() });
-      const shown = dock.ledger.standing(stock, callersAt(building.id));
+      const yard = building.type === "farm" ? farmYard : dockYard;
+      const shown = building.type === "farm" ? harvestAt(index) : dock.ledger.standing(stock, callersAt(building.id));
       // The view turned into the dock's frame, to the nearest eighth so small camera moves change nothing.
       const angle = Math.round((Math.atan2(view.x, view.z) - model.rotation.y) / (Math.PI / 4)) * Math.PI / 4;
       const toward = { x: Math.sin(angle), z: Math.cos(angle) };
-      const key = `${Math.round(angle / (Math.PI / 4)) & 7}:` + planStacks(shown).map((stack) => `${stack.good}${stack.crates}`).join() + `@${model.position.toArray()},${model.rotation.y}`;
+      const key = `${Math.round(angle / (Math.PI / 4)) & 7}:` + planStacks(shown, undefined, yard).map((stack) => `${stack.good}${stack.crates}`).join() + `@${model.position.toArray()},${model.rotation.y}`;
       if (key === dock.key) return;
       dock.key = key;
-      changed = true;
+      // Farm crates come and go all month; their shadows can wait for the sun to move.
+      if (yard === dockYard) changed = true;
       this.discard(dock.group);
-      dock.group = buildCrates(shown, toward);
+      dock.group = buildCrates(shown, toward, yard);
       dock.group.position.copy(model.position);
       dock.group.rotation.copy(model.rotation);
       this.scene.add(dock.group);

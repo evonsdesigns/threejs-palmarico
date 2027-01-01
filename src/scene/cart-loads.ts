@@ -1,5 +1,8 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Commodity } from "../logic/inventory";
+import { bananaHand, pineappleFruit } from "./models/crop-plants";
+import { at, Foliage } from "./models/foliage";
 
 /**
  * What a handcart is carrying, modelled after the good itself: logs, planks, sacks, fruit,
@@ -13,15 +16,10 @@ function geometry(key: string, make: () => THREE.BufferGeometry) {
   if (!found) geometries.set(key, found = make());
   return found;
 }
-const materials = new Map<number, THREE.MeshStandardMaterial>();
-function material(color: number, metalness = 0, roughness = 0.85) {
-  const key = color * 10 + Math.round(metalness * 9);
-  let found = materials.get(key);
-  if (!found) materials.set(key, found = new THREE.MeshStandardMaterial({ color, metalness, roughness }));
-  return found;
-}
-
 type Builder = (add: (shape: THREE.BufferGeometry, color: number, x: number, y: number, z: number, options?: { rx?: number; ry?: number; rz?: number; scale?: [number, number, number]; metal?: number }) => void) => void;
+
+/** Stands in for a colour where the shape brings its own. */
+const painted = -1;
 
 const shapes = {
   log: () => geometry("log", () => new THREE.CylinderGeometry(0.13, 0.14, 1.05, 9)),
@@ -31,7 +29,6 @@ const shapes = {
   cob: () => geometry("cob", () => new THREE.CapsuleGeometry(0.05, 0.22, 3, 6)),
   stalk: () => geometry("stalk", () => new THREE.CylinderGeometry(0.03, 0.035, 1.0, 5)),
   leaf: () => geometry("leaf", () => new THREE.BoxGeometry(0.3, 0.04, 0.42)),
-  crown: () => geometry("crown", () => new THREE.ConeGeometry(0.06, 0.16, 5)),
   rock: () => geometry("rock", () => new THREE.DodecahedronGeometry(0.15, 0)),
   nugget: () => geometry("nugget", () => new THREE.DodecahedronGeometry(0.06, 0)),
   barrel: () => geometry("barrel", () => new THREE.CylinderGeometry(0.17, 0.17, 0.4, 12)),
@@ -40,11 +37,32 @@ const shapes = {
   crate: () => geometry("crate", () => new THREE.BoxGeometry(0.7, 0.18, 0.85)),
   can: () => geometry("can", () => new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8)),
   fish: () => geometry("fish", () => new THREE.SphereGeometry(0.06, 8, 6)),
+  /** Fruit with its colours painted on, so drawn in white. */
+  hand: (ripe: boolean) => geometry(`hand-${ripe}`, () => {
+    const foliage = new Foliage();
+    const shades = ripe ? [0xe9cf45, 0xf0da5e, 0xdcbd38] : [0x9db845, 0xb0c552, 0x8fab3c];
+    for (const [y, reach] of [[0.05, 0.19], [0.1, 0.15]]) bananaHand(foliage, shades, at(0, y, -0.06), reach, 6, Math.PI / 2, 2.1, 0.03);
+    foliage.stem(0x6a5a32, [at(0, 0, -0.06), at(0, 0.16, -0.06)], 0.035, 0.025, 5);
+    return foliage.shape();
+  }),
+  pineapple: () => geometry("pineapple", () => {
+    const foliage = new Foliage();
+    pineappleFruit(foliage, true, at(0, 0, 0), 0.27, 0.1);
+    return foliage.shape();
+  }),
+  papaya: (ripe: boolean) => geometry(`papaya-${ripe}`, () => {
+    const foliage = new Foliage();
+    const skin = ripe ? 0xe8a03c : 0xa9b04a;
+    foliage.stem(skin, [at(0, 0, -0.17), at(0, 0, -0.06)], 0.025, 0.07, 8);
+    foliage.stem(ripe ? 0xe58d35 : 0xc9ac45, [at(0, 0, -0.06), at(0, 0, 0.08)], 0.07, 0.092, 8);
+    foliage.stem(ripe ? 0xe0782f : 0xdda23e, [at(0, 0, 0.08), at(0, 0, 0.17)], 0.092, 0.015, 8);
+    return foliage.shape();
+  }),
   slab: () => geometry("slab", () => new THREE.BoxGeometry(1, 1, 1)),
 };
 
 /** Fruit and sacks heaped in rows, with a little jitter so the pile looks loose. */
-function heap(add: Parameters<Builder>[0], shape: THREE.BufferGeometry, colors: number[], spacing: number, layers: number, scale: [number, number, number] = [1, 1, 1], crown?: number, lying = false) {
+function heap(add: Parameters<Builder>[0], shape: THREE.BufferGeometry, colors: number[], spacing: number, layers: number, scale: [number, number, number] = [1, 1, 1], lying = false) {
   let n = 0;
   for (let layer = 0; layer < layers; layer++) {
     const across = Math.max(1, Math.floor(0.7 / spacing) - layer);
@@ -55,9 +73,8 @@ function heap(add: Parameters<Builder>[0], shape: THREE.BufferGeometry, colors: 
         const x = (i - (across - 1) / 2) * spacing + jitter;
         const z = (j - (along - 1) / 2) * spacing - jitter;
         const y = spacing * 0.45 * scale[1] + layer * spacing * 0.75 * scale[1];
-        // Cobs and bananas lie on their sides, every which way.
+        // Cobs lie on their sides, every which way.
         add(shape, colors[n % colors.length], x, y, z, lying ? { scale, rx: Math.PI / 2, rz: n * 0.9 } : { scale, ry: n });
-        if (crown !== undefined) add(shapes.crown(), crown, x, y + spacing * 0.5 * scale[1], z);
       }
     }
   }
@@ -86,10 +103,17 @@ const builders: Record<Commodity, Builder> = {
     for (let layer = 0; layer < 3; layer++) for (const z of [-0.22, 0.22]) add(shapes.leaf(), layer % 2 ? 0x7a5a32 : 0x8a6a3a, 0, 0.04 + layer * 0.1, z, { scale: [2.2, 2.2, 1], ry: layer * 0.2 });
   },
   coffee: (add) => heap(add, shapes.sack(), [0xa5875a, 0x9a7b4f], 0.34, 2, [0.92, 0.62, 0.98]),
-  corn: (add) => heap(add, shapes.cob(), [0xe2c052, 0xd8b13c, 0x9bb15a], 0.14, 3, [1, 1, 1], undefined, true),
-  bananas: (add) => heap(add, shapes.cob(), [0xe8d34a, 0xb9c64a, 0xe1cc3c], 0.13, 3, [1.2, 1, 1.1], undefined, true),
-  pineapple: (add) => heap(add, shapes.ball(), [0xd8a33c, 0xc8922e], 0.22, 2, [1, 1.4, 1], 0x3f7a3a),
-  papaya: (add) => heap(add, shapes.ball(), [0xe08a3c, 0x9eae4a, 0xe8a04a], 0.22, 2, [1, 0.85, 1.5]),
+  corn: (add) => heap(add, shapes.cob(), [0xe2c052, 0xd8b13c, 0x9bb15a], 0.14, 3, [1, 1, 1], true),
+  bananas: (add) => {
+    for (let i = 0; i < 12; i++) add(shapes.hand(i % 5 !== 0), painted, ((i % 3) - 1) * 0.25, 0.02 + Math.floor(i / 9) * 0.12 + (i % 2) * 0.03, i < 9 ? (Math.floor(i / 3) - 1) * 0.28 : 0.05, { ry: i * 2.2 });
+  },
+  pineapple: (add) => {
+    for (let i = 0; i < 9; i++) add(shapes.pineapple(), painted, ((i % 3) - 1) * 0.25, 0.01, (Math.floor(i / 3) - 1) * 0.29, { ry: i * 1.7, rx: Math.sin(i * 3) * 0.15 });
+  },
+  papaya: (add) => {
+    for (let i = 0; i < 9; i++) add(shapes.papaya(i % 3 !== 1), painted, ((i % 3) - 1) * 0.24, 0.09, (Math.floor(i / 3) - 1) * 0.3, { ry: i % 2 ? 0.25 : Math.PI - 0.2 });
+    for (let i = 0; i < 4; i++) add(shapes.papaya(i !== 2), painted, (i % 2 - 0.5) * 0.26, 0.24, (Math.floor(i / 2) - 0.5) * 0.34, { ry: 1.2 + i });
+  },
   fish: (add) => {
     add(shapes.crate(), 0x8a6a48, 0, 0.09, 0);
     for (let i = 0; i < 8; i++) add(shapes.fish(), i % 2 ? 0x9fb7c2 : 0xb7c8cf, ((i % 4) - 1.5) * 0.15, 0.2, (Math.floor(i / 4) - 0.5) * 0.3, { scale: [0.8, 0.7, 3.2], ry: (i % 3 - 1) * 0.2 });
@@ -166,19 +190,46 @@ const builders: Record<Commodity, Builder> = {
   },
 };
 
+/** Every good's load joined into one shape for its plain parts and one for its metal ones, painted in their colours. */
+const joined = new Map<Commodity, { geometry: THREE.BufferGeometry; metal: boolean }[]>();
+function loadShapes(good: Commodity) {
+  let shapes = joined.get(good);
+  if (shapes) return shapes;
+  const parts = { plain: [] as THREE.BufferGeometry[], metal: [] as THREE.BufferGeometry[] };
+  const place = new THREE.Object3D();
+  const paint = new THREE.Color();
+  (builders[good] ?? builders.coffee)((shape, color, x, y, z, options = {}) => {
+    place.position.set(x, y, z);
+    place.rotation.set(options.rx ?? 0, options.ry ?? 0, options.rz ?? 0);
+    place.scale.set(...(options.scale ?? [1, 1, 1]));
+    place.updateMatrix();
+    const part = shape.index ? shape.toNonIndexed() : shape.clone();
+    part.deleteAttribute("uv");
+    part.applyMatrix4(place.matrix);
+    if (color !== painted) {
+      paint.setHex(color);
+      part.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: part.attributes.position.count }, () => [paint.r, paint.g, paint.b]).flat(), 3));
+    }
+    parts[options.metal ? "metal" : "plain"].push(part);
+  });
+  shapes = (["plain", "metal"] as const).filter((kind) => parts[kind].length).map((kind) => ({ geometry: mergeGeometries(parts[kind])!, metal: kind === "metal" }));
+  joined.set(good, shapes);
+  return shapes;
+}
+const surfaces = {
+  plain: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 }),
+  metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.4 }),
+};
+
 /** The load for a handcart carrying `good`, named "load". */
 export function createCartLoad(good: Commodity): THREE.Group {
   const group = new THREE.Group();
   group.name = "load";
   group.userData.good = good;
-  const build = builders[good] ?? builders.coffee;
-  build((shape, color, x, y, z, options = {}) => {
-    const mesh = new THREE.Mesh(shape, material(color, options.metal ?? 0, options.metal ? 0.4 : 0.85));
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(options.rx ?? 0, options.ry ?? 0, options.rz ?? 0);
-    if (options.scale) mesh.scale.set(...options.scale);
+  for (const { geometry, metal } of loadShapes(good)) {
+    const mesh = new THREE.Mesh(geometry, metal ? surfaces.metal : surfaces.plain);
     mesh.castShadow = true;
     group.add(mesh);
-  });
+  }
   return group;
 }
