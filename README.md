@@ -237,7 +237,8 @@ and G and C toggle the grids. Shortcuts are ignored while typing or while a popu
 
 **Landscaping.** Flowers, hedges, shrubs, shade trees and palms sit in the Landscape menu.
 They cost little, go in at once, need no upkeep, let people walk through and give way to any
-building placed over them. Each adds a little beauty, less and less as planting spreads.
+building placed over them. Each comes in three plantings of tropical kinds (hibiscus, croton,
+ginger, bougainvillea, flamboyant). Each adds a little beauty, less and less as planting spreads.
 
 **Names.** Click a citizen's name to change it. Press **N** (or **Name a place** in the View
 panel) to name the spot in the middle of the view; click a place name to change it, or clear

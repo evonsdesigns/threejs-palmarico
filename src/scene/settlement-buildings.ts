@@ -1,3 +1,4 @@
+import { isPlant } from "../logic/landscaping";
 import * as THREE from "three";
 import type { BuildingType, FarmCrop } from "../logic/game";
 import { createKit, type Kit } from "./models/kit";
@@ -73,7 +74,7 @@ import { buildMiniatureGolf } from "./models/miniature-golf";
 import { buildNaturePreserve } from "./models/nature-preserve";
 import { buildHotel } from "./models/hotel";
 import { buildLuxuryHotel } from "./models/luxury-hotel";
-import { buildFlowers, buildHedgerow, buildPalmTree, buildShadeTree, buildShrubs } from "./models/landscaping";
+import { buildFlowers, buildHedgerow, buildPalmTree, buildShadeTree, buildShrubs, plantKinds } from "./models/landscaping";
 import { buildSmallFountain } from "./models/small-fountain";
 import { buildLargeFountain } from "./models/large-fountain";
 import { buildStatue } from "./models/statue";
@@ -81,7 +82,7 @@ import { buildRoad } from "./models/road";
 
 export type SettlementBuildingType = Exclude<BuildingType, "palace">;
 
-const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => void> = {
+const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop, kind: number) => void> = {
   road: buildRoad,
   "house": buildHouse,
   "country-house": buildCountryHouse,
@@ -157,20 +158,24 @@ const builders: Record<SettlementBuildingType, (kit: Kit, crop: FarmCrop) => voi
   "small-fountain": buildSmallFountain,
   "large-fountain": buildLargeFountain,
   "statue": buildStatue,
-  "flowers": buildFlowers,
-  "hedgerow": buildHedgerow,
-  "shrubs": buildShrubs,
-  "shade-tree": buildShadeTree,
-  "palm-tree": buildPalmTree,
+  "flowers": (kit, _, kind) => buildFlowers(kit, kind),
+  "hedgerow": (kit, _, kind) => buildHedgerow(kit, kind),
+  "shrubs": (kit, _, kind) => buildShrubs(kit, kind),
+  "shade-tree": (kit, _, kind) => buildShadeTree(kit, kind),
+  "palm-tree": (kit, _, kind) => buildPalmTree(kit, kind),
 };
 
 /** Shacks come in four designs so a cluster of them never looks stamped out. */
 export const shackKinds = [buildShack, buildThatchShack, buildTinShack, buildPorchShack];
 
-/** `kind` picks among a building's designs (only shacks have more than one). */
+/** How many designs there are of a building; `kind` picks among them. */
+export function designsOf(type: BuildingType): number {
+  return type === "shack" ? shackKinds.length : isPlant(type) ? plantKinds : 1;
+}
+
 export function createSettlementBuilding(type: SettlementBuildingType, ghost = false, crop: FarmCrop = "corn", kind = 0): THREE.Group {
   const kit = createKit(ghost);
   if (type === "shack") shackKinds[kind % shackKinds.length](kit);
-  else builders[type](kit, crop);
+  else builders[type](kit, crop, kind % designsOf(type));
   return kit.finish();
 }

@@ -7,7 +7,7 @@ import { advanceGunboats, demandMet, demandText, newDemand, rentLost } from "../
 import { islandPlanting, isPlant, maxIslandPlanting, plantTypes } from "../src/logic/landscaping.ts";
 import { neighborhoodAtPoint } from "../src/logic/neighborhood.ts";
 import { Gunboats, patrolRing } from "../src/scene/gunboats.ts";
-import { createSettlementBuilding } from "../src/scene/settlement-buildings.ts";
+import { createSettlementBuilding, designsOf } from "../src/scene/settlement-buildings.ts";
 
 function island(options = {}) {
   const game = new GameState();
@@ -52,12 +52,18 @@ test("planting beautifies less and less the more there is", () => {
   assert.ok(near(4) > near(1) && near(400) <= 5);
 });
 
-test("every plant is drawn within its tile's neighbourhood", () => {
+test("every plant is drawn within its tile", () => {
   for (const type of plantTypes) {
     assert.ok(buildings.some((item) => item.id === type));
-    const bounds = new THREE.Box3().setFromObject(createSettlementBuilding(type));
-    assert.ok(bounds.max.y > 0.3 && bounds.min.y > -0.3, type);
-    assert.ok(Math.max(bounds.max.x, -bounds.min.x, bounds.max.z, -bounds.min.z) < 3.4, type);
+    for (let kind = 0; kind < designsOf(type); kind++) {
+      const model = createSettlementBuilding(type, false, "corn", kind);
+      const bounds = new THREE.Box3().setFromObject(model);
+      assert.ok(bounds.max.y > 0.3 && bounds.min.y > -0.3, type);
+      assert.ok(Math.max(bounds.max.x, -bounds.min.x, bounds.max.z, -bounds.min.z) <= 2.25, `${type} ${kind} spreads too wide`);
+      let triangles = 0;
+      model.traverse((part) => { if (part.isMesh) triangles += (part.geometry.index ?? part.geometry.attributes.position).count / 3 * (part.count ?? 1); });
+      assert.ok(triangles < 9000, `${type} takes ${triangles} triangles`);
+    }
   }
 });
 
