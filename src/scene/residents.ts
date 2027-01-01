@@ -1,7 +1,7 @@
 import { isPlant } from "../logic/landscaping";
 import * as THREE from "three";
 import { buildingFootprint, buildings, type BuildingType, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier, roadPreference } from "../logic/game";
-import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
+import { camouflage, camouflageBlotches, citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, outingNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
@@ -132,6 +132,41 @@ interface Resident {
   shifts: number;
 }
 
+/** Cloth printed with soft-edged blotches that run on unbroken where the pattern repeats. */
+function camouflageCloth() {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  const wave = (x: number, y: number, a: number, b: number, shift: number) => Math.sin(Math.PI * 2 * (a * x + b * y) + shift);
+  const shades = [camouflage, ...camouflageBlotches].map((color) => [color >> 16, color >> 8 & 255, color & 255]);
+  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+    const x = px / size;
+    const y = py / size;
+    const field = (shift: number) => wave(x, y, 1, 2, shift) + wave(x, y, 3, -1, shift * 2.3) + wave(x, y, -2, 3, shift * 3.7) + 0.6 * wave(x, y, 4, 3, shift * 5.1);
+    const shade = field(4.4) > 1.5 ? 3 : field(1.1) > 0.75 ? 1 : field(2.7) > 0.95 ? 2 : 0;
+    data.set([...shades[shade], 255], (py * size + px) * 4);
+  }
+  const map = new THREE.DataTexture(data, size, size);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.95 });
+}
+
+type Site = GameSnapshot["placed"][number];
+
+/** Whether a building still stands as it did, as far as walking round it goes. */
+const standsAsBefore = (old: Site, now: Site) => old === now || old.id === now.id && old.type === now.type
+  && old.x === now.x && old.z === now.z && old.rotation === now.rotation
+  && Boolean(old.underConstruction) === Boolean(now.underConstruction) && Boolean(old.demolishing) === Boolean(now.demolishing)
+  && old.upgrades?.length === now.upgrades?.length;
+
+/** Whether the town is laid out as it was, whatever else has changed about its buildings. */
+const sameLayout = (before: readonly Site[], after: readonly Site[]) => before === after
+  || before.length === after.length && before.every((old, index) => standsAsBefore(old, after[index]));
+
 export class Residents {
   private readonly scene: THREE.Scene;
   private randomSeed = 1959;
@@ -172,7 +207,6 @@ export class Residents {
   private readonly hereticTag = new THREE.MeshBasicMaterial({ color: 0xc98bdb });
   private readonly orderTag = new THREE.MeshBasicMaterial({ color: 0xe59a43 });
   private readonly policeUniform = new THREE.MeshStandardMaterial({ color: 0x315e86 });
-  private readonly soldierUniform = new THREE.MeshStandardMaterial({ color: 0x536844 });
   private readonly selection = new THREE.Mesh(
     new THREE.RingGeometry(0.75, 0.95, 24),
     new THREE.MeshBasicMaterial({ color: 0xffe399, side: THREE.DoubleSide, depthWrite: false }),
@@ -236,7 +270,8 @@ export class Residents {
   private readonly hatBand = new THREE.CylinderGeometry(0.19, 0.19, 0.045, 12);
   private readonly skin = citizenSkins.map((color) => new THREE.MeshStandardMaterial({ color }));
   private readonly clothes = new Map([...new Set([...citizenShirts, ...Object.values(citizenWorkShirts), ...outfitColors, plainTrousers])]
-    .map((color) => [color, new THREE.MeshStandardMaterial({ color })]));
+    .map((color) => [color, color === camouflage ? camouflageCloth() : new THREE.MeshStandardMaterial({ color })]));
+  private readonly soldierUniform = this.clothes.get(camouflage)!;
   private readonly trousers = this.clothes.get(plainTrousers)!;
   private readonly capDome = new THREE.SphereGeometry(0.235, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   private readonly capPeak = new THREE.CylinderGeometry(0.2, 0.2, 0.03, 12, 1, false, -Math.PI / 2, Math.PI);
@@ -366,16 +401,20 @@ export class Residents {
     this.syncSelection();
   }
 
-  /** Whether a saved route can be walked as it stands; otherwise a new one is found. */
-  private routeStillClear(from: GridTile, path: readonly GridTile[] | null): boolean {
-    if (!path) return false;
+  /** How many legs of a route can still be walked as they stand. */
+  private clearLegs(from: GridTile, path: readonly GridTile[]): number {
     let at = from;
-    for (const tile of path) {
+    for (const [leg, tile] of path.entries()) {
       const next = this.center(tile);
-      if (!this.clear(at, next)) return false;
+      if (!this.clear(at, next)) return leg;
       at = next;
     }
-    return true;
+    return path.length;
+  }
+
+  /** Whether a saved route can be walked as it stands; otherwise a new one is found. */
+  private routeStillClear(from: GridTile, path: readonly GridTile[] | null): boolean {
+    return path !== null && this.clearLegs(from, path) === path.length;
   }
 
   sync(state: GameSnapshot) {
@@ -388,7 +427,8 @@ export class Residents {
       && this.lastWorkExperienceMode === state.workExperienceMode
       && (this.lastConstructionSites === state.constructionSites || this.crewKey(state) === this.lastCrewKey)
       && ((state.lifeMode !== "families" && state.housingMode !== "market") || this.lastLifeMonth === currentMonthIndex(state))) return;
-    const changedBuildings = this.lastPlaced !== state.placed;
+    const changedBuildings = !this.lastPlaced || !sameLayout(this.lastPlaced, state.placed);
+    const lostWay = new Set<Resident>();
     if (changedBuildings) {
       if (this.lastPlaced) {
         const remap = buildingIndexRemap(this.lastPlaced, state.placed);
@@ -399,7 +439,10 @@ export class Residents {
             person.wait = 0;
           }
           person.inside = inside;
-          person.plan.service = remap(person.plan.service);
+          const service = remap(person.plan.service);
+          if (service !== person.plan.service && service === null) lostWay.add(person);
+          const { home, work, school = null, site = null, march = null } = person.plan;
+          person.plan = { ...person.plan, home: remap(home), work: remap(work), school: remap(school), site: remap(site), march: remap(march), service };
           if (person.visit) {
             const buildingIndex = remap(person.visit.buildingIndex);
             person.visit = buildingIndex === null ? null : { ...person.visit, buildingIndex };
@@ -409,10 +452,25 @@ export class Residents {
       this.reportedUnreachable.clear();
       this.townRoutes.clear();
       this.onUnreachable?.(null);
-      this.forgetWays();
+      const before = new Map(this.lastPlaced?.map((building, index) => [building.id, { building, bounds: this.bounds[index] }]));
+      const unchanged = new Map<number, WalkBounds>();
+      for (const building of state.placed) {
+        const old = before.get(building.id);
+        if (!old || !standsAsBefore(old.building, building)) continue;
+        unchanged.set(building.id, old.bounds);
+        before.delete(building.id);
+      }
+      // Only the ground around what was built, cleared or altered needs looking over again.
+      this.forgetWays(this.lastPlaced ? [...Array.from(before.values(), (old) => old.bounds),
+        ...state.placed.filter((building) => !unchanged.has(building.id)).map((building) => {
+          const lot = buildingFootprint(building);
+          return { minX: lot.minX * GRID_TILE_SIZE, maxX: (lot.minX + lot.sizeX) * GRID_TILE_SIZE, minZ: lot.minZ * GRID_TILE_SIZE, maxZ: (lot.minZ + lot.sizeZ) * GRID_TILE_SIZE };
+        })] : undefined);
       this.obstacles.clear();
       this.walls.clear();
-      this.bounds = state.placed.map((_, index) => {
+      this.bounds = state.placed.map((building, index) => {
+        const known = unchanged.get(building.id);
+        if (known) return known;
         const model = this.buildingModel(index);
         model.updateWorldMatrix(true, true);
         const box = new THREE.Box3().setFromObject(model);
@@ -484,7 +542,17 @@ export class Residents {
       this.people[index] = person;
       person.model.userData.citizenId = citizenId;
       const prisoner = state.prisoners.find((entry) => entry.citizenId === citizenId);
-      const routeChanged = changedBuildings || person.detained !== Boolean(prisoner)
+      // Something built or cleared elsewhere on the island turns nobody back who can still get through.
+      const interrupted = changedBuildings && (newcomer || lostWay.has(person) || person.beat.length > 0 || person.felling !== null || person.stepOut !== null);
+      if (changedBuildings && !interrupted && person.path) {
+        const legs = this.clearLegs(person.model.position, person.path);
+        if (legs < person.path.length) {
+          // Walk on as far as the way is clear, and look for a new one from there.
+          person.path = legs ? person.path.slice(0, legs) : null;
+          person.retreating = legs > 0;
+        }
+      }
+      const routeChanged = interrupted || person.detained !== Boolean(prisoner)
         || person.plan.home !== plan.home || person.plan.work !== plan.work || person.plan.school !== plan.school
         || (person.plan.site ?? null) !== (plan.site ?? null) || (person.plan.march ?? null) !== (plan.march ?? null);
       // Called out to march: walk off the job rather than finishing the shift.
@@ -1772,12 +1840,24 @@ export class Residents {
 
   private spend = (tiles: number) => { this.routeTiles -= tiles; };
 
-  private forgetWays() {
-    this.walkTiles.clear();
-    this.tightTiles.clear();
-    this.steps.clear();
-    this.openGround.clear();
+  /** Forgets what is known of the ways through these areas, or everywhere. */
+  private forgetWays(areas?: readonly WalkBounds[]) {
     this.regions.clear();
+    const everywhere = !areas || areas.length > 40;
+    const forget = (maps: Map<number, unknown>[] | [Set<number>], reach: number) => {
+      if (everywhere) { for (const map of maps) map.clear(); return; }
+      for (const area of areas) {
+        const min = this.tileAt(area.minX, area.minZ);
+        const max = this.tileAt(area.maxX, area.maxZ);
+        for (let x = min.x - reach; x <= max.x + reach; x++) for (let z = min.z - reach; z <= max.z + reach; z++) {
+          const key = tileKey({ x, z });
+          for (const map of maps) map.delete(key);
+        }
+      }
+    };
+    forget([this.walkTiles, this.tightTiles, this.steps], 3);
+    // A doorstep this far off might have had its only way out closed.
+    forget([this.openGround], Math.ceil(Math.sqrt(pocketTiles)));
   }
 
   private clear(start: GridTile, end: GridTile) {
@@ -1790,12 +1870,18 @@ export class Residents {
   }
 
   /** Forget cached walkability after the ground under some tiles was graded. */
-  invalidateTerrain() {
+  invalidateTerrain(area?: WalkBounds) {
     this.townRoutes.clear();
     this.lostTrees.clear();
-    this.terrain.clear();
-    this.treeTiles = null;
-    this.forgetWays();
+    if (area) {
+      for (let x = Math.floor(area.minX / GRID_TILE_SIZE) - 1; x <= area.maxX / GRID_TILE_SIZE; x++) {
+        for (let z = Math.floor(area.minZ / GRID_TILE_SIZE) - 1; z <= area.maxZ / GRID_TILE_SIZE; z++) this.terrain.delete(tileKey({ x, z }));
+      }
+    } else {
+      this.terrain.clear();
+      this.treeTiles = null;
+    }
+    this.forgetWays(area && [area]);
   }
 
   /** Open ground again where a tree stood. */
@@ -1944,7 +2030,13 @@ export class Residents {
       for (const mesh of person.clothing) mesh.material = clothing;
     }
     person.hat.visible = appearance.hat;
-    person.cap.visible = appearance.cap;
+    person.cap.visible = appearance.cap !== null;
+    if (appearance.cap !== null) {
+      const soldier = appearance.cap === camouflage;
+      const [dome, peak, badge] = person.cap.children as THREE.Mesh[];
+      dome.material = peak.material = soldier ? this.soldierUniform : this.capCloth;
+      badge.visible = !soldier;
+    }
     if (person.skirt) person.skirt.visible = appearance.wearsSkirt;
     const trousers = this.clothes.get(appearance.trousers)!;
     for (const leg of person.legs) leg.material = appearance.wearsSkirt && appearance.barefoot ? this.skin[(citizenId - 1) % this.skin.length] : trousers;

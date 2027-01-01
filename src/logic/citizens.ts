@@ -66,9 +66,16 @@ const foundingMonth = 1950 * 12;
 
 const present = new WeakMap<object, Set<number>>();
 const settled = new WeakMap<GameSnapshot, Map<number, ReturnType<typeof rateCitizen>>>();
-/** Marks a snapshot as final, so each citizen on it need only be rated once. */
-export function settleRatings(state: GameSnapshot) {
-  settled.set(state, new Map());
+/** What can change without anyone thinking differently of El Presidente. */
+const beside = new Set<keyof GameSnapshot>(["averageRespect", "notice", "noticeLog", "ledger", "ledgerHistory", "politicalHistory", "islandHistory", "paused", "speed", "inspectedCitizen", "inspectedTourist"]);
+/**
+ * Marks a snapshot as final, so each citizen on it need only be rated once; ratings made of
+ * the snapshot before stand where nothing they rest on has changed.
+ */
+export function settleRatings(state: GameSnapshot, before?: GameSnapshot) {
+  const known = before && settled.get(before);
+  const same = known && (Object.keys(state) as (keyof GameSnapshot)[]).every((key) => state[key] === before[key] || beside.has(key));
+  settled.set(state, same ? known : new Map());
 }
 
 /** How a citizen is faring and what they think of El Presidente, or null if they are not on the island. */

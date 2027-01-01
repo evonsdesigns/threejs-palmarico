@@ -1319,6 +1319,15 @@ export class GameState {
     this.openEnded = openEnded;
   }
 
+  /** Set while a month is worked through, and whether anything has changed in it. */
+  private month: { changed: boolean } | null = null;
+
+  /** Tells listeners the state has changed: at once, or when the month under way is done. */
+  private tell() {
+    if (this.month) this.month.changed = true;
+    else this.listeners.forEach((listener) => listener());
+  }
+
   private update(patch: Partial<GameSnapshot>) {
     const votedOut = patch.lastElectionResult?.won === false;
     if (this.openEnded && patch.gameOver && !this.state.gameOver && !votedOut) {
@@ -1421,7 +1430,7 @@ export class GameState {
       }
     }
     // Nothing below changes what a citizen's rating rests on, so each is worked out once from here on.
-    settleRatings(next);
+    settleRatings(next, this.state);
     // Recount the headline respect when homes or citizens change (founders moving into their
     // first shacks, say), not only at the month's turn; roads and other buildings leave it be.
     if (next.housingMode === "market" && (next.citizenIds !== this.state.citizenIds
@@ -1479,7 +1488,7 @@ export class GameState {
       next.ledger = { ...next.ledger, entries: addEntries(next.ledger.entries, Math.abs(unexplained) > 1e-6 ? addEntries(pending, { other: unexplained }) : pending) };
     }
     this.state = next;
-    this.listeners.forEach((listener) => listener());
+    this.tell();
   }
 
   /** Closes the month's books and opens the next month at the current treasury. */
@@ -3509,6 +3518,17 @@ export class GameState {
 
   advanceMonth() {
     if (this.state.paused || this.state.gameOver || electionDecisionRequired(this.state.election)) return;
+    // A month changes the island a dozen times over; the scene and the screens need only see how it ends.
+    const month = this.month = { changed: false };
+    try {
+      this.workThroughMonth();
+    } finally {
+      this.month = null;
+      if (month.changed) this.tell();
+    }
+  }
+
+  private workThroughMonth() {
     this.advanceConstruction(1 - this.constructionApplied);
     this.constructionApplied = 0;
     const { placed, population, month, year } = this.state;

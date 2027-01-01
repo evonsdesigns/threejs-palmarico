@@ -427,7 +427,12 @@ class GameScene {
     await ResourceManager.instance.load();
     this.terrainMesh = new TerrainMesh(this.terrain, ResourceManager.instance.getGroundTextures()[0]);
     this.scene.add(this.terrainMesh.mesh);
-    this.terrain.onChange(() => { this.residents.invalidateTerrain(); this.roadsStale = true; });
+    this.terrain.onChange((corners) => {
+      this.residents.invalidateTerrain({
+        minX: corners.minX * GRID_TILE_SIZE, maxX: corners.maxX * GRID_TILE_SIZE, minZ: corners.minZ * GRID_TILE_SIZE, maxZ: corners.maxZ * GRID_TILE_SIZE,
+      });
+      this.roadsStale = true;
+    });
     this.water = new WaterScene(this.scene, (x, z) => this.terrain.heightAt(x, z), this.terrain.worldSize);
     game.setOpenEnded(launch.scenario?.openEnded ?? false);
     this.createStartingSettlement();

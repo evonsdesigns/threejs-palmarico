@@ -6,7 +6,7 @@ import { Residents } from "../src/scene/residents.ts";
 import { residentStep } from "../src/logic/grid.ts";
 import { createCitizenNeeds, visitSatisfaction } from "../src/logic/citizen-needs.ts";
 import { BuildingOccupants } from "../src/logic/building-occupants.ts";
-import { citizenAppearance } from "../src/logic/citizen-appearance.ts";
+import { camouflage, citizenAppearance } from "../src/logic/citizen-appearance.ts";
 
 test("indoor citizens and unfinished visits follow building identities and safely leave demolished buildings", () => {
   const game = new GameState();
@@ -736,4 +736,48 @@ test("teamsters and farmers are told apart by everything they wear, and change w
   }
   assert.notEqual(citizenAppearance(1, "farm").shirt, citizenAppearance(2, "farm").shirt, "men wear shirts and women dresses");
   assert.deepEqual([citizenAppearance(2, "farm").wearsSkirt, citizenAppearance(2, "teamsters-office").wearsSkirt], [true, false]);
+});
+
+test("soldiers wear camouflage and a cap, men and women alike; others do not", () => {
+  for (const post of ["palace", "army-base", "armory", "guard-station"]) for (const id of [1, 2, 3]) {
+    const { shirt, trousers, cap, wearsSkirt } = citizenAppearance(id, post);
+    assert.deepEqual([shirt, trousers, cap, wearsSkirt], [camouflage, camouflage, camouflage, false]);
+  }
+  assert.notEqual(citizenAppearance(1, "police-station").shirt, camouflage);
+  assert.equal(citizenAppearance(1).cap, null);
+});
+
+test("a month's news or a house built elsewhere turns nobody back", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 60, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
+  const models = new Map();
+  const modelAt = (index) => {
+    const site = game.getSnapshot().placed[index];
+    if (!models.has(site.id)) {
+      const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
+      model.position.set(site.x, 2, site.z);
+      models.set(site.id, model);
+    }
+    return models.get(site.id);
+  };
+  const residents = new Residents(new THREE.Scene(), () => 2, [], modelAt);
+  residents.sync(game.getSnapshot());
+  const person = residents.people[0];
+  const start = person.model.position;
+  const tile = { x: Math.floor(start.x / 2), z: Math.floor(start.z / 2) };
+  const path = [1, 2, 3, 4].map((step) => ({ x: tile.x, z: tile.z + step }));
+  person.path = [...path];
+  const state = game.getSnapshot();
+  residents.sync({ ...state, placed: state.placed.map((site) => ({ ...site })) });
+  assert.deepEqual(person.path, path);
+  game.setSimulationModifiers({ monthlyIncome: 20000 });
+  game.advanceMonth();
+  assert.equal(game.place("house", 0, 60), true);
+  residents.sync(game.getSnapshot());
+  person.path = [...path];
+  const before = { ...person.plan };
+  assert.equal(game.place("house", 120, 120), true);
+  residents.sync(game.getSnapshot());
+  assert.deepEqual({ home: person.plan.home, work: person.plan.work }, { home: before.home, work: before.work });
+  assert.deepEqual(person.path, path);
 });
