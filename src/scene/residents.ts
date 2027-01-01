@@ -5,7 +5,7 @@ import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outf
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, outingNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
-import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, personalSpace, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
@@ -24,6 +24,9 @@ const shiftsInARow = 2;
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
 const TREE_CLEARANCE = 0.7;
+/** In a throng (this many others this near) people make do with less room, and less still once they are held up. */
+const throng = { others: 4, reach: 2.5, space: 0.8 };
+const heldUp = { seconds: 0.1, space: 0.45 };
 /** How much ground someone looks over for a way round a crowd before stepping back instead. */
 const detourTiles = 4000;
 /** How much ground is looked over for routes in one frame; whoever is left waits for the next. */
@@ -993,8 +996,10 @@ export class Residents {
       const desiredTravel = this.travelDistance(person, target, delta);
       let travel = 0;
       if (distance > 0.001) {
-        const others = person.jams < 3 ? this.inTheWay(person, desiredTravel) : [];
-        travel = this.movePerson(person, target, delta, others);
+        // In a gap between buildings there is no going round anybody: people turn sideways and slip past.
+        const squeezing = this.tight(this.tileAt(person.model.position.x, person.model.position.z)) || this.tight(person.path[0]);
+        const others = person.jams < 3 && !squeezing ? this.inTheWay(person, desiredTravel) : [];
+        travel = this.movePerson(person, target, delta, others, this.spaceFor(person, others));
         this.indexPerson(person);
         if (travel < desiredTravel * 0.1) {
           person.blockedTime += delta;
@@ -1006,7 +1011,8 @@ export class Residents {
             person.blockedTime = 0;
           }
         } else {
-          person.blockedTime = 0;
+          // Eases off gradually, so nobody stands on ceremony again halfway past.
+          person.blockedTime = Math.max(0, person.blockedTime - delta / 3);
         }
       }
       if (person.path && Math.hypot(target.x - person.model.position.x, target.z - person.model.position.z) <= 0.001) {
@@ -1290,10 +1296,10 @@ export class Residents {
     this.onCrewOnSite?.(ids);
   }
 
-  private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[]) {
+  private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[], space = personalSpace) {
     const position = person.model.position;
     const desired = this.travelDistance(person, target, delta);
-    const next = residentStep(position, target, desired, others, (start, end) => this.clear(start, end));
+    const next = residentStep(position, target, desired, others, (start, end) => this.clear(start, end), space);
     const length = Math.hypot(next.x - position.x, next.z - position.z);
     const allowed = this.travelDistance(person, next, delta);
     if (length > allowed && length > 0) {
@@ -1640,8 +1646,8 @@ export class Residents {
 
   private exitBuilding(person: Resident, state: GameSnapshot) {
     const position = person.model.position;
-    const crowded = (x: number, z: number) => this.nearbyPeople({ x, z }, 1.3).some((other) => other !== person
-      && Math.hypot(other.model.position.x - x, other.model.position.z - z) < 1.3);
+    const crowded = (x: number, z: number) => this.nearbyPeople({ x, z }, throng.space).some((other) => other !== person
+      && Math.hypot(other.model.position.x - x, other.model.position.z - z) < throng.space);
     if (!this.clear(position, position) || crowded(position.x, position.z)) {
       const point = this.spawnPoint(state, person.inside!);
       if (crowded(point.x, point.z)) return false;
@@ -1841,6 +1847,14 @@ export class Residents {
       if (other !== person && visible && (position.x - x) ** 2 + (position.z - z) ** 2 <= reach * reach) found.push(position);
     });
     return found;
+  }
+
+  /** How much room this person keeps from those around them. */
+  private spaceFor(person: Resident, others: readonly THREE.Vector3[]): number {
+    if (person.blockedTime > heldUp.seconds) return heldUp.space;
+    const { x, z } = person.model.position;
+    const near = others.filter((other) => (other.x - x) ** 2 + (other.z - z) ** 2 < throng.reach ** 2).length;
+    return near >= throng.others ? throng.space : personalSpace;
   }
 
   /** How many people are out of doors around a place, and how many of them are protesting. */

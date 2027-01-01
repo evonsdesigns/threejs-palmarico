@@ -230,12 +230,16 @@ export function avoidResidents(start: GridTile, end: GridTile, others: GridTile[
   return fraction;
 }
 
+/** How much room people like to keep between them where there is space. */
+export const personalSpace = 1.3;
+
 /** How far off somebody can be and still turn a walker aside in `residentStep`: up to 5 ahead and 2 to the side. */
 export const sidestepReach = Math.hypot(5, 2);
 
 export function residentStep(
   start: GridTile, target: GridTile, distance: number, others: GridTile[],
   clear: (start: GridTile, end: GridTile) => boolean,
+  space = personalSpace,
 ): GridTile {
   const dx = target.x - start.x;
   const dz = target.z - start.z;
@@ -261,7 +265,7 @@ export function residentStep(
     const vz = forward.z + right.z * side;
     const magnitude = Math.hypot(vx, vz);
     const end = { x: start.x + vx / magnitude * distance, z: start.z + vz / magnitude * distance };
-    const fraction = avoidResidents(start, end, others, 1.3);
+    const fraction = avoidResidents(start, end, others, space);
     const safe = { x: start.x + (end.x - start.x) * fraction, z: start.z + (end.z - start.z) * fraction };
     if (!clear(start, safe)) continue;
     if (fraction >= 0.999) return safe;

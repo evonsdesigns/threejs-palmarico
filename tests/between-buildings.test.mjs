@@ -65,3 +65,24 @@ test("a saved route that runs into a building is dropped and found again", () =>
   assert.deepEqual(load([{ x: 1, z: 18 }, { x: 2, z: 24 }]), null, "a corner clipped on the way");
   assert.deepEqual(load([{ x: 2, z: 17 }, { x: 2, z: 24 }]), [{ x: 2, z: 17 }, { x: 2, z: 24 }]);
 });
+
+test("two people meeting in a gap between shacks slip past each other without stopping", () => {
+  const { game, residents } = town(Array.from({ length: 12 }, (_, i) => [2 + i * 4, 42]));
+  const state = { ...game.getSnapshot(), paused: false };
+  residents.people.forEach((person) => { person.model.visible = false; person.wait = 10000; });
+  const [a, b] = residents.people;
+  for (const [person, from, to] of [[a, 18, 24], [b, 24, 18]]) {
+    person.plan.home = 0;
+    person.inside = null;
+    person.model.visible = true;
+    person.model.position.set(24, 3, from * 2);
+    person.path = [{ x: 12, z: to }];
+    person.step = 1;
+    person.speed = 3;
+    person.wait = 0;
+  }
+  const passed = () => a.model.position.z > 47 && b.model.position.z < 37;
+  let time = 0;
+  for (; time < 6 && !passed(); time += 0.05) residents.update(0.05, state);
+  assert.ok(time < 4.5, `took ${time.toFixed(1)} s`);
+});
