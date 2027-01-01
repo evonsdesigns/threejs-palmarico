@@ -7,7 +7,6 @@ import Almanac, { type AlmanacPage } from "../Almanac";
 import BuildingDetails from "../BuildingDetails";
 import CitizenDetails from "../CitizenDetails";
 import TouristDetails from "../TouristDetails";
-import { game } from "../../logic/game";
 import { useGame } from "../use-game";
 import { sound } from "../../sound/game-sound";
 import "../almanac.css";
@@ -15,7 +14,8 @@ import "../almanac.css";
 export type ActionMenu = "build" | "edicts" | "viewMenu";
 
 const ActionHud: React.FC<{
-  selectedMenu: ActionMenu;
+  selectedMenu: ActionMenu | null;
+  /** Picking the open menu again closes it. */
   onSelectMenu: (menu: ActionMenu) => void;
   almanacPage: AlmanacPage;
   onAlmanacPage: (page: AlmanacPage) => void;
@@ -50,9 +50,8 @@ const ActionHud: React.FC<{
           value={inspecting ? null : selectedMenu}
           exclusive
           onChange={(_event, newValue) => {
-            if (newValue === null) return;
-            onSelectMenu(newValue);
-            if (inspecting) game.inspectBuilding(null);
+            const menu = newValue ?? selectedMenu;
+            if (menu) onSelectMenu(menu);
           }}
         >
           <ToggleButton value="build" aria-label="Build">

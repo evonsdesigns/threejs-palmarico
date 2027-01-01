@@ -282,7 +282,7 @@ export function parseGameSave(value: unknown): GameSave {
       constructionSites: arrayValue(objectValue({
         buildingId: idValue, cost: numberValue(0, Number.MAX_SAFE_INTEGER, true),
         clearing: numberValue(0, 1e9), preparation: numberValue(0, 1e9), structure: numberValue(1, 1e9),
-        progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex, demolition: optional(trueValue),
+        progress: numberValue(0, 3e9), priority: booleanValue, placedAt: monthIndex, demolition: optional(trueValue), tidying: optional(trueValue),
         shacks: optional(arrayValue(objectValue({ buildingId: idValue, until: numberValue(0, 1e9) }), 1000)),
         wait: optional(numberValue(0, demolitionWait)),
       }), 10000),

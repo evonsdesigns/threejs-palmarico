@@ -27,10 +27,31 @@ export function personalPolitics(state: Pick<GameSnapshot, "housingMode">): bool
 const securityJobs = new Set(["guard-station", "army-base", "armory", "police-station"]);
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
+/** Beliefs that come from who someone is and the work they do, whatever their home is like. */
+function settledBeliefs(state: Pick<GameSnapshot, "citizenProfiles" | "citizenWorkplaces" | "placed" | "year" | "month">, citizenId: number) {
+  const profile = state.citizenProfiles[citizenId];
+  const workplace = state.citizenWorkplaces[citizenId];
+  const job = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
+  return {
+    religious: clamp01(religiousNature(citizenId) * 0.8 + (citizenAge(profile, state.year * 12 + state.month - 1) >= 50 ? 0.15 : 0)),
+    intellectuals: clamp01((profile.education === "college" ? 0.5 : profile.education === "high-school" ? 0.25 : 0) + lifeRoll(0, citizenId, 104) * 0.35),
+    militarists: clamp01((job && securityJobs.has(job.type) ? 0.55 : 0) + lifeRoll(0, citizenId, 105) * 0.45),
+    environmentalists: lifeRoll(0, citizenId, 106) * 0.6,
+  };
+}
+
+export type HomeAffiliation = keyof ReturnType<typeof settledBeliefs>;
+
+/** The strongest conviction that bears on where someone would like to live, or null. */
+export function homeAffiliation(state: Parameters<typeof settledBeliefs>[0], citizenId: number): HomeAffiliation | null {
+  const [faction, strength] = (Object.entries(settledBeliefs(state, citizenId)) as [HomeAffiliation, number][])
+    .reduce((best, entry) => entry[1] > best[1] ? entry : best);
+  return strength >= membershipThreshold ? faction : null;
+}
+
 /** Strength of belief 0–1 in each faction. */
 export function citizenBeliefs(state: GameSnapshot, citizenId: number, respect = citizenStatus(state, citizenId)?.respect ?? 50): Record<FactionId, number> {
   const profile = state.citizenProfiles[citizenId];
-  const month = state.year * 12 + state.month - 1;
   const disposition = (salt: number) => lifeRoll(0, citizenId, 100 + salt);
   const workplace = state.citizenWorkplaces[citizenId];
   const job = workplace === null || workplace === undefined ? undefined : siteOf(state.placed, workplace);
@@ -42,13 +63,14 @@ export function citizenBeliefs(state: GameSnapshot, citizenId: number, respect =
   // Policies reach people's beliefs: book burnings and inquisitions, prohibition, the draft.
   const active = (id: string) => state.activeEdicts.some((entry) => entry.id === id);
   const drafted = Boolean(profile.draft);
+  const settled = settledBeliefs(state, citizenId);
   const beliefs = {
     communists: clamp01(0.15 + (job ? 0 : 0.3) + (job && wage <= 6 ? 0.15 : 0) + (shack || !housed ? 0.2 : 0) - Math.min(0.3, profile.wealth / 400) + disposition(1) * 0.3),
     capitalists: clamp01(0.1 + (wage >= 12 ? 0.3 : wage >= 9 ? 0.15 : 0) + Math.min(0.35, profile.wealth / 300) + disposition(2) * 0.3),
-    religious: clamp01(religiousNature(citizenId) * 0.8 + (citizenAge(profile, month) >= 50 ? 0.15 : 0)),
-    intellectuals: clamp01((profile.education === "college" ? 0.5 : profile.education === "high-school" ? 0.25 : 0) + disposition(4) * 0.35),
-    militarists: clamp01((job && securityJobs.has(job.type) ? 0.55 : 0) + disposition(5) * 0.45),
-    environmentalists: clamp01(Math.min(0.35, pollution / 20) + disposition(6) * 0.6),
+    religious: settled.religious,
+    intellectuals: settled.intellectuals,
+    militarists: settled.militarists,
+    environmentalists: clamp01(Math.min(0.35, pollution / 20) + settled.environmentalists),
     nationalists: clamp01((profile.birthplace === "Palmarico" ? 0.3 : 0) + disposition(7) * 0.4),
     loyalists: clamp01((respect >= 70 ? 0.35 : respect < 35 ? -0.2 : 0.1) + disposition(8) * 0.35),
   };

@@ -60,6 +60,8 @@ export type BuildingType = "palace" | "shack" | "rubble" | "house" | "farm" | "m
   | "flowers" | "hedgerow" | "shrubs" | "shade-tree" | "palm-tree";
 
 export const roadMovementMultiplier = 1.5;
+/** How many steps on a road people would sooner take than one off it: a little out of the way is worth it. */
+export const roadPreference = 2.2;
 /**
  * Bank operating modes (Palmarico estimates): interest on the treasury (1% per staffed
  * bank, at most $300 a month in all), Urban Development (10% off construction per
@@ -1099,7 +1101,7 @@ function modifiersFor(base: IslandModifiers, state: Pick<GameSnapshot, "activeEd
 export class GameState {
   private listeners = new Set<() => void>();
   private initialized = false;
-  /** Open games (sandbox scenarios) never end in overthrow, a coup, a lost election or an invasion. Not saved: the launching scenario sets it. */
+  /** Open games (sandbox scenarios) never end in overthrow, a coup or an invasion; only the voters can end them. Not saved: the launching scenario sets it. */
   private openEnded = false;
   private elapsed = 0;
   private nextCitizenId = 9;
@@ -1318,7 +1320,8 @@ export class GameState {
   }
 
   private update(patch: Partial<GameSnapshot>) {
-    if (this.openEnded && patch.gameOver) {
+    const votedOut = patch.lastElectionResult?.won === false;
+    if (this.openEnded && patch.gameOver && !this.state.gameOver && !votedOut) {
       const reason = patch.gameOver;
       patch = { ...patch, gameOver: null, paused: this.state.paused, ...(patch.notice === reason ? { notice: `${reason} In an open game your reign continues.` } : {}) };
     }
@@ -2296,7 +2299,9 @@ export class GameState {
 
   /** Applies `months` of crew labor to queued sites and completes any that finish. */
   private advanceConstruction(months: number) {
-    if (!(months > 0) || !this.state.constructionSites.length || this.state.gameOver) return;
+    if (!(months > 0) || this.state.gameOver) return;
+    this.tidyRubble();
+    if (!this.state.constructionSites.length) return;
     const crews = constructionCrews(this.state);
     if (!crews.rates.size) return;
     let sites = this.state.constructionSites.map((site) => {
@@ -2312,11 +2317,13 @@ export class GameState {
     }
     const done = sites.filter((site) => site.progress >= constructionTotal(site));
     const finished = new Set(done.filter((site) => !site.demolition).map((site) => site.buildingId));
-    const razed = done.filter((site) => site.demolition).map((site) => site.buildingId);
+    const razed = done.filter((site) => site.demolition && !site.tidying).map((site) => site.buildingId);
+    const tidied = done.filter((site) => site.tidying).map((site) => site.buildingId);
     const remaining = sites.filter((site) => !finished.has(site.buildingId));
     if (!finished.size) {
       this.update({ constructionSites: remaining });
       if (razed.length) this.removeDemolished(razed);
+      if (tidied.length) this.removeBuildings(new Set(tidied), this.state.notice);
       return;
     }
     const names = [...finished].map((id) => this.buildingName(id));
@@ -2332,6 +2339,31 @@ export class GameState {
       notice: `${names.join(", ")} ${names.length === 1 ? "is" : "are"} complete and ready for workers.`,
     });
     if (razed.length) this.removeDemolished(razed);
+    if (tidied.length) this.removeBuildings(new Set(tidied), this.state.notice);
+  }
+
+  /** Construction offices with nothing to build send their crews to clear the nearest rubble. */
+  private tidyRubble() {
+    const { placed, constructionSites, constructionMode, buildingOperation, unreachableBuildings } = this.state;
+    if (constructionMode !== "sites") return;
+    const blocked = new Set(unreachableBuildings);
+    if (constructionSites.some((site) => !blocked.has(site.buildingId))) return;
+    const offices = placed.filter((building, index) => building.type === "construction-office" && isBuilt(building) && buildingOperation[index] > 0);
+    const heaps = offices.length ? placed.filter((building) => building.type === "rubble" && !building.demolishing && !blocked.has(building.id)) : [];
+    const chosen = new Set<number>();
+    for (const office of offices) {
+      const nearest = heaps.filter((heap) => !chosen.has(heap.id))
+        .sort((a, b) => Math.hypot(a.x - office.x, a.z - office.z) - Math.hypot(b.x - office.x, b.z - office.z) || a.id - b.id)[0];
+      if (nearest) chosen.add(nearest.id);
+    }
+    if (!chosen.size) return;
+    this.update({
+      placed: placed.map((item) => chosen.has(item.id) ? { ...item, demolishing: true } : item),
+      constructionSites: [...constructionSites, ...[...chosen].map((buildingId): ConstructionSite => ({
+        buildingId, cost: 0, clearing: 0, preparation: 0, structure: demolitionPoints("rubble"),
+        progress: 0, priority: false, placedAt: currentMonthIndex(this.state), demolition: true, tidying: true,
+      }))],
+    });
   }
 
   completeCitizenWork(citizenId: number, buildingIndex: number): string | null {
@@ -2616,7 +2648,7 @@ export class GameState {
     this.update({
       ...(evictions.length !== this.state.evictions.length ? { evictions } : {}),
       ...(changed ? { placed, ...this.simulate(placed) } : {}),
-      ...(collapsed ? { notice: `${collapsed} abandoned shack${collapsed === 1 ? " has" : "s have"} fallen into rubble. Demolish rubble to clear it for free.` } : {}),
+      ...(collapsed ? { notice: `${collapsed} abandoned shack${collapsed === 1 ? " has" : "s have"} fallen into rubble.` } : {}),
     });
   }
 
@@ -3338,7 +3370,7 @@ export class GameState {
       placed, money: this.state.money - cost,
       slushFund: this.state.slushFund + fresh.length * Math.floor(tileCost * this.state.modifiers.swissSkimRate),
       ...this.simulate(placed, this.state.population, this.state.money - cost),
-      notice: `${fresh.length} road tile(s) laid for $${cost}. Drag to lay more; Shift-drag removes roads.`,
+      notice: `Road laid for $${cost}.`,
     });
     return null;
   }
@@ -3349,7 +3381,7 @@ export class GameState {
     const requested = new Set(tiles.map((tile) => `${tile.x},${tile.z}`));
     const ids = new Set(this.state.placed.filter((site) => site.type === "road"
       && requested.has(`${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`)).map((site) => site.id));
-    if (ids.size) this.removeBuildings(ids, `${ids.size} road tile(s) removed. No construction refund.`);
+    if (ids.size) this.removeBuildings(ids, "Road removed.");
     return null;
   }
 

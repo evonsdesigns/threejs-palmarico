@@ -176,6 +176,8 @@ export const mineralVeinDensity: Record<MineralRichness, number> = { scarce: 1.7
 /** Corners lower than this are sea or wet shoreline. */
 export const DRY_HEIGHT = 0.6;
 const GRADE_SKIRT = 2;
+/** The most a road tile may climb from corner to corner. */
+const MAX_ROAD_CLIMB = 4;
 /** Mining never digs below this, nor leaves a taller step between corners. */
 const SCAR_FLOOR = 1.6;
 const SCAR_STEP = 3.4;
@@ -463,6 +465,15 @@ export class Terrain {
     terrain.locked.set(this.locked);
     terrain.veins = this.veins.map((vein) => ({ ...vein }));
     return terrain;
+  }
+
+  /** Why a road cannot cross a tile, or null. Roads lie on the slope as it is rather than level it. */
+  roadError(tx: number, tz: number): string | null {
+    if (!this.containsTile(tx, tz)) return "That is beyond the edge of the island.";
+    if (this.tileType(tx, tz) === "rock") return "Rocky cliffs cannot be built on.";
+    const corners = this.tileCorners(tx, tz);
+    if (corners.some((height) => height < DRY_HEIGHT)) return "Roads must be laid on dry land.";
+    return Math.max(...corners) - Math.min(...corners) > MAX_ROAD_CLIMB ? "The ground is too steep for a road." : null;
   }
 
   evaluate(footprint: GridFootprint, rotation: Rotation, coastal: boolean): TerrainSite {

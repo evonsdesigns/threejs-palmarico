@@ -26,8 +26,8 @@ scenario or an open-ended game on one of three maps.
 
 - **Scenarios** have goals, and a ruler who can fall: *Classic Palmarico* (no fixed goal), *Heritage Port: Old San
   Juan* (by 1965) and *Cruise Capital: St. Thomas* (by 1970).
-- **Open-ended games** have a $25,000 treasury, no goals and no game over: rebels, coups, lost elections and
-  invasions are announced but never end the reign. (This comes from the page's address, not the save.)
+- **Open-ended games** have a $25,000 treasury, no goals, and only a lost election ends the reign: rebels, coups
+  and invasions are announced but change nothing. (This comes from the page's address, not the save.)
 
 **Old San Juan, Puerto Rico** is San Juan harbour traced from an aerial view, on a large map: the walled city's islet
 with Atlantic cliffs, El Morro and San Cristóbal (free historic forts), the harbour front and La Puntilla; Puerta de
@@ -126,13 +126,15 @@ Housing is a **market** on normal islands. Each home has a quality (shack 15 up 
 luxury house 90) and a rent you can set from $0 to $30 per household per month.
 Households can afford rent up to an estimated 30% of their wages plus a twelfth of
 their savings. **A household keeps the home it moves into**: it stays there until the
-home is torn down, the rent outgrows what it can pay, or (looking once a month) a
-clearly better home it can afford has room for everyone, so raises and inheritances
-let families move up. Newcomers and the homeless take the best home they can afford,
+home is torn down, the rent outgrows what it can pay, or (looking once a month) a home
+that suits it clearly better has room for everyone. What suits a household is the home's
+quality and surroundings, a rent that leaves something over, a short walk to work and what
+its adults believe in: a church nearby for the devout, a school for intellectuals, a base
+for militarists, the loveliest spot for environmentalists. Newcomers and the homeless take the best home they can afford,
 richest first, and anyone who cannot afford a home builds a free shack. Rent is
 paid monthly from residents' cash into the treasury. A shack left empty for a year
 falls into rubble that houses nobody and spoils the view until you demolish it, which
-is free, so building better homes and waiting is cheaper than bulldozing occupied
+is free, or a construction office with nothing else to do clears it, so building better homes and waiting is cheaper than bulldozing occupied
 shacks. Home quality sets each
 citizen's housing satisfaction, which feeds their respect and election support.
 
@@ -617,14 +619,14 @@ restaurant income estimates. The game has versioned save/load and optional roads
 Elections and superpower relations create win/loss conditions.
 
 Build → Infrastructure → Road places 1×1 dirt-road tiles (the only kind of road, as in
-the original). Drag to lay a continuous, gap-free route; Shift-drag removes only roads.
+the original). Drag to lay a continuous route, which passes over anything in the way; Shift-drag removes only roads.
+Roads lie on the slope as it is instead of levelling it, and cannot climb cliffs.
 Laying road charges once
 per new tile, including current construction-cost policies; overlapping existing
 roads costs nothing. Roads can also be inspected and demolished in the bottom HUD.
-People, dispatched officers and teamsters with their handcarts favor faster road
-routes and move 50% faster on road tiles, returning to ordinary speed at road edges.
-Off-road travel still works. The $10 base price and speed bonus are Palmarico estimates; grading remains
-instant and uses existing dry-land/cliff rules.
+People, dispatched officers and teamsters with their handcarts go out of their way
+to take a road and move 50% faster on road tiles, returning to ordinary speed at road edges.
+Off-road travel still works. The $10 base price and speed bonus are Palmarico estimates.
 Roads persist in saves and render as a batched surface rather than one
 draw call per tile.
 

@@ -37,15 +37,29 @@ const StatusLine: React.FC = () => {
         : inspectedName ? `${inspectedName} · Building details · Esc to close`
         : inspectedCitizen !== null ? `Citizen #${inspectedCitizen} · Citizen details · Esc to close`
         : inspectedTourist !== null ? `Tourist #${inspectedTourist} · Tourist details · Esc to close`
-        : "Select a building to build"}
+        : ""}
     </Box>
   );
 };
 
 const HUD: React.FC = () => {
   const [gameMenuOpen, setGameMenuOpen] = useState(false);
-  const [selectedMenu, setSelectedMenu] = useState<ActionMenu>("build");
+  const [selectedMenu, setSelectedMenu] = useState<ActionMenu | null>("build");
   const [almanacPage, setAlmanacPage] = useState<AlmanacPage>("overview");
+  // Picking the open menu again closes it and drops whatever was in hand.
+  const openMenu = useRef(selectedMenu);
+  openMenu.current = selectedMenu;
+  const toggleMenu = (menu: ActionMenu) => {
+    const state = game.getSnapshot();
+    const inspecting = state.inspectedBuilding !== null || state.inspectedCitizen !== null || state.inspectedTourist !== null;
+    const closing = !inspecting && openMenu.current === menu;
+    if (inspecting || closing) game.inspectBuilding(null);
+    if (closing) {
+      GameScene.instance.setClearingTrees(false);
+      if (menu === "viewMenu" && state.overlay) game.setOverlay(null);
+    }
+    setSelectedMenu(closing ? null : menu);
+  };
   const openAlmanac = (page: AlmanacPage) => {
     game.inspectBuilding(null);
     setAlmanacPage(page);
@@ -79,9 +93,9 @@ const HUD: React.FC = () => {
       const pan = 24;
       const actions: Record<string, () => void> = {
         " ": () => game.togglePause(),
-        b: () => { game.inspectBuilding(null); setSelectedMenu("build"); },
-        e: () => { game.inspectBuilding(null); setSelectedMenu("edicts"); },
-        v: () => { game.inspectBuilding(null); setSelectedMenu("viewMenu"); },
+        b: () => toggleMenu("build"),
+        e: () => toggleMenu("edicts"),
+        v: () => toggleMenu("viewMenu"),
         n: () => namePlace(),
         o: () => { game.inspectBuilding(null); setGameMenuOpen(true); },
         h: () => setHelpOpen((open) => !open),
@@ -176,7 +190,7 @@ const HUD: React.FC = () => {
         <small>Click or press H to close.</small>
       </section>}
       <StatsPanel onAlmanac={openAlmanac} onGameMenu={() => { game.inspectBuilding(null); setGameMenuOpen(true); }} />
-      <ActionHud selectedMenu={selectedMenu} onSelectMenu={setSelectedMenu} almanacPage={almanacPage} onAlmanacPage={setAlmanacPage} />
+      <ActionHud selectedMenu={selectedMenu} onSelectMenu={toggleMenu} almanacPage={almanacPage} onAlmanacPage={setAlmanacPage} />
       {gameMenuOpen && <GameMenu onClose={closeGameMenu}
         onAlmanac={() => { closeGameMenu(); game.inspectBuilding(null); setSelectedMenu("viewMenu"); }}
         autosaveEnabled={autosaveEnabled} onAutosaveChange={(enabled) => {

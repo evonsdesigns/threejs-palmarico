@@ -25,6 +25,7 @@ import { SkySunController } from "./SkySunController";
 import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
 import { Residents } from "./residents";
+import { roadSurfaceGeometry } from "./road-surface";
 import { InteriorOccupants } from "./interior-occupants";
 import { bake } from "./bake";
 import { Crowd, crowdLayer } from "./crowd";
@@ -206,9 +207,10 @@ class GameScene {
   private roadStroke = false;
   private removingRoads = false;
   private lastRoadTile: GridTile | null = null;
-  private roadSurface: THREE.InstancedMesh | null = null;
-  private readonly roadGeometry = new THREE.BoxGeometry(GRID_TILE_SIZE, 0.08, GRID_TILE_SIZE);
-  private readonly roadMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8c6d, roughness: 0.9 });
+  private roadSurface: THREE.Mesh | null = null;
+  private readonly roadMaterial = new THREE.MeshStandardMaterial({ color: 0x9b8c6d, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  /** The ground moved, so the paving on it has to be laid again. */
+  private roadsStale = false;
   private ready = false;
   private settlementReady = false;
   private syncingShacks = false;
@@ -423,7 +425,7 @@ class GameScene {
     await ResourceManager.instance.load();
     this.terrainMesh = new TerrainMesh(this.terrain, ResourceManager.instance.getGroundTextures()[0]);
     this.scene.add(this.terrainMesh.mesh);
-    this.terrain.onChange(() => this.residents.invalidateTerrain());
+    this.terrain.onChange(() => { this.residents.invalidateTerrain(); this.roadsStale = true; });
     this.water = new WaterScene(this.scene, (x, z) => this.terrain.heightAt(x, z), this.terrain.worldSize);
     game.setOpenEnded(launch.scenario?.openEnded ?? false);
     this.createStartingSettlement();
@@ -516,6 +518,7 @@ class GameScene {
     const pixel = (this.camera.top - this.camera.bottom) / this.camera.zoom / this.renderer.domElement.height;
     if (this.ready) this.crowd.draw(this.residents.figures(), this.subject ? null : this.camera, this.subject ? 0 : pixel / 2);
     this.treeGrove?.detail((this.camera.top - this.camera.bottom) / this.camera.zoom);
+    if (this.roadsStale) this.syncRoadSurface();
     if (this.batchesStale) { this.batches.sync(this.placedModels); this.batchesStale = false; }
     if (this.ready) this.updateCloseUp(delta);
     // The shadows' square reaches furthest at its corners.
@@ -831,7 +834,9 @@ class GameScene {
     this.hideQualityTiles();
     this.showCoverage(null, null);
     if (selected) {
-      this.ghost = createBuilding(selected, true, farmCrop);
+      this.ghost = selected === "road"
+        ? new THREE.Group().add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })))
+        : createBuilding(selected, true, farmCrop);
       this.ghost.visible = false;
       this.scene.add(this.ghost);
       // Redraw the preview (and its land-quality tiles) at once, e.g. after switching crops.
@@ -888,6 +893,7 @@ class GameScene {
 
   /** Grades the ground under a new building and locks it so later grading leaves it level. */
   private gradeSite(building: PlacedBuilding, height: number) {
+    if (building.type === "road") return;
     const definition = buildings.find((item) => item.id === building.type)!;
     this.terrain.grade(buildingFootprint(building), height, !!definition.coastal);
   }
@@ -980,7 +986,8 @@ class GameScene {
       } else {
         const definition = buildings.find((item) => item.id === building.type)!;
         const site = model?.position.clone() ?? new THREE.Vector3(building.x,
-          this.terrain.evaluate(buildingFootprint(building), building.rotation ?? 0, !!definition.coastal).height, building.z);
+          building.type === "road" ? this.terrainHeight(building.x, building.z) ?? 0
+            : this.terrain.evaluate(buildingFootprint(building), building.rotation ?? 0, !!definition.coastal).height, building.z);
         if (model) {
           this.scene.remove(model);
           this.buildingLights.remove(model);
@@ -1053,25 +1060,18 @@ class GameScene {
   };
 
   private syncRoadSurface() {
-    const models = this.placedModels.filter((_, index) => game.getSnapshot().placed[index].type === "road");
-    if (!this.roadSurface && !models.length) return;
-    if (!this.roadSurface || this.roadSurface.instanceMatrix.count < models.length) {
-      if (this.roadSurface) {
-        this.scene.remove(this.roadSurface);
-        this.roadSurface.dispose();
-      }
-      this.roadSurface = new THREE.InstancedMesh(this.roadGeometry, this.roadMaterial, Math.ceil(models.length / 64) * 64);
+    this.roadsStale = false;
+    const tiles = game.getSnapshot().placed.filter((building) => building.type === "road")
+      .map((road) => ({ x: Math.floor(road.x / GRID_TILE_SIZE), z: Math.floor(road.z / GRID_TILE_SIZE) }));
+    if (!this.roadSurface) {
+      if (!tiles.length) return;
+      this.roadSurface = new THREE.Mesh(new THREE.BufferGeometry(), this.roadMaterial);
       this.roadSurface.receiveShadow = true;
       this.scene.add(this.roadSurface);
     }
-    const matrix = new THREE.Matrix4();
-    models.forEach((model, index) => {
-      matrix.makeTranslation(model.position.x, model.position.y + 0.04, model.position.z);
-      this.roadSurface!.setMatrixAt(index, matrix);
-    });
-    this.roadSurface.count = models.length;
-    this.roadSurface.instanceMatrix.needsUpdate = true;
-    this.roadSurface.computeBoundingSphere();
+    this.roadSurface.geometry.dispose();
+    this.roadSurface.geometry = roadSurfaceGeometry(tiles, this.terrain);
+    this.roadSurface.visible = tiles.length > 0;
   }
 
   /** About half of all generated islands keep a Spanish fort, on a stretch of coast picked by the seed. */
@@ -1738,8 +1738,9 @@ class GameScene {
 
   private validate(point: THREE.Vector3, definition: BuildingDefinition, rotation: Rotation, placedBuildings: PlacedBuilding[] = game.getSnapshot().placed, avoidFields = false, free = false): string | null {
     const footprint = footprintAt(point.x, point.z, ...rotatedTiles(definition.tiles, rotation));
-    const site = this.terrain.evaluate(footprint, rotation, !!definition.coastal);
-    if (site.error) return site.error;
+    const error = definition.id === "road" ? this.terrain.roadError(footprint.minX, footprint.minZ)
+      : this.terrain.evaluate(footprint, rotation, !!definition.coastal).error;
+    if (error) return error;
     // Passers-by step off a construction site by themselves.
     if (definition.id !== "road" && !isPlant(definition.id) && (free || game.getSnapshot().constructionMode === "instant") && this.residents.blocksFootprint(footprint)) return "A resident is in the way.";
     const conflict = placementConflict(definition.id, footprint,
@@ -1953,7 +1954,8 @@ class GameScene {
     const rotation = game.getSnapshot().placementRotation;
     const footprint = footprintAt(hit.point.x, hit.point.z, ...rotatedTiles(definition.tiles, rotation));
     const center = footprintCenter(footprint);
-    const height = this.terrainHeight(center.x, center.z) === null ? null
+    const ground = this.terrainHeight(center.x, center.z);
+    const height = ground === null || definition.id === "road" ? ground
       : this.terrain.evaluate(footprint, rotation, !!definition.coastal).height;
     if (height === null) {
       this.ghost.visible = false;
@@ -1967,6 +1969,13 @@ class GameScene {
     this.ghost.visible = true;
     this.ghost.position.copy(this.placement);
     this.ghost.rotation.y = rotation * Math.PI / 2;
+    if (definition.id === "road") {
+      this.ghost.position.set(0, 0, 0);
+      this.ghost.rotation.y = 0;
+      const paving = this.ghost.children[0] as THREE.Mesh;
+      paving.geometry.dispose();
+      paving.geometry = roadSurfaceGeometry([{ x: footprint.minX, z: footprint.minZ }], this.terrain);
+    }
     const invalid = this.ghostType === "road" && this.roadStroke && this.removingRoads
       ? null : this.validate(this.placement, definition, rotation);
     this.showFootprint(footprint, invalid !== null);
@@ -2073,20 +2082,17 @@ class GameScene {
       const covered = new Set(game.getSnapshot().placed.filter((site) => site.type === "road")
         .map((site) => `${Math.floor(site.x / GRID_TILE_SIZE)},${Math.floor(site.z / GRID_TILE_SIZE)}`));
       const fresh = tiles.filter((tile) => !covered.has(`${tile.x},${tile.z}`));
-      if (fresh.length) {
-        const trial = this.terrain.clone();
-        for (const tile of fresh) {
-          const footprint = { minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 };
-          const center = footprintCenter(footprint);
-          const site = trial.evaluate(footprint, 0, false);
-          const error = site.error ?? this.validate(new THREE.Vector3(center.x, site.height, center.z), definition, 0);
-          if (error) { game.notify(error); this.finishRoadStroke(); return; }
-          trial.grade(footprint, site.height);
-        }
-        const error = game.placeRoadTiles(fresh);
-        if (error) { game.notify(error); this.finishRoadStroke(); return; }
-        fresh.forEach((tile) => this.clearTrees({ minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 }));
-      }
+      // Whatever is in the way is passed over, and the road carries on beyond it.
+      let error: string | null = null;
+      const open = fresh.filter((tile) => {
+        const center = footprintCenter({ minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 });
+        const problem = this.validate(new THREE.Vector3(center.x, 0, center.z), definition, 0);
+        error ??= problem;
+        return !problem;
+      });
+      if (open.length) error = game.placeRoadTiles(open) ?? error;
+      if (error) game.notify(error);
+      open.forEach((tile) => this.clearTrees({ minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 }));
     }
     this.lastRoadTile = tile;
     if (this.lastPointer) this.updatePlacement(this.lastPointer);
@@ -2130,7 +2136,11 @@ class GameScene {
       }
       let object: THREE.Object3D | null = building && (!ground || building.distance < ground.distance) ? building.object : null;
       while (object && object.userData.buildingIndex === undefined) object = object.parent;
-      game.inspectBuilding(object ? object.userData.buildingIndex : null);
+      // Roads have no shape of their own to hit: they lie on the ground.
+      const paved = !object && ground ? game.getSnapshot().placed.findIndex((site) => site.type === "road"
+        && Math.floor(site.x / GRID_TILE_SIZE) === Math.floor(ground.point.x / GRID_TILE_SIZE)
+        && Math.floor(site.z / GRID_TILE_SIZE) === Math.floor(ground.point.z / GRID_TILE_SIZE)) : -1;
+      game.inspectBuilding(object ? object.userData.buildingIndex : paved >= 0 ? paved : null);
       return;
     }
     if (!this.placement) return;

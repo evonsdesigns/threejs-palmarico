@@ -2,7 +2,7 @@ import type { GameSnapshot } from "./game";
 import { type MapId } from "./maps";
 import { parseSetup } from "./setup";
 
-/** "scenario" games have goals; "open" games are sandboxes with no goals and no losing conditions. */
+/** "scenario" games have goals; "open" games are sandboxes with no goals, which only a lost election ends. */
 export type GameMode = "scenario" | "open";
 
 export type ObjectiveState = Pick<GameSnapshot, "population" | "money" | "approval" | "ratings" | "year" | "tourists">;
@@ -25,7 +25,7 @@ export interface ScenarioDefinition {
   objectives: Objective[];
   /** Year after which unfinished objectives count as missed (the game keeps going). */
   deadlineYear?: number;
-  /** Open games never end in overthrow, a coup, a lost election or an invasion. */
+  /** Open games never end in overthrow, a coup or an invasion, only in a lost election. */
   openEnded: boolean;
 }
 
@@ -85,7 +85,7 @@ export const scenarios: ScenarioDefinition[] = [
     name: "Open Island: Palmarico",
     mode: "open",
     map: "palmarico",
-    summary: "An open-ended sandbox on Palmarico Island with a generous treasury. No goals, and nothing ends your reign.",
+    summary: "An open-ended sandbox on Palmarico Island with a generous treasury. No goals; only the voters can end your reign.",
     startingMoney: 25000,
     objectives: [],
     openEnded: true,
@@ -95,7 +95,7 @@ export const scenarios: ScenarioDefinition[] = [
     name: "Open City: Old San Juan",
     mode: "open",
     map: "old-san-juan",
-    summary: "An open-ended sandbox on the islet of Old San Juan with a generous treasury. Build as you like; nothing ends your reign.",
+    summary: "An open-ended sandbox on the islet of Old San Juan with a generous treasury. Build as you like; only the voters can end your reign.",
     startingMoney: 25000,
     objectives: [],
     openEnded: true,
@@ -105,7 +105,7 @@ export const scenarios: ScenarioDefinition[] = [
     name: "Open Island: St. Thomas",
     mode: "open",
     map: "st-thomas",
-    summary: "An open-ended sandbox on St. Thomas with a generous treasury. Build the harbour town, the mountain roads and the beaches as you like; nothing ends your reign.",
+    summary: "An open-ended sandbox on St. Thomas with a generous treasury. Build the harbour town, the mountain roads and the beaches as you like; only the voters can end your reign.",
     startingMoney: 25000,
     objectives: [],
     openEnded: true,

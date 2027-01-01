@@ -75,7 +75,6 @@ test("left alone, a growing colony's people turn to protest", () => {
     { construction: "instant", population: 30, money: 100000 });
   let spot = 0;
   let protest = 0;
-  game.setOpenEnded(true);
   let early = 0;
   for (let month = 0; month < 96; month++) {
     const { election } = game.getSnapshot();
@@ -84,6 +83,8 @@ test("left alone, a growing colony's people turn to protest", () => {
     if (month === 24) early = protest;
     for (let guard = 0; guard < 60 && game.shelterShortfall() > 0; guard++, spot++) game.addShack(-300 + (spot % 25) * 12, 120 + Math.floor(spot / 25) * 12);
     game.advanceMonth();
+    // The unrest is what matters here, not the vote it loses.
+    game.update({ gameOver: null, paused: false });
     protest = Math.max(protest, game.getSnapshot().unrest.protest);
   }
   assert.ok(early < 60, `founders are patient at first (protest ${early})`);

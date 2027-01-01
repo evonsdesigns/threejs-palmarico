@@ -61,7 +61,7 @@
 .build-tile:hover, .build-tile[aria-pressed="true"] { border-color: #e2ca70; filter: brightness(1.13); }
 .build-tile:focus-visible { outline: 2px solid #fff2ac; outline-offset: -3px; }
 .build-tile:disabled { filter: grayscale(.85) brightness(.65); cursor: not-allowed; }
-.build-tile__placeholder { display: grid; place-items: center; height: 100%; color: #e5dfc4; font: 10px Arial, sans-serif; }
+.build-tile__placeholder { display: grid; place-items: center; height: 100%; color: #e5dfc4; font: 12px Arial, sans-serif; }
 .build-tile__placeholder svg { position: absolute; width: 70%; height: 75%; opacity: .42; fill: #b7ad8a; stroke: #ded4b1; stroke-width: 1.5; }
 .build-tile__placeholder > span { position: relative; text-shadow: 1px 1px 2px #161b15; }
 .build-tile__unavailable {
@@ -70,7 +70,7 @@
   padding: 2px;
   color: #f0ead8;
   background: rgba(25, 30, 25, .75);
-  font: 9px/1.1 Arial, sans-serif;
+  font: 11px/1.15 Arial, sans-serif;
 }
-.build-tiles__error { grid-column: 1 / -1; margin: 0; padding: 3px; color: #ffd1b9; background: #4a3028; font: 11px Arial, sans-serif; }
+.build-tiles__error { grid-column: 1 / -1; margin: 0; padding: 3px; color: #ffd1b9; background: #4a3028; font: 13px Arial, sans-serif; }
 .build-tile__tool { width: 80%; height: 80%; margin: auto; }

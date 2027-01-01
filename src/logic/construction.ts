@@ -28,6 +28,8 @@ export interface ConstructionSite {
   placedAt: number;
   /** Set when the crew is taking an existing building down; `structure` is the work to dismantle it. */
   demolition?: true;
+  /** Set when an idle construction office is clearing rubble unasked: any other job comes first. */
+  tidying?: true;
   /**
    * Shacks and rubble standing on the lot, which the crew takes down first: each is gone
    * once `progress` reaches its `until`. Their work is part of `clearing`.
@@ -125,10 +127,10 @@ export function constructionRefund(site: ConstructionSite): number {
   return Math.floor(site.cost * (1 - constructionFraction(site)));
 }
 
-/** Priority sites first, then placement order. */
+/** Priority sites first, then placement order; rubble cleared in spare time waits for everything else. */
 export function constructionQueue(sites: readonly ConstructionSite[]): ConstructionSite[] {
   return sites.map((site, order) => ({ site, order }))
-    .sort((a, b) => Number(b.site.priority) - Number(a.site.priority) || a.order - b.order)
+    .sort((a, b) => Number(b.site.priority) - Number(a.site.priority) || Number(a.site.tidying ?? false) - Number(b.site.tidying ?? false) || a.order - b.order)
     .map((entry) => entry.site);
 }
 
@@ -162,7 +164,7 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
   };
   // Sites nobody can walk to are left alone rather than built from afar.
   const blocked = new Set(state.unreachableBuildings ?? []);
-  const queue = constructionQueue(state.constructionSites).filter((site) => !blocked.has(site.buildingId) && !site.wait);
+  let queue = constructionQueue(state.constructionSites).filter((site) => !blocked.has(site.buildingId) && !site.wait);
   if (!queue.length) return crews;
   const offices = state.placed.flatMap((building, index) => building.type === "construction-office"
     && !building.underConstruction && state.buildingOperation[index] > 0 ? [index] : []);
@@ -183,6 +185,9 @@ export function constructionCrews(state: CrewState): ConstructionCrews {
     }
   }
   const palace = state.placed.some((building) => building.type === "palace");
+  // Clearing rubble is spare-time work for an office's crew, never for the palace's.
+  if (!workforce.length) queue = queue.filter((site) => !site.tidying);
+  if (!queue.length) return crews;
   // Without an office crew, the palace drafts idle adults to walk out and build the first site.
   let palaceCrew = false;
   if (!workforce.length && palace && state.employmentMode === "individual") {

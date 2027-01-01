@@ -1,6 +1,6 @@
 import { isPlant } from "../logic/landscaping";
 import * as THREE from "three";
-import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier } from "../logic/game";
+import { buildings, type BuildingType, type GameSnapshot, planCitizenAssignments, type ResidentPlan, roadMovementMultiplier, roadPreference } from "../logic/game";
 import { citizenAppearance, citizenShirts, citizenSkins, citizenWorkShirts, outfitColors, plainTrousers, teamsterCap } from "../logic/citizen-appearance";
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
@@ -1315,7 +1315,7 @@ export class Residents {
 
   private roadCouldHelp(start: GridTile, end: GridTile): boolean {
     if (!this.roadTiles.size) return false;
-    const budget = Math.hypot(end.x - start.x, end.z - start.z) * roadMovementMultiplier;
+    const budget = Math.hypot(end.x - start.x, end.z - start.z) * roadPreference;
     const margin = budget / 2;
     const roads = this.roadIndex.query({
       minX: Math.min(start.x, end.x) - margin, maxX: Math.max(start.x, end.x) + margin,
@@ -1331,8 +1331,8 @@ export class Residents {
 
   private walkCost(from: GridTile, to: GridTile): number {
     if (!this.roadTiles.size) return 1;
-    return ((this.onRoad(this.center(from)) ? 1 : roadMovementMultiplier)
-      + (this.onRoad(this.center(to)) ? 1 : roadMovementMultiplier)) / 2;
+    return ((this.onRoad(this.center(from)) ? 1 : roadPreference)
+      + (this.onRoad(this.center(to)) ? 1 : roadPreference)) / 2;
   }
 
   private travelDistance(person: Resident, target: GridTile, delta: number): number {

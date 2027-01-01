@@ -1,7 +1,7 @@
 .hud-interface {
   --hud-map-width: 220px;
   --hud-stats-width: 220px;
-  --hud-base-height: 184px;
+  --hud-base-height: 224px;
   --hud-stone: url("./stone.svg") repeat;
   --hud-brick: url("./brick.svg") repeat;
 }
@@ -9,7 +9,7 @@
 .hud-foundation {
   position: absolute;
   inset: auto 0 0;
-  height: calc(var(--hud-base-height) + 16px);
+  height: calc(var(--hud-base-height) + 18px);
   background: var(--hud-brick);
   border-top: 5px ridge #8e785b;
   box-shadow: inset 0 3px 4px #3b3025, 0 -3px 8px #0008;
@@ -20,13 +20,13 @@
   bottom: 0;
   left: 0;
   right: 0;
-  height: 16px;
+  height: 18px;
   background: linear-gradient(#5f4b39, #30251d);
   border-top: 2px ridge #9b8464;
   box-sizing: border-box;
   color: #f0e2bc;
   text-align: center;
-  font: bold 10px/13px Arial, sans-serif;
+  font: bold 12px/15px Arial, sans-serif;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -62,7 +62,7 @@
 .hud-interface .hud-map {
   position: absolute;
   left: 0;
-  bottom: 16px;
+  bottom: 18px;
   width: var(--hud-map-width);
   height: var(--hud-map-width);
   padding: 5px;
@@ -136,7 +136,7 @@
 
 .hud-interface .hud-actions {
   position: absolute;
-  bottom: 16px;
+  bottom: 18px;
   left: var(--hud-map-width);
   right: var(--hud-stats-width);
   height: var(--hud-base-height);
