@@ -96,7 +96,7 @@ test("indexed crowd movement matches all-person avoidance, including cell crossi
     residents.people.forEach((person, i) => {
       if (person.wait > 0) return;
       const tile = person.path[0];
-      const target = { x: (tile.x + 0.5) * 2, z: (tile.z + 0.5) * 2 };
+      const target = { x: tile.x * 2, z: tile.z * 2 };
       const others = expected.filter((_, j) => j !== i && residents.people[j].model.visible);
       expected[i] = residentStep(expected[i], target, person.speed / 60, others, () => true);
     });
@@ -573,7 +573,7 @@ test("a full service is not queued for: the visitor tries the next best service 
 test("work and home arrivals retain the citizen identity and distinguish staff from guests", () => {
   const { game, residents, person, id } = serviceFixture();
   person.step = 1;
-  person.model.position.set(-55, 2, 3);
+  person.model.position.set(-56, 2, 2);
   person.path = [{ x: -28, z: 1 }];
   residents.update(0.1, game.getSnapshot());
   assert.deepEqual(residents.occupantsOf(person.plan.work), [{ citizenId: id, role: "staff" }]);
@@ -585,7 +585,7 @@ test("work and home arrivals retain the citizen identity and distinguish staff f
   assert.deepEqual(residents.occupantsOf(workplace), []);
   person.step = 2;
   person.wait = 0;
-  person.model.position.set(5, 2, 3);
+  person.model.position.set(4, 2, 2);
   person.path = [{ x: 2, z: 1 }];
   residents.update(0.1, game.getSnapshot());
   assert.deepEqual(residents.occupantsOf(person.plan.home), [{ citizenId: id, role: "resident" }]);

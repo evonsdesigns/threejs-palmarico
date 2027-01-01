@@ -220,7 +220,7 @@ test("food visits to the citizen's own farm are guest services, not work shifts"
   game.restoreSave(saved);
   const residents = actors(game);
   const worker = residents.people.find((person) => person.model.userData.citizenId === 1);
-  worker.model.position.set(25, 3, 3);
+  worker.model.position.set(24, 3, 2);
   worker.step = 3;
   worker.plan.service = index;
   worker.path = [{ x: 12, z: 1 }];

@@ -42,7 +42,7 @@ test("laborers walk to marked trees and fell them; the rest are left standing", 
   run(residents, game, 240, () => residents.people.forEach((person) => {
     if (!person.chopping) return;
     choppers.add(person.model.userData.citizenId);
-    assert.ok(Math.hypot(person.model.position.x - person.chopping.x, person.model.position.z - person.chopping.y) < 6, "standing at the tree");
+    assert.ok(Math.hypot(person.model.position.x - person.chopping.x, person.model.position.z - person.chopping.y) < (person.approach ? 8 : 6), "standing at the tree");
     assert.ok(person.hammer.visible);
   }));
   assert.deepEqual(new Set(felled), new Set([near, next]));

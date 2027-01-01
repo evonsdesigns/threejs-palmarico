@@ -36,11 +36,11 @@ function actors(game, heightAt = () => 3) {
 
 function traveler(residents, x = 2) {
   const worker = residents.people.find((person) => person.model.userData.citizenId === 1);
-  worker.model.position.set(x, 3, 1);
+  worker.model.position.set(x, 3, 2);
   worker.speed = 3;
   worker.wait = 0;
   worker.step = 1;
-  worker.path = [{ x: 3, z: 0 }];
+  worker.path = [{ x: 3, z: 1 }];
   return worker;
 }
 
@@ -147,7 +147,7 @@ test("crossing a road boundary consumes the correct road and off-road travel tim
     game.placeRoadTiles([tile]);
     const residents = actors(game);
     const worker = traveler(residents, start);
-    worker.path = [{ x: Math.floor(target / 2), z: 0 }];
+    worker.path = [{ x: Math.floor(target / 2), z: 1 }];
     residents.update(0.1, game.getSnapshot());
     assert.ok(Math.abs(worker.model.position.x - expected) < 1e-9);
   }
@@ -156,6 +156,7 @@ test("crossing a road boundary consumes the correct road and off-road travel tim
   game.placeRoadTiles([{ x: 0, z: 0 }]);
   const residents = actors(game);
   const worker = traveler(residents, 4);
+  worker.model.position.z = 1;
   const distance = residents.travelDistance(worker, { x: 4 - Number.EPSILON * 4, z: 2 }, 0.1);
   assert.ok(Math.abs(distance - 0.45) < 1e-9);
 });
@@ -171,7 +172,7 @@ test("road-aware path smoothing preserves paved corners instead of cutting acros
   assert.ok(path.length >= 2);
   let previous = { x: 3, z: 3 };
   for (const tile of path) {
-    const target = { x: tile.x * 2 + 1, z: tile.z * 2 + 1 };
+    const target = { x: tile.x * 2, z: tile.z * 2 };
     for (let fraction = 0; fraction <= 1; fraction += 0.1) {
       assert.equal(residents.onRoad({ x: previous.x + (target.x - previous.x) * fraction, z: previous.z + (target.z - previous.z) * fraction }), true);
     }
