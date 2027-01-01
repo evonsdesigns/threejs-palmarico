@@ -2050,7 +2050,7 @@ class GameScene {
       return;
     }
     this.pointerDown = { x: event.clientX, y: event.clientY };
-    if (game.getSnapshot().selected === "road") {
+    if (game.getSnapshot().selected === "road" && !(game.getSnapshot().paused && this.thingAt(event)?.building)) {
       this.roadStroke = true;
       this.removingRoads = event.shiftKey;
       this.lastRoadTile = null;
@@ -2059,6 +2059,39 @@ class GameScene {
       this.paintRoad();
     }
   };
+
+  private aim(event: PointerEvent) {
+    const mouse = new THREE.Vector2(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1);
+    this.raycaster.setFromCamera(mouse, this.camera);
+    return this.groundHit(this.raycaster.ray);
+  }
+
+  /** The citizen, tourist or building standing under the pointer, whichever is nearest. */
+  private thingAt(event: PointerEvent): { citizenId?: number; touristId?: number; building?: number } | null {
+    const ground = this.aim(event);
+    const building = this.raycaster.intersectObjects(this.placedModels, true)[0];
+    const visible = (hit: { distance: number }) => (!building || building.distance > hit.distance) && (!ground || ground.distance > hit.distance);
+    // A teamster pushing a handcart is the same citizen, so clicking the cart inspects them.
+    const person = [this.residents.pick(this.raycaster), this.carts.pick(this.raycaster), this.shipLoading.pick(this.raycaster)]
+      .flatMap((hit) => hit ? [hit] : []).sort((a, b) => a.distance - b.distance)[0];
+    if (person && visible(person)) return { citizenId: person.citizenId };
+    // Tourists walking about can be clicked too, while they are still on the island.
+    const tourist = this.touristWalkers.pick(this.raycaster);
+    if (tourist && visible(tourist) && game.getSnapshot().visitors.some((entry) => entry.id === tourist.touristId)) return { touristId: tourist.touristId };
+    let object: THREE.Object3D | null = building && (!ground || building.distance < ground.distance) ? building.object : null;
+    while (object && object.userData.buildingIndex === undefined) object = object.parent;
+    return object ? { building: object.userData.buildingIndex } : null;
+  }
+
+  /** The road under the pointer. Roads have no shape of their own to hit: they lie on the ground. */
+  private roadAt(event: PointerEvent): number | null {
+    const ground = this.aim(event);
+    if (!ground) return null;
+    const index = game.getSnapshot().placed.findIndex((site) => site.type === "road"
+      && Math.floor(site.x / GRID_TILE_SIZE) === Math.floor(ground.point.x / GRID_TILE_SIZE)
+      && Math.floor(site.z / GRID_TILE_SIZE) === Math.floor(ground.point.z / GRID_TILE_SIZE));
+    return index < 0 ? null : index;
+  }
 
   private finishRoadStroke() {
     if (!this.roadStroke) return;
@@ -2104,43 +2137,19 @@ class GameScene {
     const down = this.pointerDown;
     this.pointerDown = null;
     if (!down || event.button !== 0 || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
-    const { selected: type, targetingEdict } = game.getSnapshot();
-    if (targetingEdict || !type) {
-      const mouse = new THREE.Vector2(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1);
-      this.raycaster.setFromCamera(mouse, this.camera);
-      // A teamster pushing a handcart is the same citizen, so clicking the cart inspects them.
-      const walker = this.residents.pick(this.raycaster);
-      const hauler = [this.carts.pick(this.raycaster), this.shipLoading.pick(this.raycaster)].flatMap((hit) => hit ? [hit] : []).sort((a, b) => a.distance - b.distance)[0];
-      const person = hauler && (!walker || hauler.distance < walker.distance) ? hauler : walker;
-      const building = this.raycaster.intersectObjects(this.placedModels, true)[0];
-      const ground = this.groundHit(this.raycaster.ray);
-      const visiblePerson = person && (!building || building.distance > person.distance) && (!ground || ground.distance > person.distance);
-      if (targetingEdict) {
-        if (!visiblePerson) game.notify("Click a visible citizen, not the ground or a building. Esc cancels without payment.");
-        else {
-          const error = game.issueEdict(targetingEdict, person.citizenId);
-          if (error) game.notify(error);
-        }
-        return;
-      }
-      if (visiblePerson) {
-        game.inspectCitizen(person.citizenId);
-        return;
-      }
-      // Tourists walking about can be clicked too, while they are still on the island.
-      const tourist = this.touristWalkers.pick(this.raycaster);
-      if (tourist && (!building || building.distance > tourist.distance) && (!ground || ground.distance > tourist.distance)
-        && game.getSnapshot().visitors.some((entry) => entry.id === tourist.touristId)) {
-        game.inspectTourist(tourist.touristId);
-        return;
-      }
-      let object: THREE.Object3D | null = building && (!ground || building.distance < ground.distance) ? building.object : null;
-      while (object && object.userData.buildingIndex === undefined) object = object.parent;
-      // Roads have no shape of their own to hit: they lie on the ground.
-      const paved = !object && ground ? game.getSnapshot().placed.findIndex((site) => site.type === "road"
-        && Math.floor(site.x / GRID_TILE_SIZE) === Math.floor(ground.point.x / GRID_TILE_SIZE)
-        && Math.floor(site.z / GRID_TILE_SIZE) === Math.floor(ground.point.z / GRID_TILE_SIZE)) : -1;
-      game.inspectBuilding(object ? object.userData.buildingIndex : paved >= 0 ? paved : null);
+    const { selected: type, targetingEdict, paused } = game.getSnapshot();
+    if (targetingEdict) {
+      const person = this.thingAt(event)?.citizenId;
+      const error = person === undefined ? "Click a visible citizen, not the ground or a building. Esc cancels without payment." : game.issueEdict(targetingEdict, person);
+      if (error) game.notify(error);
+      return;
+    }
+    // While paused, whoever or whatever is clicked shows itself, even with a building still in hand.
+    const thing = !type || paused ? this.thingAt(event) : null;
+    if (!type || thing) {
+      if (thing?.citizenId !== undefined) game.inspectCitizen(thing.citizenId);
+      else if (thing?.touristId !== undefined) game.inspectTourist(thing.touristId);
+      else game.inspectBuilding(thing?.building ?? this.roadAt(event));
       return;
     }
     if (!this.placement) return;

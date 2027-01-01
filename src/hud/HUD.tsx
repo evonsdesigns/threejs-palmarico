@@ -111,9 +111,12 @@ const HUD: React.FC = () => {
       const action = actions[key.length === 1 ? key.toLowerCase() : key]
         ?? (gameSpeeds.some((option) => option === speed) ? () => game.setSpeed(speed as GameSpeed) : undefined);
       if (key === "Escape" && helpOpen) { setHelpOpen(false); return; }
-      if (!action) return;
+      // In a dialog, space presses the button it is on.
+      if (!action || key === " " && document.activeElement?.closest("dialog")) return;
       event.preventDefault();
-      action();
+      // Space belongs to the pause: some browsers would also press the last button clicked.
+      if (key === " " && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+      if (!event.repeat || key !== " ") action();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
