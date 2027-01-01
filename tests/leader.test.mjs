@@ -72,3 +72,18 @@ test("the dossier and its modifiers survive saves", () => {
   assert.deepEqual(state.superpowers, { us: 50 - 15 - 10, ussr: 50 + 20 - 10 });
   assert.ok(Math.abs(state.modifiers.crimeMultiplier - 0.8) < 1e-9);
 });
+
+test("the dossier says what each choice and the whole of them come to", async () => {
+  const { backgrounds, effectRows, flaws, leaderOptions, rises, traits } = await import("../src/logic/leader.ts");
+  for (const option of [backgrounds, rises, traits, flaws].flatMap((list) => Object.values(list))) {
+    const rows = effectRows([option]);
+    assert.ok(rows.length, `${option.label} has effects to show`);
+    assert.ok(rows.every((row) => row.label && !row.label.includes("-") || /Duty-Free/.test(row.label)), `${option.label}: ${rows.map((row) => row.label)}`);
+  }
+  const rows = effectRows(leaderOptions({ background: "moscow", rise: "workersRevolt", traits: ["charismatic"], flaws: [] }));
+  const value = (label) => rows.find((row) => row.label === label)?.value;
+  assert.equal(value("Communist Faction"), "+20%");
+  assert.equal(value("Relations With USSR"), "+30%");
+  assert.equal(value("Education"), "+10%");
+  assert.equal(value("Democracy Expectations"), "Low");
+});

@@ -21,8 +21,18 @@ export const goals = {
 } as const satisfies Record<string, { label: string; summary: string; weights?: GoalWeights }>;
 export type GoalId = keyof typeof goals;
 export const goalIds = Object.keys(goals) as GoalId[];
-/** Reigns with a goal are judged in January of this year. */
-export const reckoningYear = 1970;
+/** Years a reign with a goal may last before it is judged. */
+export const reignLengths = [10, 20, 30, 40, 50, 70] as const;
+export const usualReign = 20;
+/** The reign is judged in January of this year. */
+export function reckoningYear(rules: Pick<GameRules, "years">): number {
+  return 1950 + (rules.years ?? usualReign);
+}
+
+/** How many times the usual droughts, rains and storms come, for each stop on the random-events scale. */
+export const eventOdds = [0, 0.5, 1, 1.5, 2, 3] as const;
+export const usualEvents = 2;
+export const eventDetails = ["Clear skies all year", "Little weather", "The usual droughts and storms", "Rough weather", "Twice the usual droughts and storms", "One storm after another"] as const;
 
 export const circumstances = {
   closedShores: { label: "Closed shores", summary: "Nobody immigrates; only recruits from overseas come.", difficulty: 35 },
@@ -39,6 +49,9 @@ export interface GameRules {
   /** Percent; multiplies the score. */
   difficulty: number;
   sandbox: boolean;
+  /** Stop on `eventOdds`; absent is the usual one. */
+  events?: number;
+  years?: number;
   /** The score when the reign was judged. */
   finalScore?: number;
 }

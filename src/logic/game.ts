@@ -1267,7 +1267,7 @@ export class GameState {
   /** Judges a reign with a goal once, when its time is up. */
   private reckon() {
     const { rules, year } = this.state;
-    if (rules.goal === "open" || rules.finalScore !== undefined || year < reckoningYear || this.state.gameOver) return;
+    if (rules.goal === "open" || rules.finalScore !== undefined || year < reckoningYear(rules) || this.state.gameOver) return;
     const finalScore = reignScore(this.state)!.total;
     this.update({ rules: { ...rules, finalScore }, notice: `History has judged your reign: ${finalScore.toLocaleString()} points. You may keep ruling.` });
   }

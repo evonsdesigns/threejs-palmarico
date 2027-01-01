@@ -102,7 +102,7 @@ rain and drainage per tile. `cropClimate` feeds crop suitability; `grazing` and
 
 `rules.ts` defines goals, special circumstances and sandbox decrees (`GameRules`, stored
 as `state.rules`); `score.ts` computes `reignScore`. `GameState.reckon` records
-`finalScore` once, in `reckoningYear`. `setupDifficulty` is the score multiplier.
+`finalScore` once, in `reckoningYear` (`rules.years` after 1950). `setupDifficulty` is the score multiplier.
 `rules.ts` must not import `game.ts` at runtime, since `setup.ts` loads it first.
 
 ## Citizen ratings (info mode)
@@ -871,7 +871,7 @@ Students route through school instead of a workplace and enter with the distinct
 `student` occupancy role. Only completed indoor waits emit attendance events.
 Progress advances at most once per citizen per calendar month, even after transfer
 or graduation. Estimated progress is school operation × education policy × months since
-the last class (at most 6, `monthsStudied`) / 12 (high school) or / 24 (college); these are not verified original formulas.
+the last class (at most 12, `monthsStudied`) / 8 (high school) or / 16 (college); these are not verified original formulas.
 Assigned teacher staffing controls seats and learning speed. Graduation promotes
 the real profile and releases it for ordinary job applications; it neither pays
 backdated wages nor automatically grants another degree.

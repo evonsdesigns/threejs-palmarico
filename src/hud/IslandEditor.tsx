@@ -42,7 +42,7 @@ const NewIsland: React.FC<{ onDone: () => void; onCancel?: () => void }> = ({ on
       const size = islandSizeTiles[setup.size];
       if (source === "sea") draft.replace(openSea(size));
       else if (generated) {
-        draft.replace(Terrain.generate(setup.seed, size, { style: setup.terrain, minerals: setup.minerals, shape: resolvedShape(setup) }), { wind: nearestWind(windForSeed(setup.seed)) });
+        draft.replace(Terrain.generate(setup.seed, size, { style: setup.terrain, minerals: setup.minerals, vegetation: setup.vegetation, water: setup.water, shape: resolvedShape(setup) }), { wind: nearestWind(windForSeed(setup.seed)) });
       } else {
         const { name, origin } = mapDefinitions[source];
         draft.replace(createMapTerrain(source, setup.seed, setup.minerals), { name, wind: tradeWind, start: { tx: Math.round(origin.tx), tz: Math.round(origin.tz) } });

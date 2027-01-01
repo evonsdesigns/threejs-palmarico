@@ -46,10 +46,10 @@ export type TerrainType = typeof terrainTypes[number];
 export const MAX_GRADE = 3;
 
 /** Island relief chosen at setup: gentle lowlands, the default rolling island, or high ranges. */
-export const terrainStyles = ["flat", "rolling", "mountainous"] as const;
+export const terrainStyles = ["flat", "gentle", "rolling", "hilly", "mountainous"] as const;
 export type TerrainStyle = typeof terrainStyles[number];
 /** Scattered ore veins chosen at setup. */
-export const mineralRichnesses = ["scarce", "normal", "rich"] as const;
+export const mineralRichnesses = ["barren", "scarce", "normal", "rich", "abundant"] as const;
 export type MineralRichness = typeof mineralRichnesses[number];
 
 /** Island outlines: the classic round island, a long one, a crescent around a bay, twin lobes joined by a neck, or a ragged coast. */
@@ -65,7 +65,13 @@ export interface TerrainOptions {
   style?: TerrainStyle;
   minerals?: MineralRichness;
   shape?: IslandShape;
+  /** Jungle cover, 1 bare to 5 overgrown. */
+  vegetation?: number;
+  /** How much of the map the sea takes, 1 little to 5 much. */
+  water?: number;
 }
+/** The middle of the vegetation and water scales: the island as it always was. */
+export const usualCover = 3;
 
 /**
  * Distance from the coast in island radii (land below about 1) for each shape, in the
@@ -111,7 +117,7 @@ function smoothMax(a: number, b: number, k: number) {
  * outermost coast along random bearings. Inlets keep clear of the mountains so mines
  * and the massif stay on land; everything stays inside the map.
  */
-function coastFeatures(seed: number, outline: (x: number, z: number) => number, radius: number, mountains: [number, number][]) {
+function coastFeatures(seed: number, outline: (x: number, z: number) => number, radius: number, mountains: [number, number][], extraInlets = 0) {
   const random = mulberry32(seed ^ 0x3c0a57);
   const coastAlong = (angle: number) => {
     // March outward and keep the last point that is still land.
@@ -125,7 +131,7 @@ function coastFeatures(seed: number, outline: (x: number, z: number) => number, 
   const used: number[] = [];
   const clearOf = (angle: number) => used.every((other) => Math.abs(Math.atan2(Math.sin(angle - other), Math.cos(angle - other))) > 0.55);
   const peninsulaCount = 1 + Math.floor(random() * 3);
-  const inletCount = 2 + Math.floor(random() * 3);
+  const inletCount = Math.max(0, 2 + Math.floor(random() * 3) + extraInlets);
   for (let attempt = 0; attempt < 24 && peninsulas.length < peninsulaCount; attempt++) {
     const angle = random() * Math.PI * 2;
     const coast = coastAlong(angle);
@@ -169,10 +175,12 @@ const shapeLandmarks: Record<Exclude<IslandShape, "round">, { massif: [number, n
 /** Hill height, massif height and an extra south-eastern range for each style (Palmarico estimates). */
 const reliefs: Record<TerrainStyle, { hills: number; massif: number; extraRange: number }> = {
   flat: { hills: 0.45, massif: 0.35, extraRange: 0 },
+  gentle: { hills: 0.7, massif: 0.7, extraRange: 0 },
   rolling: { hills: 1, massif: 1, extraRange: 0 },
+  hilly: { hills: 1.3, massif: 1.15, extraRange: 0 },
   mountainous: { hills: 1.6, massif: 1.3, extraRange: 1 },
 };
-export const mineralVeinDensity: Record<MineralRichness, number> = { scarce: 1.75, normal: veinDensity, rich: 7 };
+export const mineralVeinDensity: Record<MineralRichness, number> = { barren: 0.7, scarce: 1.75, normal: veinDensity, rich: 7, abundant: 10 };
 /** Corners lower than this are sea or wet shoreline. */
 export const DRY_HEIGHT = 0.6;
 const GRADE_SKIRT = 2;
@@ -292,12 +300,15 @@ export class Terrain {
    * A deterministic island: sandy rim, rolling interior, jungle patches and a rocky
    * north-western massif. Features scale with the island size; `style` flattens the
    * relief or raises it with a third range in the south-east, and `minerals` sets how
-   * many ore veins are scattered over open land.
+   * many ore veins are scattered over open land, `vegetation` how far the jungle spreads and
+   * `water` how deep the sea cuts in.
    */
   static generate(seed = 1959, size = 256, options: TerrainOptions = {}): Terrain {
     const terrain = new Terrain(size);
     const noise = createNoise(seed);
-    const radius = size * 0.39;
+    const flooding = (options.water ?? usualCover) - usualCover;
+    const overgrowth = ((options.vegetation ?? usualCover) - usualCover) * 0.11;
+    const radius = size * 0.39 * (1 - flooding * 0.045);
     const relief = reliefs[options.style ?? "rolling"];
     const shape = options.shape ?? "round";
     // Non-round shapes point a seeded way so two long islands are not alike.
@@ -327,7 +338,7 @@ export class Terrain {
       const base = shape === "round" ? Math.hypot(u, v * 1.12) : shapeDistance(shape, u * cos + v * sin, -u * sin + v * cos);
       return base + coast + coves + ragged;
     };
-    const features = coastFeatures(seed, outline, radius, [[mx, mz], [rx, rz], [gx, gz]]);
+    const features = coastFeatures(seed, outline, radius, [[mx, mz], [rx, rz], [gx, gz]], flooding);
     const distance = (x: number, z: number) => {
       let d = outline(x, z);
       const u = x / radius;
@@ -365,7 +376,7 @@ export class Terrain {
         if (average < 0) type = "water";
         else if (low < DRY_HEIGHT + 0.9 || rim > 0.93 + noise(tx * 0.2, tz * 0.2) * 0.02) type = "sand";
         else if (high - low > 2.4 || average > 22 + noise(tx * 0.3, tz * 0.3) * 4) type = "rock";
-        else if (noise(tx * 0.06 - 7.7, tz * 0.06 + 2.9, 2) > 0.12 - Math.min(average, 8) * 0.025) type = "jungle";
+        else if (noise(tx * 0.06 - 7.7, tz * 0.06 + 2.9, 2) > 0.12 - overgrowth - Math.min(average, 8) * 0.025) type = "jungle";
         else if (noise(tx * 0.15 + 5.1, tz * 0.15 + 8.3) > 0.42) type = "dirt";
         terrain.types[terrain.tileIndex(tx, tz)] = terrainTypes.indexOf(type);
       }

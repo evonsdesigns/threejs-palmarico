@@ -21,8 +21,8 @@ Building footprints and grid rules follow the Tropico 1 reference in
 
 ## Play
 
-The game opens on a **start screen**: start on a generated island right away, or pick a
-scenario or an open-ended game on one of three maps.
+The game opens on a **start screen**: found a new island, pick a scenario or an open-ended
+game on one of three maps, load a save, or open the editor.
 
 - **Scenarios** have goals, and a ruler who can fall: *Classic Palmarico* (no fixed goal), *Heritage Port: Old San
   Juan* (by 1965) and *Cruise Capital: St. Thomas* (by 1970).
@@ -41,22 +41,20 @@ In a game, **Game menu → Scenarios** reopens that list, and **Game menu → Ne
 by hand. A start can be linked: `?scenario=<id>` (see `src/logic/scenarios.ts`) or `?normal-start&map=old-san-juan`.
 Scenarios and maps are defined in `src/logic/scenarios.ts` and `src/logic/maps.ts`.
 
-**New island** lets you choose the map, a map
-seed (or a random one), island size (small, medium or large), island shape (round,
-long, a crescent around a bay, twin lobes joined by a neck, or a jagged coast; "Varied"
-lets the seed choose; every shape also gets a warped coast with coves, one to three
-peninsulas and a few inlets from the seed, kept clear of the mountains), terrain (flat lowlands
-with little rock, rolling hills with a volcanic massif, or mountainous with three
-ranges), how many scattered ore veins there are, difficulty ($10,000 easy, $4,000 normal, $1,000 hard), starting
-population (20, 30 or 40 founders), political stability (stable gives +10 approval and fewer rebels,
-unstable the reverse) or a $1,000,000 sandbox. The choices are kept in the page URL, so
+**New island** opens El Presidente's desk. On the first map, pins set the vegetation, water
+coverage, minerals, starting population (20 to 60), elevation and map size, beside the map, the shape of
+the coast and the chart number (the seed: every one has its own warped coast, peninsulas and inlets). On
+the second, they set the victory goal, a special circumstance, political stability, the economy (an empty
+treasury to $20,000), random events (how often the weather turns) and the game length (10 to 70 years until
+the goal is judged), or a $1,000,000 sandbox. The difficulty rating multiplies the final score. Then
+pick El Presidente from the paper, look through the dossier and begin. The choices are kept in the page URL, so
 a link reproduces the same start. Development builds start with $100,000 unless a
 difficulty is chosen; the developer showcase with one of every building is an explicit
-option (`?showcase`, or **Developer showcase** in the New island form).
+option (`?showcase`, or **Developer showcase** in Settings).
 
 The town grows up around its harbour: the Dock goes on the shore nearest the island's
 heart and the palace, farms and offices are laid out just inland from it, with the
-founders' shacks around the palace. Each new island starts with 30 founders (20 or 40 in the New island form), a palace, one
+founders' shacks around the palace. Each new island starts with 30 founders (20 to 60 on the New island map), a palace, one
 farm per 20 founders (two by default), a Dock on the nearest shore, a Construction Office
 and a Teamster's Office. The two offices open with four job slots each so the founders
 still work the farms and Dock; open more slots in their panels as the island grows.

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MapControls } from "three/examples/jsm/controls/MapControls.js";
 import { TerrainMesh } from "../map/TerrainMesh";
-import { frontDirection, Terrain } from "../logic/terrain";
+import { frontDirection, Terrain, usualCover } from "../logic/terrain";
 import { islandSizeOf, islandSizeTiles, parseSetup, resolvedShape, setupRules, stabilityDetails, startingMoney } from "../logic/setup";
 import { writePendingLoad } from "../logic/save-storage";
 import { defaultRules } from "../logic/rules";
@@ -127,7 +127,7 @@ class GameScene {
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
   private readonly map = mapDefinitions[launch.map];
   private readonly custom = customIsland();
-  private readonly terrain = this.custom ? terrainOf(this.custom) : launch.map !== "palmarico" ? createMapTerrain(launch.map, this.setup.seed, this.setup.minerals) : Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, shape: resolvedShape(this.setup) });
+  private readonly terrain = this.custom ? terrainOf(this.custom) : launch.map !== "palmarico" ? createMapTerrain(launch.map, this.setup.seed, this.setup.minerals) : Terrain.generate(this.setup.seed, islandSizeTiles[this.setup.size], { style: this.setup.terrain, minerals: this.setup.minerals, vegetation: this.setup.vegetation, water: this.setup.water, shape: resolvedShape(this.setup) });
   private terrainMesh!: TerrainMesh;
   private water!: WaterScene;
   private readonly raycaster = new THREE.Raycaster();
@@ -1347,7 +1347,7 @@ class GameScene {
   private addTrees() {
     const footprints = game.getSnapshot().placed.map(buildingFootprint);
     const trees = scatterTrees(this.terrain, (x, z) => Math.hypot(x, z) < 30
-      || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 3)), this.custom ? 0 : this.map.groves).map(({ tileX, tileZ, description }, instance) => {
+      || footprints.some((footprint) => footprintIntersectsCircle(footprint, x, z, 3)), this.custom ? 0 : this.map.groves ?? Math.max(0, this.setup.vegetation - usualCover) * 0.07).map(({ tileX, tileZ, description }, instance) => {
       this.terrain.lockTile(tileX, tileZ);
       const tree = new THREE.Vector2(description.x, description.z);
       this.treeSlots.set(tree, { instance, tileX, tileZ });

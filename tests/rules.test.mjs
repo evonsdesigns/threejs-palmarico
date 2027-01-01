@@ -109,7 +109,7 @@ test("closed shores take no immigrants; watched ballots cannot be rigged", () =>
 });
 
 test("a reign with a goal is scored, harder setups for more, and judged once", () => {
-  const plain = { difficulty: "normal", stability: "normal", terrain: "rolling", minerals: "normal", sandbox: false, circumstances: [] };
+  const plain = { vegetation: 3, water: 3, events: 2, difficulty: "normal", stability: "normal", terrain: "rolling", minerals: "normal", sandbox: false, circumstances: [] };
   assert.equal(setupDifficulty(plain), 100);
   assert.ok(setupDifficulty({ ...plain, circumstances: ["closedShores"], difficulty: "hard" }) > 150);
   assert.equal(reignScore(island().getSnapshot()), null);

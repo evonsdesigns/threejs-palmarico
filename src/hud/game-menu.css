@@ -88,3 +88,5 @@
   .game-menu__dossier > [role="group"] > label { break-inside: avoid; }
   .game-menu__dossier > .game-menu__hint { grid-column: 1 / -1; }
 }
+/* A new island is founded at the desk, which fills the screen. */
+.game-menu--desk { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }

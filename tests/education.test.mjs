@@ -91,10 +91,10 @@ test("staffed seats enroll unemployed adults, preserve employed teachers, and ne
   assert.equal(after.citizenWorkplaces[1], school.id);
 });
 
-test("completed monthly classes graduate real citizens at the estimated 12/24 visit thresholds, with no duplicate or retroactive wages", () => {
+test("completed monthly classes graduate real citizens at the estimated 8/16 visit thresholds, with no duplicate or retroactive wages", () => {
   for (const course of ["high-school", "college"]) {
     const { game, index, id } = schoolIsland(course);
-    const duration = course === "high-school" ? 12 : 24;
+    const duration = course === "high-school" ? 8 : 16;
     if (course === "college") {
       const transferred = game.createSave();
       transferred.state.citizenProfiles[id].learning = { highSchool: 0, college: 0, lastAttendedAt: currentMonthIndex(transferred.state) };
@@ -134,7 +134,7 @@ test("partial staffing slows learning and retained students keep progress throug
   assert.equal(schoolCapacity(partial, index), 6);
   assert.equal(game.completeSchoolAttendance(id, index), null);
   const progress = game.getSnapshot().citizenProfiles[id].learning.highSchool;
-  assert.equal(progress, 1 / 24);
+  assert.equal(progress, 1 / 16);
   game.advanceMonth();
   game.setSimulationModifiers({ closedBuildingTypes: ["high-school"] });
   assert.equal(game.getSnapshot().citizenSchools[id], null);
@@ -203,7 +203,7 @@ test("students walk to school, enter as students, and only receive learning afte
     }
   }
   assert.equal(completions, 1);
-  assert.equal(game.getSnapshot().citizenProfiles[id].learning.highSchool, 1 / 12);
+  assert.equal(game.getSnapshot().citizenProfiles[id].learning.highSchool, 1 / 8);
   assert.equal(person.model.visible, true);
 });
 
@@ -305,7 +305,7 @@ test("mid-class version-6 saves retain progress, pending attendance, routes and 
   const events = restored.update(0.01, loaded.getSnapshot());
   assert.deepEqual(events, [{ type: "school", citizenId: id, buildingIndex: index }]);
   assert.equal(loaded.completeSchoolAttendance(id, index), null);
-  assert.equal(loaded.getSnapshot().citizenProfiles[id].learning.highSchool, 1 / 6);
+  assert.equal(loaded.getSnapshot().citizenProfiles[id].learning.highSchool, 1 / 4);
   assert.match(loaded.completeSchoolAttendance(id, index), /already attended/);
   assert.equal(restored.update(0.01, loaded.getSnapshot()).length, 0);
 });

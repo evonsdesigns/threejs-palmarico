@@ -1,6 +1,7 @@
 import type { BuildingType, GameSnapshot, WorldBuilding } from "./game";
 import { definitionOf } from "./building-form";
 import { lifeRoll } from "./households";
+import { eventOdds, usualEvents } from "./rules";
 
 /**
  * Passing weather, on top of the steady climate of `climate.ts`. Rain comes mostly from May to
@@ -42,7 +43,7 @@ export const weatherOutput: Record<WeatherKind, Partial<Record<BuildingType, num
 /** Share of the usual tourists who still come. */
 export const weatherArrivals: Record<WeatherKind, number> = { rain: 1, drought: 1, storm: 0.4, hurricane: 0 };
 
-type WeatherState = Pick<GameSnapshot, "weather" | "weatherSeed">;
+type WeatherState = Pick<GameSnapshot, "weather" | "weatherSeed"> & Partial<Pick<GameSnapshot, "rules">>;
 
 /** The weather over the island this month, if any. */
 export function currentWeather(state: Partial<Pick<GameSnapshot, "weather">>, month: number): Weather | null {
@@ -54,10 +55,11 @@ export function currentWeather(state: Partial<Pick<GameSnapshot, "weather">>, mo
 export function newWeather(state: WeatherState, month: number, founded: number): Weather | null {
   if (state.weatherSeed === null) return null;
   const calendar = month % 12 + 1;
+  const odds = eventOdds[state.rules?.events ?? usualEvents];
   for (const [index, kind] of (["hurricane", "storm", "drought", "rain"] as const).entries()) {
     if (kind !== "rain" && month - founded < calmMonths) continue;
     const season = seasons[kind];
-    if (lifeRoll(month, state.weatherSeed, 801 + index) >= (season.months.includes(calendar) ? season.chance : season.otherwise)) continue;
+    if (lifeRoll(month, state.weatherSeed, 801 + index) >= odds * (season.months.includes(calendar) ? season.chance : season.otherwise)) continue;
     const startsAt = kind === "hurricane" ? month + 1 : month;
     return { kind, startsAt, until: startsAt + season.lasts, struck: false };
   }

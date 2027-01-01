@@ -19,9 +19,9 @@ export interface CitizenSchoolEvent {
 }
 
 /** Months of schooling a diploma and a degree take with every teacher at work. */
-export const courseMonths: Record<SchoolCourse, number> = { "high-school": 12, college: 24 };
+export const courseMonths: Record<SchoolCourse, number> = { "high-school": 8, college: 16 };
 /** A student keeps up between classes, but not for longer than this. */
-export const homeworkMonths = 6;
+export const homeworkMonths = 12;
 /** Months of schooling a class counts for: every one since the last, as few get to school each month. */
 export function monthsStudied(learning: Pick<LearningProgress, "lastAttendedAt"> | undefined, month: number): number {
   const last = learning?.lastAttendedAt ?? null;

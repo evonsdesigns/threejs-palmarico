@@ -62,6 +62,8 @@ const factories = ["cigar-factory", "rum-distillery", "lumber-mill", "cannery", 
 
 export interface LeaderOption {
   label: string;
+  /** Something the numbers do not say. */
+  note?: string;
   summary: string;
   effect: LeaderEffect;
 }
@@ -110,7 +112,7 @@ export const rises = {
 } as const satisfies Record<string, LeaderOption>;
 
 export const traits = {
-  charismatic: { label: "Charismatic", summary: "Approval +5; state broadcasts persuade half as well again.", effect: { approval: 5 } },
+  charismatic: { label: "Charismatic", summary: "Approval +5; state broadcasts persuade half as well again.", note: "State broadcasts persuade more", effect: { approval: 5 } },
   negotiator: { label: "Shrewd negotiator", summary: "Export prices +10%.", effect: { exportPrice: 1.1 } },
   frugal: { label: "Frugal", summary: "Construction costs −10%.", effect: { cost: 0.9 } },
   industrialist: { label: "Industrialist", summary: "Factory upkeep −15%; capitalists +5.", effect: { factoryUpkeep: 0.85, factions: { capitalists: 5 } } },
@@ -288,4 +290,70 @@ export function leaderParams(leader: Leader, params: URLSearchParams) {
   params.set("rise", leader.rise);
   if (leader.traits.length) params.set("traits", leader.traits.join(","));
   if (leader.flaws.length) params.set("flaws", leader.flaws.join(","));
+}
+
+const factionLabels: Record<FactionId, string> = {
+  communists: "Communist Faction", capitalists: "Capitalist Faction", religious: "Religious Faction", intellectuals: "Intellectual Faction",
+  militarists: "Militarist Faction", environmentalists: "Environmentalist Faction", nationalists: "Nationalist Faction", loyalists: "Loyalist Faction",
+};
+const buildingLabels: Partial<Record<BuildingType, string>> = {
+  farm: "Farm", ranch: "Ranch", mine: "Mine", "logging-camp": "Logging", "guard-station": "Guard Station", armory: "Armory", church: "Church", cathedral: "Cathedral",
+  bank: "Bank", "souvenir-shop": "Souvenir Shop", "duty-free-shop": "Duty-Free Shop", "sports-complex": "Sports Complex",
+};
+const offsets = { approval: "Overall Respect", us: "Relations With USA", ussr: "Relations With USSR", liberty: "Liberty", crime: "Crime", tourism: "Tourism Rating",
+  entertainment: "Entertainment", women: "Women's Respect", unschooled: "Respect of the Unschooled", protest: "Protests", fraud: "Rigged Votes" } as const;
+const rates = { productivity: "Overall Productivity", industry: "Factory Productivity", education: "Education", military: "Soldiers' Strength", exportPrice: "Export Prices",
+  tourismIncome: "Tourism Income", cost: "Construction Costs", factoryUpkeep: "Factory Upkeep", crimeRate: "Crime", pollution: "Pollution", church: "Need for Church",
+  policeLiberty: "Liberty Lost to Police", edictCost: "Edict Costs", sports: "Sports Quality" } as const;
+
+export interface EffectRow { label: string; value?: string }
+
+/** How often voters expect an election, in words. */
+export function democracyExpectations(democracy: number): string {
+  return democracy < 20 ? "Very Low" : democracy < 40 ? "Low" : democracy <= 60 ? "Normal" : democracy <= 80 ? "High" : "Very High";
+}
+
+/** What one choice, or a whole dossier, comes to: one line for each thing it changes. */
+export function effectRows(options: readonly LeaderOption[]): EffectRow[] {
+  const rows: EffectRow[] = [];
+  const signed = (value: number) => `${value > 0 ? "+" : "\u2212"}${Math.abs(Math.round(value))}%`;
+  const effects = options.map((option) => option.effect);
+  const sum = (label: string, values: (number | undefined)[]) => {
+    const total = values.reduce<number>((all, value) => all + (value ?? 0), 0);
+    if (total) rows.push({ label, value: signed(total) });
+  };
+  const rate = (label: string, values: (number | undefined)[]) => {
+    const total = (values.reduce<number>((all, value) => all * (value ?? 1), 1) - 1) * 100;
+    if (Math.round(total)) rows.push({ label, value: signed(total) });
+  };
+  const keys = <Key extends string>(pick: (effect: LeaderEffect) => Partial<Record<Key, number>> | undefined) =>
+    [...new Set(effects.flatMap((effect) => Object.keys(pick(effect) ?? {}) as Key[]))];
+  const democracy = [...effects].reverse().find((effect) => effect.democracy !== undefined)?.democracy;
+  if (democracy !== undefined) rows.push({ label: "Democracy Expectations", value: democracyExpectations(democracy) });
+  for (const key of Object.keys(offsets) as (keyof typeof offsets)[]) {
+    sum(offsets[key], effects.map((effect) => effect[key]));
+    if (key === "approval") for (const id of keys((effect) => effect.factions)) sum(factionLabels[id], effects.map((effect) => effect.factions?.[id]));
+  }
+  for (const key of Object.keys(rates) as (keyof typeof rates)[]) rate(rates[key], effects.map((effect) => effect[key]));
+  for (const type of keys((effect) => effect.output)) rate(`${buildingLabels[type] ?? type} Productivity`, effects.map((effect) => effect.output?.[type]));
+  for (const type of keys((effect) => effect.buildings)) rate(`${buildingLabels[type] ?? type} Cost`, effects.map((effect) => effect.buildings?.[type]));
+  if (effects.some((effect) => effect.goods?.rum)) rate("Rum Prices", effects.map((effect) => effect.goods?.rum));
+  const income = effects.reduce((total, effect) => total + (effect.income ?? 0), 0);
+  if (income) rows.push({ label: income > 0 ? "Monthly Income" : "Monthly Losses", value: `$${Math.abs(income)}` });
+  const funds = effects.reduce((total, effect) => total + (effect.funds ?? 0), 0);
+  if (funds) rows.push({ label: "Starting Funds", value: `+$${funds.toLocaleString("en")}` });
+  const notes = new Set<string>();
+  options.forEach(({ effect, note }) => {
+    if (note) notes.add(note);
+    if ((effect.rebels ?? 0) > 0) notes.add("More Rebels");
+    if (effect.wealthyTourists) notes.add("Wealthier Tourists");
+    if (effect.springBreakers) notes.add("More Spring Breakers");
+    if (effect.wageCap) notes.add(`Nobody Earns Over $${effect.wageCap} a Month`);
+    if (effect.noColleges) notes.add("No Colleges");
+    if (effect.honest) notes.add("No Swiss Account");
+    if (effect.cowardly) notes.add("Palace Falls to Half as Many Rebels");
+    effect.grants?.forEach((type) => notes.add(type === "hotel" ? "Free Hotel" : "Free Diplomatic Ministry"));
+  });
+  notes.forEach((label) => rows.push({ label }));
+  return rows;
 }

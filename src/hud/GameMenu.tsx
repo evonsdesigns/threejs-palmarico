@@ -1,20 +1,16 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { reignScore } from "../logic/score";
-import { game, starterFarmCount } from "../logic/game";
+import { game } from "../logic/game";
 import { listSaveHeaders, onSavesChanged, readSave, saveSlots, writeSave, type SaveHeader, type SaveSlot } from "../logic/save-storage";
 import { decodeWorldSave } from "../logic/world-save";
 import GameScene from "../scene/GameScene";
 import { sound } from "../sound/game-sound";
-import { difficulties, difficultyDetails, islandSizeDetails, islandSizeOf, islandSizes, mineralDetails, parseSetup, resolvedShape, shapeChoices, shapeDetails, type ShapeChoice, randomSeed, setupDifficulty, setupParams, stabilities, stabilityDetails, startingPopulations, terrainStyleDetails, type Difficulty, type IslandSize, type Stability } from "../logic/setup";
-import { mineralRichnesses, terrainStyles, type MineralRichness, type TerrainStyle } from "../logic/terrain";
-import { backgroundIds, backgrounds, flawFunding, flawIds, flaws, leaderFactionTotals, leaderParams, maxFlaws, maxTraits, parseLeader, riseIds, rises, traitIds, traits, type BackgroundId, type FlawId, type Leader, type RiseId, type TraitId } from "../logic/leader";
+import { parseSetup, setupParams } from "../logic/setup";
 import { defeatReport } from "../logic/elections";
-import { factionName } from "../logic/politics";
-import { circumstanceIds, circumstances, decrees, goalIds, goals, reckoningYear, type GoalId } from "../logic/rules";
-import { mapDefinitions, mapIds, type MapId } from "../logic/maps";
+import { decrees, goals, reckoningYear } from "../logic/rules";
 import { scenarioUrl } from "../logic/scenarios";
-import { listIslands, type IslandHeader } from "../logic/island-storage";
 import { customIsland, launch } from "../scene/launch";
+import NewIsland from "./NewIsland";
 import ScenarioPicker from "./ScenarioPicker";
 import { graphicsPresets, graphicsQualities, saveGraphicsQuality, type GraphicsQuality } from "../scene/graphics";
 import "./game-menu.css";
@@ -49,20 +45,6 @@ const GameMenu: React.FC<{
     element.showModal();
     return () => { if (element.open) element.close(); };
   }, []);
-  // New-island choices start from the current island's setup.
-  const [setup, setSetup] = useState(() => {
-    const current = parseSetup(new URLSearchParams(window.location.search));
-    return { map: launch.map, custom: customIsland()?.id, seed: current.seed, size: current.size, shape: current.shape, terrain: current.terrain, minerals: current.minerals, difficulty: current.difficulty, population: current.population, stability: current.stability, sandbox: current.sandbox, goal: current.goal, circumstances: current.circumstances };
-  });
-  const [islands, setIslands] = useState<IslandHeader[]>([]);
-  useEffect(() => {
-    if (page === "new") listIslands().then(setIslands, (error: unknown) => setError(`Unable to list drawn islands: ${String(error)}`));
-  }, [page]);
-  const drawn = islands.find((island) => island.id === setup.custom);
-  const fixedLand = setup.map !== "palmarico" || Boolean(setup.custom);
-  const [leader, setLeader] = useState<Leader>(() => parseLeader(new URLSearchParams(window.location.search)) ?? { background: "planter", rise: "landslide", traits: [], flaws: [] });
-  const toggle = <T extends string>(list: T[], id: T, limit: number) => list.includes(id) ? list.filter((item) => item !== id) : list.length < limit ? [...list, id] : list;
-  const factionTotals = Object.entries(leaderFactionTotals(leader)).filter(([, value]) => value);
   const [conversion, setConversion] = useState<"employment" | "schooling" | "work" | "construction" | "families" | "economy" | "housing" | null>(null);
   useEffect(() => {
     let active = true;
@@ -112,11 +94,12 @@ const GameMenu: React.FC<{
   };
 
   return (
-    <dialog ref={dialog} className={`game-menu${page === "scenarios" || page === "new" ? " game-menu--wide" : ""}`} aria-labelledby="game-menu-title" onCancel={(event) => {
+    <dialog ref={dialog} className={`game-menu${page === "scenarios" ? " game-menu--wide" : page === "new" ? " game-menu--desk" : ""}`} aria-labelledby="game-menu-title" onCancel={(event) => {
       event.preventDefault();
       if (busy) return;
       if (page === "main") onClose(); else open("main");
     }}>
+      {page === "new" ? <NewIsland initial={{ map: launch.map, custom: customIsland()?.id }} onCancel={() => open("main")} /> : <>
       <div className="game-menu__crest" aria-hidden="true" />
       <header>
         <strong id="game-menu-title">{titles[page]}</strong>
@@ -137,7 +120,7 @@ const GameMenu: React.FC<{
               </ul>
             </>}
           </section>}
-          {score && <p>{goals[state.rules.goal].label}: {(state.rules.finalScore ?? score.total).toLocaleString()} points{state.rules.finalScore === undefined && !state.gameOver ? ` so far, judged in ${reckoningYear}` : ""} · {score.happy} happy, {score.content} content, {score.unhappy} unhappy</p>}
+          {score && <p>{goals[state.rules.goal].label}: {(state.rules.finalScore ?? score.total).toLocaleString()} points{state.rules.finalScore === undefined && !state.gameOver ? ` so far, judged in ${reckoningYear(state.rules)}` : ""} · {score.happy} happy, {score.content} content, {score.unhappy} unhappy</p>}
           <div className="game-menu__grid">
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={onAlmanac}>Almanac</button>
             <button type="button" className="game-menu__plaque" disabled={busy} onClick={() => open("settings")}>Settings</button>
@@ -150,7 +133,7 @@ const GameMenu: React.FC<{
               if (!state.gameOver && !window.confirm("Leave this island? Unsaved progress will be lost.")) return;
               // The editor offers the land being played as its starting point.
               const url = new URL(window.location.href);
-              const params = setupParams(setup);
+              const params = setupParams({ ...parseSetup(new URLSearchParams(window.location.search)), map: launch.map, custom: customIsland()?.id });
               params.delete("normal-start");
               params.set("editor", "");
               url.search = params.toString();
@@ -186,6 +169,7 @@ const GameMenu: React.FC<{
               {graphicsQualities.map((quality) => <option key={quality} value={quality}>{graphicsPresets[quality].label}</option>)}
             </select>
           </label>
+          {import.meta.env.DEV && <button type="button" onClick={() => startAt(new URL("?showcase", window.location.href).href)}>Developer showcase</button>}
           <p className="game-menu__hint">Graphics settings change only how the island is drawn, never the simulation.</p>
         <p>Employment: {state.employmentMode === "individual" ? "Individual workers and monthly wages" : "Legacy pooled simulation (preserved for existing saves and the developer showcase)"}.</p>
         {state.employmentMode === "pooled" && !state.gameOver && <button type="button" disabled={busy} onClick={() => {
@@ -377,121 +361,6 @@ const GameMenu: React.FC<{
           </label>
           </div>
         </>}
-        {page === "new" && <div className="game-menu__confirmation game-menu__setup" role="group" aria-label="New island setup">
-          <p>Start a new island with a palace, farm and dock. Unsaved progress will be lost; browser save slots are kept.</p>
-          <label>Map
-            <select value={setup.custom ? `custom:${setup.custom}` : setup.map} onChange={(event) => {
-              const { value } = event.target;
-              if (!value.startsWith("custom:")) { setSetup({ ...setup, map: value as MapId, custom: undefined }); return; }
-              const custom = value.slice(7);
-              const size = islandSizeOf(islands.find((island) => island.id === custom)?.size ?? 0);
-              setSetup({ ...setup, map: "palmarico", custom, size: size ?? setup.size });
-            }}>
-              {mapIds.map((id) => <option key={id} value={id}>{id === "palmarico" ? "Generated island" : mapDefinitions[id].name}</option>)}
-              {islands.map((island) => <option key={island.id} value={`custom:${island.id}`}>{island.name}</option>)}
-              {setup.custom && !drawn && <option value={`custom:${setup.custom}`}>{customIsland()?.name}</option>}
-            </select>
-          </label>
-          {setup.map !== "palmarico" && <p className="game-menu__hint">{mapDefinitions[setup.map].blurb} The land is fixed; the seed scatters its ore.</p>}
-          <label>Map seed
-            <span className="game-menu__seed">
-              <input type="number" min={1} max={999999} value={setup.seed}
-                onChange={(event) => setSetup({ ...setup, seed: Math.max(1, Math.floor(Number(event.target.value) || 1)) })} />
-              <button type="button" onClick={() => setSetup({ ...setup, seed: randomSeed() })}>Random</button>
-            </span>
-          </label>
-          <label>Island size
-            <select value={setup.map === "palmarico" ? setup.size : mapDefinitions[setup.map].size} disabled={fixedLand} onChange={(event) => setSetup({ ...setup, size: event.target.value as IslandSize })}>
-              {islandSizes.map((value) => <option key={value} value={value}>{islandSizeDetails[value]}</option>)}
-            </select>
-          </label>
-          <label>Island shape
-            <select value={setup.shape} disabled={fixedLand} onChange={(event) => setSetup({ ...setup, shape: event.target.value as ShapeChoice })}>
-              {shapeChoices.map((value) => <option key={value} value={value}>{shapeDetails[value]}{value === "varied" ? ` (this seed: ${shapeDetails[resolvedShape({ seed: setup.seed, shape: "varied" })].toLowerCase()})` : ""}</option>)}
-            </select>
-          </label>
-          <label>Terrain
-            <select value={setup.terrain} disabled={fixedLand} onChange={(event) => setSetup({ ...setup, terrain: event.target.value as TerrainStyle })}>
-              {terrainStyles.map((value) => <option key={value} value={value}>{terrainStyleDetails[value]}</option>)}
-            </select>
-          </label>
-          <label>Mineral veins
-            <select value={setup.minerals} disabled={Boolean(setup.custom)} onChange={(event) => setSetup({ ...setup, minerals: event.target.value as MineralRichness })}>
-              {mineralRichnesses.map((value) => <option key={value} value={value}>{mineralDetails[value]}</option>)}
-            </select>
-          </label>
-          <label>Difficulty
-            <select value={setup.difficulty} disabled={setup.sandbox} onChange={(event) => setSetup({ ...setup, difficulty: event.target.value as Difficulty })}>
-              {difficulties.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)} ({difficultyDetails[value]})</option>)}
-            </select>
-          </label>
-          <label>Starting population
-            <select value={setup.population} onChange={(event) => setSetup({ ...setup, population: Number(event.target.value) })}>
-              {startingPopulations.map((value) => <option key={value} value={value}>{value} citizens · {starterFarmCount(value)} farm{starterFarmCount(value) === 1 ? "" : "s"}</option>)}
-            </select>
-          </label>
-          <label>Political stability
-            <select value={setup.stability} onChange={(event) => setSetup({ ...setup, stability: event.target.value as Stability })}>
-              {stabilities.map((value) => <option key={value} value={value}>{stabilityDetails[value].label}</option>)}
-            </select>
-          </label>
-          <label>Goal
-            <select value={setup.goal} onChange={(event) => setSetup({ ...setup, goal: event.target.value as GoalId })}>
-              {goalIds.map((id) => <option key={id} value={id}>{goals[id].label}</option>)}
-            </select>
-            <span className="game-menu__hint">{goals[setup.goal].summary}{setup.goal !== "open" && ` Judged in ${reckoningYear}; scores ×${(setupDifficulty(setup) / 100).toFixed(2)}.`}</span>
-          </label>
-          <fieldset className="game-menu__dossier">
-            <legend>Special circumstances</legend>
-            {circumstanceIds.map((id) => <label key={id} className="game-menu__check">
-              <input type="checkbox" checked={setup.circumstances.includes(id)}
-                onChange={() => setSetup({ ...setup, circumstances: toggle(setup.circumstances, id, circumstanceIds.length) })} /> {circumstances[id].label} <small>{circumstances[id].summary}</small></label>)}
-          </fieldset>
-          <fieldset className="game-menu__dossier">
-            <legend>El Presidente's dossier</legend>
-            <label>Background
-              <select value={leader.background} onChange={(event) => setLeader({ ...leader, background: event.target.value as BackgroundId })}>
-                {backgroundIds.map((id) => <option key={id} value={id}>{backgrounds[id].label}</option>)}
-              </select>
-              <span className="game-menu__hint">{backgrounds[leader.background].summary}</span>
-            </label>
-            <label>Rise to power
-              <select value={leader.rise} onChange={(event) => setLeader({ ...leader, rise: event.target.value as RiseId })}>
-                {riseIds.map((id) => <option key={id} value={id}>{rises[id].label}</option>)}
-              </select>
-              <span className="game-menu__hint">{rises[leader.rise].summary}</span>
-            </label>
-            <div role="group" aria-label={`Traits, up to ${maxTraits}`}>
-              <span>Traits (up to {maxTraits})</span>
-              {traitIds.map((id: TraitId) => <label key={id} className="game-menu__check" title={traits[id].summary}>
-                <input type="checkbox" checked={leader.traits.includes(id)} disabled={!leader.traits.includes(id) && (leader.traits.length >= maxTraits || (id === "incorruptible" && setup.goal === "fortune"))}
-                  onChange={() => setLeader({ ...leader, traits: toggle(leader.traits, id, maxTraits) })} /> {traits[id].label} <small>{traits[id].summary}</small></label>)}
-            </div>
-            <div role="group" aria-label={`Flaws, up to ${maxFlaws}`}>
-              <span>Flaws (up to {maxFlaws}, +${flawFunding.toLocaleString()} each)</span>
-              {flawIds.map((id: FlawId) => <label key={id} className="game-menu__check" title={flaws[id].summary}>
-                <input type="checkbox" checked={leader.flaws.includes(id)} disabled={!leader.flaws.includes(id) && leader.flaws.length >= maxFlaws}
-                  onChange={() => setLeader({ ...leader, flaws: toggle(leader.flaws, id, maxFlaws) })} /> {flaws[id].label} <small>{flaws[id].summary}</small></label>)}
-            </div>
-            <p className="game-menu__hint">Faction respect: {factionTotals.length ? factionTotals.map(([id, value]) => `${factionName(id as never)} ${value > 0 ? "+" : "−"}${Math.abs(value)}`).join(", ") : "no change"}</p>
-          </fieldset>
-          <label className="game-menu__check"><input type="checkbox" checked={setup.sandbox} onChange={(event) => setSetup({ ...setup, sandbox: event.target.checked })} /> Sandbox ($1,000,000 treasury)</label>
-          <div>
-            <button type="button" onClick={() => {
-              const url = new URL(window.location.href);
-              const params = setupParams(setup);
-              leaderParams(setup.goal === "fortune" ? { ...leader, traits: leader.traits.filter((id) => id !== "incorruptible") } : leader, params);
-              url.search = params.toString().replace(/=(&|$)/g, "$1");
-              startAt(url.href);
-            }}>Start new island</button>
-            <button type="button" onClick={() => setPage("main")}>Cancel</button>
-            {import.meta.env.DEV && <button type="button" onClick={() => {
-              const url = new URL(window.location.href);
-              url.search = "?showcase";
-              startAt(url.href);
-            }}>Developer showcase</button>}
-          </div>
-        </div>}
         {page === "scenarios" && <div className="game-menu__confirmation" role="group" aria-label="Scenarios">
           <p>Unsaved progress will be lost; browser save slots are kept.</p>
           <ScenarioPicker onPick={(scenario) => startAt(scenarioUrl(scenario.id, window.location.href))} />
@@ -506,6 +375,7 @@ const GameMenu: React.FC<{
         {!error && message && <p role="status">{message}</p>}
         {page !== "main" && <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={() => open("main")}>Back</button>}
       </div>
+      </>}
     </dialog>
   );
 };

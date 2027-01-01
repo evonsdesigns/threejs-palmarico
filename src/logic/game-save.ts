@@ -26,7 +26,7 @@ import { housingModes, isHome, maintenanceModes } from "./housing";
 import { chargesForVisits, maxServicePrice } from "./services";
 import { ledgerCategories, ledgerHistoryMonths } from "./ledger";
 import { commodityLabels, economyModes, harvestedGood, isFactory, storageLimit, total, type Commodity } from "./inventory";
-import { circumstanceIds, defaultRules, goalIds } from "./rules";
+import { circumstanceIds, defaultRules, eventOdds, goalIds } from "./rules";
 import { backgroundIds, flawIds, maxFlaws, maxTraits, riseIds, traitIds } from "./leader";
 import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, indexValue, invalidSave, nullable, numberValue, numericKey, objectValue, optional, stringValue, uniqueIds, withDefault, type Parser } from "./save-validation";
 
@@ -193,6 +193,7 @@ export function parseGameSave(value: unknown): GameSave {
       rules: withDefault(objectValue({
         goal: enumValue(goalIds), circumstances: arrayValue(enumValue(circumstanceIds), circumstanceIds.length),
         difficulty: numberValue(0, 1000), sandbox: booleanValue, finalScore: optional(number),
+        events: optional(numberValue(0, eventOdds.length - 1, true)), years: optional(numberValue(1, 100, true)),
       }), () => defaultRules),
       tradeDeals: withDefault(arrayValue(objectValue({
         power: enumValue(["us", "ussr"] as const), good: nullable(enumValue(Object.keys(commodityLabels) as Commodity[])), factor: numberValue(0, 10), until: monthIndex,
