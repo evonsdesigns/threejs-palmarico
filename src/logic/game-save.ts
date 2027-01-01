@@ -446,7 +446,7 @@ export function parseGameSave(value: unknown): GameSave {
   if (state.housingMode === "market" && state.employmentMode !== "individual") invalidSave("game.state.housingMode", "the housing market requires individual employment");
   for (const [id, stock] of Object.entries(state.inventories)) {
     const building = workplaces.get(Number(id));
-    if (!building || building.underConstruction || !(building.type === "dock" || isFactory(building.type) || harvestedGood(building))
+    if (!building || building.underConstruction || !(building.type === "dock" || building.type === "airport" || isFactory(building.type) || harvestedGood(building))
       || total(stock) > storageLimit(building.type) + 1e-6) invalidSave("game.state.inventories", "stock in a missing, unfinished or non-storing building, or over its limit");
   }
   if (state.lastFreighter && state.lastFreighter.month > currentMonth) invalidSave("game.state.lastFreighter", "freighter visit is in the future");

@@ -423,3 +423,12 @@ test("the game saves at any moment of the month", () => {
     assert.deepEqual(parseGameSave(structuredClone(save)).elapsed, save.elapsed);
   }
 });
+
+test("goods waiting at an airport can be saved", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", population: 20, money: 100000 });
+  assert.equal(game.place("airport", 120, 0), true);
+  const airport = game.getSnapshot().placed.at(-1).id;
+  game.update({ inventories: { [airport]: { jewelry: 5 } } });
+  assert.deepEqual(parseGameSave(structuredClone(game.createSave())).state.inventories, { [airport]: { jewelry: 5 } });
+});
