@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { buildingEffects } from "../logic/building-effects";
 import type { GameSnapshot } from "../logic/game";
 import { factoryPollution } from "../logic/neighborhood";
+import { siteYield } from "../logic/resources";
+import { currentMonthIndex } from "../logic/edicts";
 
 /** Seconds a puff lives, puffs per second at full operation, and the pool size. */
 const LIFE = 6;
@@ -39,8 +41,8 @@ export function smokes(type: GameSnapshot["placed"][number]["type"]): boolean {
 
 /**
  * Grey smoke drifting from working factories, power plants, mines and logging camps,
- * thicker the more fully staffed they are. Idle or unfinished buildings stay clear, so
- * the smoke shows where pollution actually comes from.
+ * thicker the more fully staffed they are. Idle or unfinished buildings stay clear, as
+ * do mines without ore and camps without timber.
  */
 export class Smoke {
   private readonly puffs: Puff[] = [];
@@ -71,7 +73,8 @@ export class Smoke {
     if (this.enabled) state.placed.forEach((building, index) => {
       const model = models[index];
       const operation = state.buildingOperation[index] ?? 0;
-      if (!model || building.underConstruction || !(operation > 0) || !smokes(building.type)) return;
+      if (!model || building.underConstruction || !(operation > 0) || !smokes(building.type)
+        || siteYield(building, currentMonthIndex(state)) === 0) return;
       const credit = (this.credit.get(building.id) ?? Math.random()) + delta * RATE * Math.min(1, operation);
       let count = Math.floor(credit);
       this.credit.set(building.id, credit - count);
