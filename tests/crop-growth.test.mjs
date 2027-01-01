@@ -6,7 +6,7 @@ import { cropGrowthStage, cropGrowMonths } from "../src/logic/resources.ts";
 
 function island(construction = "instant") {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { construction, life: "adults", money: 100000 });
   // Shelter as the scene would build it: homeless founders would soon give up and leave.
   for (let spot = 0; game.shelterShortfall() > 0 && spot < 40; spot++) game.addShack(-150 + (spot % 6) * 12, 90 + Math.floor(spot / 6) * 12);
@@ -62,7 +62,7 @@ test("a newly sown farm harvests nothing until its crop has grown; legacy island
   assert.equal(game.getSnapshot().population, founders, "no founders leave while the first crop grows");
   assert.ok(game.getSnapshot().buildingProductivity[farmIndex()] > 0, "the grown crop is harvested");
   const legacy = new GameState();
-  legacy.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+  legacy.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { crops: "instant", construction: "instant", life: "adults", money: 100000 });
   const legacyFarm = legacy.getSnapshot().placed.find((building) => building.type === "farm");
   assert.equal(legacyFarm.sownAt, undefined);

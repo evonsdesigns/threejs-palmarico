@@ -41,7 +41,7 @@ export const maxSoldiersLost = 2;
 /** Soldiers with at least this much respect for El Presidente stay loyal in a coup. */
 export const loyalRespect = 50;
 
-const armyPosts = new Set(["guard-station", "army-base", "armory"]);
+const armyPosts = new Set(["palace", "guard-station", "army-base", "armory"]);
 
 /** 0–1 through the battle, given how far the current month has run (0–1). */
 export function battleProgress(battle: Battle, month: number, monthFraction: number): number {

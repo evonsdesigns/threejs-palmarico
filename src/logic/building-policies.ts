@@ -80,7 +80,7 @@ export const buildingPolicies: Partial<Record<BuildingType, PolicySet>> = {
     { id: "labor", name: "Prison labor", summary: "Earns $8 an inmate a month; costs liberty" },
     { id: "rehabilitation", name: "Rehabilitation", summary: "Inmates resent you less and go free twice as soon", upkeep: 10 },
   ] },
-  "police-station": training, "guard-station": training,
+  "police-station": training, "guard-station": training, palace: training,
   "fishermans-wharf": { label: "Waste", options: [
     { id: "dumped", name: "Back to the sea", summary: "Costs nothing; fouls the nearby beaches" },
     { id: "clean-waste", name: "Clean disposal", summary: "Keeps the beaches clean", upkeep: 10 },

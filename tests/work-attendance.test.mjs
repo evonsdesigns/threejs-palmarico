@@ -10,7 +10,7 @@ import { Residents } from "../src/scene/residents.ts";
 
 function island() {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { crops: "instant", construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }], { crops: "instant", construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("house", 0, 30), true);

@@ -49,6 +49,11 @@ export function founderEducation(ids: readonly number[]): Record<number, Citizen
   return Object.fromEntries(ids.map((id) => [id, scholars.includes(id) ? "college" : taught.includes(id) ? "high-school" : "none"]));
 }
 
+/** The soldiers already guarding the palace when the island is founded; schooled for it, and never would-be priests. */
+export function founderGuards(ids: readonly number[], schooling: Record<number, CitizenEducation>): number[] {
+  return ids.filter((id) => schooling[id] === "none" && !suitedTo(id, "church")).slice(0, Math.min(4, Math.floor(ids.length / 5)));
+}
+
 export function suitedTo(citizenId: number, type: BuildingType): boolean {
   if (type === "cabaret") return isFemale(citizenId);
   if (priestly.has(type)) return !isFemale(citizenId) && religiousNature(citizenId) >= devoutness;

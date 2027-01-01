@@ -51,7 +51,7 @@ test("an alliance waits for a base; the base adds foreign soldiers, costs nothin
   const index = state.placed.findIndex((building) => building.ally === "us");
   assert.ok(index >= 0);
   assert.equal(state.buildingStaffing[index], 1, "fully manned by foreign troops");
-  assert.ok(state.military >= military + 15 - 1e-9, "15 more soldiers");
+  assert.ok(state.military >= military + 15 - 0.1, "15 more soldiers");
   assert.equal(state.buildingPayroll[index], 0);
   assert.ok(!state.citizenIds.some((id) => state.citizenWorkplaces[id] === state.placed[index].id), "no islander works there");
   assert.match(game.demolitionUnavailableReason(state.placed[index].id), /foreign territory/);

@@ -306,7 +306,7 @@ test("version-4 dismissal saves migrate with their restrictions intact and no in
 
 test("whole-island files retain a paid recruit in transit and preserve routines without charging or arriving on load", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("church", 100, 0), true);
@@ -361,7 +361,7 @@ test("version-5 recruitment saves retain legacy education until explicit attenda
 
 test("version-6 schooling saves preserve enrollment and learning while retaining assigned-month experience until conversion", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", life: "adults", economy: "aggregate", housing: "capacity", services: false });
   game.setSimulationModifiers({ approvalModifier: 100, populationGrowthMultiplier: 0, monthlyIncome: 20000 });
   game.advanceMonth();
   assert.equal(game.place("high-school", 60, 0), true);
@@ -402,7 +402,7 @@ test("version-6 schooling saves preserve enrollment and learning while retaining
 
 test("a game with shacks still standing on a building site saves and loads", () => {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "sites", life: "adults", money: 100000 });
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "sites", life: "adults", money: 100000 });
   for (let spot = 0; game.shelterShortfall() > 0 && spot < 40; spot++) game.addShack(-150 + (spot % 6) * 4 + 2, 90 + Math.floor(spot / 6) * 4 + 2);
   const shack = game.getSnapshot().placed.find((building) => building.type === "shack");
   assert.ok(game.place("market", shack.x, shack.z));

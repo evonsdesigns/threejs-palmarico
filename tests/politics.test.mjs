@@ -151,7 +151,7 @@ test("Conscription fills empty military posts for five years, schooled or not", 
     const { draft } = state.citizenProfiles[id];
     assert.equal(draft.until, state.year * 12 + state.month - 1 + draftMonths);
     assert.equal(state.citizenWorkplaces[id], draft.buildingId);
-    assert.ok(["guard-station", "army-base"].includes(state.placed.find((building) => building.id === draft.buildingId).type));
+    assert.ok(["palace", "guard-station", "army-base"].includes(state.placed.find((building) => building.id === draft.buildingId).type));
   }
   const save = JSON.parse(JSON.stringify(game.createSave()));
   const loaded = new GameState();

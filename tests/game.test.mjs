@@ -49,7 +49,7 @@ test("the starting settlement adds housing and production without construction c
   assert.equal(state.money, 3000);
   assert.equal(state.housing, state.population);
   assert.equal(state.food, 16);
-  assert.equal(state.jobs, 4);
+  assert.equal(state.jobs, 8, "four farmhands and four palace guards");
   // Eight founders with no clinic, church or entertainment: a quarter of the full neglect penalty (−7.5).
   assert.equal(state.approval, 78);
   assert.equal(game.place("palace", 200, 0), false);
@@ -241,7 +241,7 @@ test("resident routines assign housing and jobs within capacity and respect pub 
   assert.equal(plans.filter((plan) => plan.home === 1).length, 2);
   assert.equal(plans.filter((plan) => plan.work === 3).length, 4);
   assert.equal(plans.filter((plan) => plan.work === 4).length, 2);
-  assert.equal(plans.filter((plan) => plan.work === null).length, 4);
+  assert.equal(plans.filter((plan) => plan.work === 0).length, 4, "four guards at the palace");
   assert.equal(plans.filter((plan) => plan.service === 4).length, 5);
   placed[4].dressCode = "none";
   assert.equal(planResidents(placed, 10).filter((plan) => plan.service === 4).length, 10);

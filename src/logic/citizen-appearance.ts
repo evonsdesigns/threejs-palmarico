@@ -6,7 +6,7 @@ export const citizenWorkShirts: Partial<Record<BuildingType, number>> = {
   clinic: 0xefe9d6, hospital: 0xefe9d6,
   church: 0x292a30, cathedral: 0x292a30,
   "police-station": 0x315e86, prison: 0x315e86,
-  "guard-station": 0x536844, armory: 0x536844, "army-base": 0x536844,
+  palace: 0x536844, "guard-station": 0x536844, armory: 0x536844, "army-base": 0x536844,
   bank: 0x596677, "diplomatic-ministry": 0x596677, "immigration-office": 0x596677,
   airport: 0x596677, newspaper: 0x596677, "radio-station": 0x596677, "tv-station": 0x596677,
   "high-school": 0x596677, college: 0x596677,

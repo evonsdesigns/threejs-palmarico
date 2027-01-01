@@ -130,7 +130,7 @@ export function mismatchPenalty(education: CitizenEducation, building: PlacedBui
   return educationRank[education] - educationRank[effectOf(building).education ?? "none"] >= 2 ? mismatchLoss : 0;
 }
 
-const soldierPosts = new Set<BuildingType>(["guard-station", "army-base", "armory"]);
+const soldierPosts = new Set<BuildingType>(["palace", "guard-station", "army-base", "armory"]);
 /** Job satisfaction an open cabaret adds for soldiers, and for other working men (priests included). */
 export const cabaretCheer = { soldiers: 12, men: 4 };
 const cabarets = new WeakMap<object, number[]>();
@@ -154,7 +154,7 @@ export function citizenJobSatisfaction(state: GameSnapshot, citizenId: number): 
   const building = siteOf(state.placed, workplace);
   if (!building) throw new Error("Cannot rate an employee without a valid workplace.");
   const pay = 50 * citizenWage(state.citizenProfiles[citizenId], building) / caribbeanWage(state.citizenProfiles[citizenId].education, state);
-  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + cabaretSatisfaction(state, citizenId, building.type) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
+  return Math.max(0, Math.min(100, Math.round(pay - mismatchPenalty(state.citizenProfiles[citizenId].education, building) + (policyOf(building)?.satisfaction ?? 0) + (state.modifiers.monthlyCostPerSoldier && (building.type === "palace" || building.type === "army-base" || building.type === "guard-station") ? 10 : 0) + cabaretSatisfaction(state, citizenId, building.type) + workConditionSatisfaction(building) + upgradeSatisfaction(building) - commutePenalty(commuteTiles(state, citizenId)))));
 }
 
 export function seedCareerProfiles(profiles: Record<number, CitizenProfile>, ids: number[], educated: GameSnapshot["educated"]): Record<number, CitizenProfile> {

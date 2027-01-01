@@ -4,6 +4,8 @@ import { buildings, GameState } from "../src/logic/game.ts";
 import { currentMonthIndex } from "../src/logic/edicts.ts";
 import { defeatReport, electionSupport, electionVote, eligibleElectionOpponent } from "../src/logic/elections.ts";
 import { factionIds } from "../src/logic/island.ts";
+import { citizenStatus } from "../src/logic/citizens.ts";
+import { isAdult } from "../src/logic/households.ts";
 
 function island() {
   const game = new GameState();
@@ -268,4 +270,23 @@ test("a lost election is explained by what those who voted against were upset ab
     assert.ok(reason.voters <= report.opponents);
     if (index) assert.ok(reason.voters <= report.reasons[index - 1].voters, "most shared first");
   }
+});
+
+test("islanders hold a refused election against El Presidente until they get a vote, more so where they expect one", async () => {
+  const { advanceUnrest, calmUnrest } = await import("../src/logic/unrest.ts");
+  const game = island();
+  const state = { ...game.getSnapshot(), electionRefusals: 0 };
+  const adults = state.citizenIds.filter((id) => isAdult(state, id));
+  const mean = (snapshot) => adults.reduce((sum, id) => sum + citizenStatus(snapshot, id).respect, 0) / adults.length;
+  const once = { ...state, electionRefusals: 1 };
+  const twice = { ...state, electionRefusals: 2 };
+  assert.ok(mean(once) < mean(state) - 4, "respect falls");
+  assert.ok(mean(twice) < mean(once) - 4, "and again");
+  const meek = { ...once, modifiers: { ...once.modifiers, democracy: 20 } };
+  assert.ok(mean(meek) > mean(once) && mean(meek) < mean(state));
+  assert.ok(citizenStatus(once, adults[0]).temporaryEffects.some((effect) => effect.label === "Refused a vote"));
+  const month = { unhappy: 0.25, militaristRespect: 60, military: 4, month: 1953 * 12, protestModifier: 0 };
+  assert.equal(advanceUnrest(calmUnrest, month).unrest.protest, 0);
+  const after = (refusals) => advanceUnrest(calmUnrest, { ...month, refusals }).unrest.protest;
+  assert.ok(after(1) > 0 && after(2) > after(1) * 2, "a second refusal in a row is far worse");
 });

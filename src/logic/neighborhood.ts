@@ -21,7 +21,7 @@ export const crimeSources: Partial<Record<BuildingType, number>> = {
 export const factoryPollution: Partial<Record<BuildingType, number>> = {
   "rum-distillery": 6, "cigar-factory": 5, cannery: 6, "lumber-mill": 5, "furniture-factory": 4, "jewelry-factory": 3,
 };
-export const policing: Partial<Record<BuildingType, number>> = { "police-station": 25, "guard-station": 6, "army-base": 10 };
+export const policing: Partial<Record<BuildingType, number>> = { "police-station": 25, palace: 12, "guard-station": 6, "army-base": 10 };
 const securityPressure: Partial<Record<BuildingType, number>> = {
   "police-station": 10, "guard-station": 5, "army-base": 12, prison: 6, armory: 4,
 };

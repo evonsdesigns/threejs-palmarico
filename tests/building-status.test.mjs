@@ -55,7 +55,7 @@ test("construction sites, demolitions and rubble each explain themselves", () =>
 });
 
 test("a working palace reads as operating with no issues", () => {
-  const game = island({ crops: "instant" });
+  const game = island({ crops: "instant", population: 30 });
   const status = buildingStatus(game.getSnapshot(), indexOf(game, "palace"));
   assert.equal(status.tone, "ok");
   assert.deepEqual(status.issues, []);

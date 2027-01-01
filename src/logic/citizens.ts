@@ -1,7 +1,8 @@
 import { dungeonCells } from "./building-form";
-import { isFemale } from "./households";
+import { isAdult, isFemale } from "./households";
 import { evictionMonths, evictionRespect, type GameSnapshot } from "./game";
 import { currentMonthIndex } from "./edicts";
+import { refusalRespect, refusalResentment } from "./elections";
 import { citizenJobSatisfaction } from "./employment";
 import { citizenHome, citizenHousingSatisfaction, isHome } from "./housing";
 import { neighborhoodAdjustment, neighborhoodOf } from "./neighborhood";
@@ -121,7 +122,10 @@ function rateCitizen(state: GameSnapshot, citizenId: number) {
   const leaderRespect = (state.modifiers.womensRespect && isFemale(citizenId) ? state.modifiers.womensRespect : 0)
     + (state.modifiers.unschooledRespect && state.citizenProfiles[citizenId].education === "none" ? state.modifiers.unschooledRespect : 0);
   const satisfaction = categorySatisfaction(needs, jobSatisfaction, housing, neighborhood);
-  if (satisfaction.liberty !== undefined) satisfaction.liberty = Math.min(100, satisfaction.liberty + openness);
+  // A people refused its vote does not feel free, and holds it against El Presidente until it gets one.
+  const refused = refusalResentment(state);
+  const refusedChange = refused && isAdult(state, citizenId) ? -Math.round(refusalRespect * refused * priorities.liberty) : 0;
+  if (satisfaction.liberty !== undefined) satisfaction.liberty = Math.max(0, Math.min(100, satisfaction.liberty + openness - Math.round(25 * refused)));
   // Unmet needs (no church, no clinic, nothing to do, a shack, an ugly or dangerous
   // neighbourhood) sour the citizen on El Presidente, more so the more they care.
   const grievances = citizenGrievances(satisfaction, priorities)
@@ -138,6 +142,7 @@ function rateCitizen(state: GameSnapshot, citizenId: number) {
     ...(arrested ? [{ label: "In prison", respect: -prisonResentment, months: Math.max(0, prisoner!.releaseAt - month) }] : []),
     ...(crimeChange ? [{ label: "Robbed (unsolved)", respect: crimeChange, months: null }] : []),
     ...(outrage && outrageChange ? [{ label: outrage.cause === "relative" ? "Security came for a relative" : "Saw security take someone", respect: outrageChange, months: outrage.month + outrageMonths - month }] : []),
+    ...(refusedChange ? [{ label: "Refused a vote", respect: refusedChange, months: null }] : []),
     ...(leaderRespect ? [{ label: "El Presidente's character", respect: leaderRespect, months: null }] : []),
     ...(homeMovie ? [{ label: "Saw your home movies", respect: homeMovie, months: null }] : []),
     ...(broadcast ? [{ label: "State broadcasts", respect: broadcast, months: null }] : []),
@@ -160,6 +165,6 @@ function rateCitizen(state: GameSnapshot, citizenId: number) {
     jobSatisfaction, jobAdjustment, housingSatisfaction: housing, housingAdjustment,
     neighborhood, neighborhoodAdjustment: neighborhoodChange, crimeAdjustment: crimeChange, robbery, evictionAdjustment: evictionChange,
     grievances, grievanceAdjustment,
-    respect: Math.max(0, Math.min(100, Math.round(state.approval + leaderRespect + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + grievanceAdjustment + broadcast + libertyNews))),
+    respect: Math.max(0, Math.min(100, Math.round(state.approval + leaderRespect + respectAdjustment + wellbeingAdjustment + jobAdjustment + housingAdjustment + neighborhoodChange + crimeChange + evictionChange + outrageChange + refusedChange + grievanceAdjustment + broadcast + libertyNews))),
   };
 }

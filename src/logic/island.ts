@@ -212,14 +212,14 @@ export function calculateIsland(input: IslandInput): IslandResult {
   const loudspeakers = Math.min(1, running(["el-prez-home"], "loudspeakers"));
   const auction = Math.min(1, running(["colonial-fort"], "auction"));
   const police = trained(["police-station"]);
-  const soldiers = trained(["guard-station"]) * 3 + countStaff(["army-base"]) * 15;
+  const soldiers = trained(["palace"]) * 4 + trained(["guard-station"]) * 3 + countStaff(["army-base"]) * 15;
   const generals = countStaff(["armory"]) * 3;
   const military = (soldiers + generals + modifiers.militaryBonus) * modifiers.militaryMultiplier;
   const media = placed.reduce((sum, item, i) => sum + (["newspaper", "radio-station", "tv-station"].includes(item.type) ? staff(i) * (item.type === "tv-station" && input.powered?.[i] ? 1.1 : 1) : 0), 0);
   const populationSafe = Math.max(1, population);
   const unemploymentShare = population ? clamp((population - input.jobs) / population, 0, 1) : 0;
   const crime = clamp((10 + 30 * unemploymentShare - police * 8 - counts(placed, ["prison"]) * 4) * modifiers.crimeMultiplier + modifiers.crimeModifier);
-  const liberty = clamp(70 - (counts(placed, ["police-station"]) * 6 + counts(placed, ["army-base", "guard-station", "armory"]) * 3 + running(["police-station", "guard-station"], "elite") * 2) * (modifiers.policeLiberty ?? 1)
+  const liberty = clamp(70 - (counts(placed, ["police-station"]) * 6 + counts(placed, ["army-base", "guard-station", "armory"]) * 3 + running(["police-station", "palace", "guard-station"], "elite") * 2) * (modifiers.policeLiberty ?? 1)
     - counts(placed, ["prison"]) * 8 + freeNews * 5 - running(["prison"], "labor") * 4 - loudspeakers * 4 - running(["colonial-fort"], "thin") * 4
     - (placed.some((item, i) => item.type === "immigration-office" && item.immigrationOption === "sealed" && staff(i) > 0) ? 10 : 0)
     - (placed.some((item, i) => item.type === "immigration-office" && item.immigrationOption === "expel" && staff(i) > 0) ? 5 : 0) + modifiers.libertyModifier);

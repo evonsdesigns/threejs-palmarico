@@ -228,6 +228,10 @@ the wits for high school or college. Soldiers, and other men a little, enjoy the
 **Docks and mines.** Every ship that calls pays a $20 docking fee. Wharves dump their waste
 unless set to clean disposal, which costs more. Iron and bauxite mines slowly scar the land around them.
 
+**Palace guard.** The palace has four posts for high-school soldiers, filled when the island
+is founded. They police the streets around it, fight rebels and plotters, and can take
+special training like those at a guard station.
+
 **Lost elections.** The end-of-reign page lists what voters held against you.
 
 **Keyboard shortcuts.** Press **H** or **?** for the list. Space pauses, 1–5 set the
@@ -753,8 +757,9 @@ and starvation deaths are not yet simulated. The existing aggregate approval and
 production estimates remain in place.
 
 Citizens petition for elections before polling day. Accept for a twelve-month
-campaign or refuse at the cost of liberty and respect; repeated refusals provoke
-unrest. Petitions and the fair-or-rigged ballot decision one month before polling
+campaign, or refuse: liberty and U.S. relations fall, and every adult respects you less,
+the more so the more they care about liberty and expect elections, until a vote is held.
+Refusing twice in a row brings people into the streets and recruits to the rebels. Petitions and the fair-or-rigged ballot decision one month before polling
 pause the simulation until you respond. These prompts appear as centered, textured
 paper letters with keyboard-accessible choices. Required decisions cannot be
 dismissed with Escape; ongoing campaign letters can be closed and reopened without

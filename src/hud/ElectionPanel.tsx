@@ -59,7 +59,7 @@ const ElectionPanel: React.FC = () => {
         <p>Presidente,</p>
         {election.phase === "petition" ? <>
           <p id="election-letter-message">The citizens have petitioned for an election. If you agree, a twelve-month campaign will begin, with polling scheduled for {electionDate(election.votingAt)}.</p>
-          <p>Refusing their request will damage liberty and our relations with the United States. Repeated refusals will bring growing unrest.</p>
+          <p>{state.electionRefusals ? "You have refused them once already. Refuse again and they may revolt." : "Refuse, and liberty, their respect for you and our relations with the United States will suffer until they get a vote."}</p>
           <p>The island is paused while we await your decision.</p>
         </> : <>
           <p id="election-letter-message">{required

@@ -71,6 +71,7 @@ export function citizenThoughts(state: GameSnapshot, citizenId: number): Citizen
       ? { text: "The police caught the thief who tried to rob me.", tone: "good" }
       : { text: `I was robbed of $${status.robbery.amount} and the police did nothing.`, tone: "bad" });
   }
+  if (state.electionRefusals && stage !== "child") thoughts.push({ text: "We asked for an election and were refused.", tone: "bad" });
   if (status.neighborhood) {
     if (status.neighborhood.crime >= 12) thoughts.push({ text: "Crime in my neighborhood frightens me.", tone: "bad" });
     if (status.neighborhood.pollution >= 8) thoughts.push({ text: "Smoke from nearby industry is making us sick.", tone: "bad" });

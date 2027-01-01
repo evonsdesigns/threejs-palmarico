@@ -12,7 +12,7 @@ import { Battles } from "../src/scene/battles.ts";
 /** A quiet town with a staffed guard station. */
 function town(stations = 1) {
   const game = new GameState();
-  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
+  game.initializeIsland([{ type: "palace", x: -60, z: 0, workerLimit: 0 }, { type: "farm", x: 30, z: 0 }, { type: "dock", x: 120, z: 0, rotation: 1 }],
     { construction: "instant", life: "adults", population: 30, money: 100000 });
   for (let spot = 0; game.shelterShortfall() > 0 && spot < 60; spot++) game.addShack(-40 + (spot % 8) * 12, 60 + Math.floor(spot / 8) * 12);
   assert.ok(game.place("armory", 0, -60));

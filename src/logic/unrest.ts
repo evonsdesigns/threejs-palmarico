@@ -97,9 +97,12 @@ export function unhappyShare(state: GameSnapshot): number {
 }
 
 /** Next month's protest and coup pressure, and whether a strike or coup breaks out. */
-export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number }) {
+export function advanceUnrest(unrest: Unrest, input: { unhappy: number; militaristRespect: number; military: number; month: number; protestModifier: number; refusals?: number }) {
   // Growth is capped so a strike is always preceded by a warning month.
-  let protest = input.unhappy > 0.3 && input.month >= founded + patientMonths ? unrest.protest + Math.min(40, (input.unhappy - 0.3) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
+  // Each election refused in a row leaves people readier to take to the streets, new island or not.
+  const refusals = input.refusals ?? 0;
+  const tolerated = [0.3, 0.2, 0.1][refusals] ?? 0.05;
+  let protest = input.unhappy > tolerated && (refusals > 0 || input.month >= founded + patientMonths) ? unrest.protest + Math.min(40, (input.unhappy - tolerated) * 200 + input.protestModifier) : Math.max(0, unrest.protest - 15);
   protest = Math.max(0, Math.min(100, protest));
   let strikeUntil = unrest.strikeUntil !== null && unrest.strikeUntil > input.month ? unrest.strikeUntil : null;
   let strikeStarted = false;

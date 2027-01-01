@@ -29,7 +29,7 @@ import { currentWeather, newWeather, repairCost, repairMonths, stormDamage, weat
 import { battleMonths, battleNotice, coupAttempt, defeatText, landing, lullMonths, rebelAttack, victoryText, type Battle } from "./battles";
 import { acceptsAmnesty, advanceUnrest, amnestyGain, calmUnrest, chooseMarchers, raidLoot, rebelRecruits, rebelReturnChance, rebelsCaptured, recruitmentChance, strikeProductivity, unhappyShare, type Rebel, type Unrest } from "./unrest";
 import { emigratingHouseholds, expectedArrivals, gatewayCapacity, immigrationPolicy, islandAttractiveness, skilledEducation, type Attractiveness } from "./migration";
-import { founderEducation, suitedTo } from "./aptitude";
+import { founderEducation, founderGuards, suitedTo } from "./aptitude";
 import { advanceResources, cropChangeMonths, siteYield, sowFields, startingLivestock, surveyFields, type SiteSurvey } from "./resources";
 import { addEntries, ledgerHistoryMonths, ledgerLabels, lossMonths, treasuryDrain, type BalanceBreakdown, type ClosedLedgerMonth, type LedgerCategory, type LedgerEntries, type LedgerMonth } from "./ledger";
 import { amenityCostShare, buildingRent, homeUpkeepMultiplier, housingMarket, isHome, maintenanceDetails, maintenanceModes, marketHomes, ownedHomes, settleHomes, shelterShortfall, type HousingMode, type MaintenanceMode } from "./housing";
@@ -152,7 +152,7 @@ export interface BuildingDefinition {
 }
 
 export const buildings: BuildingDefinition[] = [
-  { id: "palace", name: "Palace", icon: "♜", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [6, 5], description: "The island's seat of government." },
+  { id: "palace", name: "Palace", icon: "♜", cost: 0, upkeep: 0, jobs: 4, housing: 0, food: 0, revenue: 0, tiles: [6, 5], description: "The island's seat of government, with four high-school soldiers on guard." },
   { id: "shack", name: "Shack", icon: "⌂", cost: 0, upkeep: 0, jobs: 0, housing: 2, food: 0, revenue: 0, tiles: [1, 1], description: "Informal shelter for 2 residents." },
   { id: "rubble", name: "Shack Rubble", icon: "░", cost: 0, upkeep: 0, jobs: 0, housing: 0, food: 0, revenue: 0, tiles: [1, 1], description: "An abandoned shack that fell apart. Demolish it to clear the lot for free." },
   { id: "house", name: "House", icon: "⌂", cost: 400, upkeep: 10, jobs: 0, housing: 8, food: 0, revenue: 0, tiles: [2, 3], description: "Homes for 8 residents." },
@@ -1004,7 +1004,7 @@ function calculateBuilt(placed: PlacedBuilding[], population: number, educated =
   const roomIncome = buildingTourists.map((visitors, index) => visitors * (effectOf(placed[index]).bedRate ?? 0)
     * (powered[index] && (placed[index].type === "hotel" || placed[index].type === "luxury-hotel") ? 1.1 : 1) * modifiers.tourismIncomeMultiplier);
   const securityStaff = island.military + placed.reduce((sum, building, index) => sum + (building.type === "police-station" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
-  const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
+  const soldiers = placed.reduce((sum, building, index) => sum + (building.type === "palace" || building.type === "guard-station" || building.type === "army-base" && !building.ally || building.type === "armory" ? defs[index].jobs * buildingStaffing[index] : 0), 0);
   const monthlyEdictCosts = population * modifiers.monthlyCostPerResident + securityStaff * modifiers.monthlyCostPerSecurityStaff + soldiers * (modifiers.monthlyCostPerSoldier ?? 0);
   const buildingPayroll = placed.map((building, index) => staffAt(index) * buildingWage(building)
     + (staffAt(index) ? bonuses[index].pay : 0));
@@ -1533,8 +1533,9 @@ export class GameState {
     const citizenIds = population === this.state.population ? this.state.citizenIds : Array.from({ length: population }, (_, index) => index + 1);
     if (citizenIds !== this.state.citizenIds) this.nextCitizenId = population + 1;
     const schooling = founderEducation(citizenIds);
+    const guards = new Set(options.population === undefined ? [] : founderGuards(citizenIds, schooling));
     const citizenProfiles: Record<number, CitizenProfile> = options.population === undefined ? { ...this.state.citizenProfiles }
-      : Object.fromEntries(citizenIds.map((id) => [id, createCitizenProfile(id, 1950 * 12, "Palmarico", schooling[id])]));
+      : Object.fromEntries(citizenIds.map((id) => [id, createCitizenProfile(id, 1950 * 12, "Palmarico", guards.has(id) ? "high-school" : schooling[id])]));
     if (lifeMode === "families") for (const [a, b] of foundingCouples(citizenIds)) {
       citizenProfiles[a] = { ...citizenProfiles[a], spouseId: b };
       citizenProfiles[b] = { ...citizenProfiles[b], spouseId: a };
@@ -1545,7 +1546,7 @@ export class GameState {
       placed: worldPlaced, money, citizenIds, population,
       ...(citizenIds !== this.state.citizenIds ? {
         citizenNeeds: Object.fromEntries(citizenIds.map((id) => [id, createCitizenNeeds()])),
-        citizenWorkplaces: Object.fromEntries(citizenIds.map((id) => [id, null])),
+        citizenWorkplaces: Object.fromEntries(citizenIds.map((id) => [id, guards.has(id) ? worldPlaced[0].id : null])),
         citizenSchools: Object.fromEntries(citizenIds.map((id) => [id, null])),
       } : {}),
       lifeMode, citizenProfiles, economyMode: options.economy ?? "inventory", housingMode: options.housing ?? "market", paidServices: options.services ?? true,
@@ -1865,7 +1866,7 @@ export class GameState {
       ? { ...this.state.citizenSchools, ...Object.fromEntries(returning.map((rebel) => [rebel.citizenId, null])) } : this.state.citizenSchools;
     const developing = advanceUnrest(this.state.unrest, {
       unhappy: unhappyShare(this.state), militaristRespect: this.state.factions.militarists.respect,
-      military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5,
+      military, month, protestModifier: this.state.modifiers.protestChanceModifier / 5, refusals: this.state.electionRefusals,
     });
     const events = [
       ...recruits.map((id) => `${this.state.citizenProfiles[id].name} left to join the rebels in the jungle`),
@@ -2410,7 +2411,7 @@ export class GameState {
     if (graduated) learning[key] = 0;
     const needs = this.state.citizenNeeds[citizenId];
     const cadet = graduated && hasPolicy(this.state.placed[buildingIndex], "military");
-    const experience = cadet ? { ...profile.experience, ...Object.fromEntries((["guard-station", "army-base", "armory"] as const)
+    const experience = cadet ? { ...profile.experience, ...Object.fromEntries((["palace", "guard-station", "army-base", "armory"] as const)
       .map((type) => [type, Math.max(cadetExperience, profile.experience[type] ?? 0)])) } : profile.experience;
     this.update({
       ...(hasPolicy(this.state.placed[buildingIndex], "parochial") ? { citizenNeeds: { ...this.state.citizenNeeds, [citizenId]: {
@@ -2895,7 +2896,7 @@ export class GameState {
         rebels: personalPolitics(this.state) ? this.state.rebels : this.state.rebels + Math.min(3, electionRefusals - 1),
         ...(personalPolitics(this.state) ? { unrest: { ...this.state.unrest, protest: Math.min(100, this.state.unrest.protest + mind(20 * electionRefusals)) } } : {}),
         ...calculate(this.state.placed, this.state.population, this.state.educated, modifiers, this.state.money, superpowers, monthIndex, this.state.population - this.state.prisoners.length),
-        notice: `Election refused. Liberty and intellectual respect fell.${electionRefusals > 1 ? " Repeated refusals are provoking unrest." : ""}`,
+        notice: electionRefusals > 1 ? "Election refused again. People are turning to protest and revolt." : "Election refused. Liberty, respect and U.S. relations fell until people get their vote.",
         policyLog: recordPolicy(this.state.policyLog, monthIndex, "Refused the election petition"),
       });
       return null;

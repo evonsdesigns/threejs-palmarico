@@ -24,7 +24,7 @@ export function personalPolitics(state: Pick<GameSnapshot, "housingMode">): bool
   return state.housingMode === "market";
 }
 
-const securityJobs = new Set(["guard-station", "army-base", "armory", "police-station"]);
+const securityJobs = new Set(["palace", "guard-station", "army-base", "armory", "police-station"]);
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 /** Beliefs that come from who someone is and the work they do, whatever their home is like. */
@@ -105,7 +105,7 @@ export function callUp(state: GameSnapshot): { citizenId: number; buildingId: nu
     const workplace = state.citizenWorkplaces[id];
     if (workplace !== null) filled.set(workplace, (filled.get(workplace) ?? 0) + 1);
   }
-  const posts = state.placed.flatMap((building) => (building.type === "guard-station" || building.type === "army-base") && !building.ally && !building.underConstruction
+  const posts = state.placed.flatMap((building) => (building.type === "palace" || building.type === "guard-station" || building.type === "army-base") && !building.ally && !building.underConstruction
     ? Array.from({ length: Math.max(0, (building.workerLimit ?? definitionOf(building).jobs) - (filled.get(building.id) ?? 0)) }, () => building.id) : []);
   if (!posts.length) return [];
   const jobs = new Map(state.placed.map((building) => [building.id, building]));
