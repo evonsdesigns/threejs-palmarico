@@ -25,6 +25,11 @@ import { createCamera } from "./camera";
 import { SkySunController } from "./SkySunController";
 import { createMapControls } from "./controls";
 import { createBuilding } from "./buildings";
+import { weatherBuilding } from "./grit";
+import { ShipLamps } from "./lamps";
+import { createFreighter } from "./freighter-model";
+import { createLiner, createYacht } from "./passenger-ship-models";
+import { createAirliner } from "./models/airliner";
 import { Residents } from "./residents";
 import { createRoadMaterial, roadSurfaceGeometry } from "./road-surface";
 import { InteriorOccupants } from "./interior-occupants";
@@ -104,6 +109,7 @@ class GameScene {
 
   private readonly scene = new THREE.Scene();
   private readonly buildingLights = new BuildingLights(this.scene);
+  private readonly shipLamps = new ShipLamps(this.scene);
   private readonly workLights = new WorkLights(this.scene);
   private readonly interiors = new InteriorOccupants(this.scene);
   private readonly renderer = (() => {
@@ -116,13 +122,13 @@ class GameScene {
   private readonly controls: MapControls;
   private readonly sky: SkySunController;
   private readonly ambientLight = new THREE.HemisphereLight(0xfff2d5, 0x4c6650, 1.5);
-  private readonly clearSun = new THREE.Color(0xffffff);
+  private readonly clearSun = new THREE.Color(0xfff0d6);
   private readonly harshSun = new THREE.Color(0xffe2b0);
   private readonly greenLand = new THREE.Color(0xffffff);
   private readonly parchedLand = new THREE.Color(0xffd48c);
-  private readonly dayAmbient = new THREE.Color(0xfff2d5);
+  private readonly dayAmbient = new THREE.Color(0xe9ebe6);
   private readonly nightAmbient = new THREE.Color(0x9caec9);
-  private readonly dayGround = new THREE.Color(0x4c6650);
+  private readonly dayGround = new THREE.Color(0x62594a);
   private readonly nightGround = new THREE.Color(0x536273);
   /** New-game choices from the page URL (seed, difficulty, population, stability, sandbox). */
   private readonly setup = parseSetup(new URLSearchParams(typeof window === "undefined" ? "" : window.location.search));
@@ -143,6 +149,12 @@ class GameScene {
   private ghostRotation: Rotation = 0;
   private lastPointer: { clientX: number; clientY: number } | null = null;
   private lastSurveyKey = "";
+  /** What the placement preview was last drawn for. */
+  private placementLook = "";
+  private placementState: ReturnType<typeof game.getSnapshot> | null = null;
+  /** The report on the site under the pointer, drawn up a few times a second while the pointer moves. */
+  private pendingSurvey: (() => void) | null = null;
+  private surveyElapsed = 0;
   /** Island-wide info overlay, one tile every two, rebuilt when the overlay or buildings change. */
   private readonly infoOverlay = new GroundTiles((x, z) => this.terrainHeight(x, z), 0.42);
   private infoOverlayKey: unknown[] = [];
@@ -428,7 +440,7 @@ class GameScene {
 
   public load = async () => {
     await ResourceManager.instance.load();
-    this.terrainMesh = new TerrainMesh(this.terrain, ResourceManager.instance.getGroundTextures()[0]);
+    this.terrainMesh = new TerrainMesh(this.terrain);
     this.scene.add(this.terrainMesh.mesh);
     this.terrain.onChange((corners) => {
       this.residents.invalidateTerrain({
@@ -457,17 +469,46 @@ class GameScene {
     this.warmShaders();
   };
 
-  /** Gets the graphics card ready for previews and building sites, which would otherwise hold up the first of each. */
+  /** Materials that stand for each shader the game may need: a shader lasts only while something uses it. */
+  private readonly warm: THREE.Material[] = [];
+
+  /**
+   * Gets the graphics card ready for everything that can be built or sail in, one kind at a time
+   * while the game is idle; otherwise the first of each would hold the game up.
+   */
   private warmShaders() {
-    const samples = new THREE.Group();
-    samples.visible = false;
-    for (const type of ["house", "farm", "palace"] as const) samples.add(createBuilding(type, true));
-    samples.add(createConstructionSite(createBuilding("house"), 2, 2));
-    this.scene.add(samples);
-    this.renderer.compileAsync(samples, this.camera, this.scene).finally(() => {
+    const kinds: (() => THREE.Object3D[])[] = [
+      () => [createFreighter(), createLiner(), createYacht()],
+      () => [createAirliner(), createBuilding("house", true), createBuilding("farm", true), createBuilding("palace", true)],
+      ...buildings.filter(({ id }) => id !== "road").map(({ id, tiles }) => () => [createBuilding(id), createConstructionSite(createBuilding(id), ...tiles)]),
+    ];
+    const idle = window.requestIdleCallback ?? ((next: () => void) => window.setTimeout(next, 60));
+    const next = () => {
+      const kind = kinds.shift();
+      if (!kind) return;
+      const samples = new THREE.Group();
+      samples.visible = false;
+      samples.add(...kind());
+      // Buildings alike are drawn together, which takes a shader of its own.
+      const alone: THREE.Mesh[] = [];
+      samples.traverse((part) => { if (part instanceof THREE.Mesh && !(part instanceof THREE.InstancedMesh)) alone.push(part); });
+      samples.add(...alone.map((part) => new THREE.InstancedMesh(part.geometry, part.material, 1)));
+      this.scene.add(samples);
+      const known = this.renderer.info.programs!.length;
+      const ready = this.renderer.compileAsync(samples, this.camera, this.scene);
       this.scene.remove(samples);
-      samples.children.forEach((sample) => this.disposeBuilding(sample as THREE.Group));
-    }).catch((error) => console.warn("Unable to prepare shaders:", error));
+      const fresh = this.renderer.info.programs!.length > known;
+      ready.catch((error) => console.warn("Unable to prepare shaders:", error)).finally(() => {
+        samples.traverse((part) => {
+          if (!(part instanceof THREE.Mesh) || part.userData.shared) return;
+          if (part instanceof THREE.InstancedMesh) part.dispose();
+          const materials: THREE.Material[] = Array.isArray(part.material) ? part.material : [part.material];
+          if (fresh) this.warm.push(...materials);
+        });
+        idle(next);
+      });
+    };
+    idle(next);
   }
 
   public render = () => {
@@ -500,6 +541,7 @@ class GameScene {
     if (this.ready) this.battles.update(game.getSnapshot(), game.monthFraction);
     this.carts.update(simulationDelta);
     this.freighters.update(simulationDelta, daylightAt(this.dayElapsed).daylight);
+    this.shipLamps.update(this.freighters.models, 1 - daylightAt(this.dayElapsed).daylight);
     this.gunboats.update(simulationDelta);
     if (this.ready && this.dockStock.update(game.getSnapshot(), (index) => this.placedModels[index], (id) => this.freighters.callersAt(id),
       { x: this.camera.position.x - this.controls.target.x, z: this.camera.position.z - this.controls.target.z },
@@ -513,6 +555,13 @@ class GameScene {
     buildingOccupants.update(inspectedBuilding, inspectedBuilding === null ? [] : this.residents.occupantsOf(inspectedBuilding));
     if (this.fieldsChanged) this.syncCropFields();
     this.growNextField();
+    this.surveyElapsed += delta;
+    if (this.pendingSurvey && this.surveyElapsed >= 0.12) {
+      this.surveyElapsed = 0;
+      const survey = this.pendingSurvey;
+      this.pendingSurvey = null;
+      survey();
+    }
     this.updateFollow(delta);
     this.controls.update();
     if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
@@ -530,7 +579,7 @@ class GameScene {
     if (this.ready) this.crowd.draw(this.residents.figures(), this.subject ? null : this.camera, this.subject ? 0 : pixel / 2);
     this.treeGrove?.detail((this.camera.top - this.camera.bottom) / this.camera.zoom);
     if (this.roadsStale) this.syncRoadSurface();
-    if (this.batchesStale) { this.batches.sync(this.placedModels); this.batchesStale = false; }
+    if (this.batchesStale) { this.batches.sync(this.placedModels); this.terrainMesh?.setWear(game.getSnapshot().placed.filter(({ type }) => type !== "road" && !isPlant(type)).map(buildingFootprint)); this.batchesStale = false; }
     if (this.ready) this.updateCloseUp(delta);
     // The shadows' square reaches furthest at its corners.
     this.batches.update(this.camera, this.controls.target, this.sky.shadowExtent * Math.SQRT2);
@@ -584,9 +633,9 @@ class GameScene {
     this.sky.setParameters(elevation, azimuth);
     this.sky.setTarget(this.controls.target);
     this.sky.setShadowExtent(Math.max(120, Math.hypot(this.camera.right, this.camera.top * 1.8) / this.camera.zoom));
-    this.sky.sunlight.intensity = 1.2 * sunshine * (1 - cloud * 0.9) + drought * 0.25 * sunshine;
+    this.sky.sunlight.intensity = 2.8 * sunshine * (1 - cloud * 0.9) + drought * 0.25 * sunshine;
     this.sky.sunlight.color.copy(this.clearSun).lerp(this.harshSun, drought);
-    this.ambientLight.intensity = 0.8 + 0.7 * daylight + flash * 1.4;
+    this.ambientLight.intensity = 1.6 - 0.4 * daylight + flash * 1.4;
     this.ambientLight.color.copy(this.nightAmbient).lerp(this.dayAmbient, daylight);
     this.ambientLight.groundColor.copy(this.nightGround).lerp(this.dayGround, daylight);
     this.buildingLights.update(daylight, this.controls.target);
@@ -1612,6 +1661,8 @@ class GameScene {
   private hideQualityTiles() {
     this.qualityTiles.hide();
     this.lastSurveyKey = "";
+    this.placementLook = "";
+    this.pendingSurvey = null;
   }
 
   /** One-line summary of a survey for the status bar while placing. */
@@ -1888,7 +1939,7 @@ class GameScene {
           if (height === null) throw new Error("A crop tile extends beyond the island terrain.");
           return height;
         }, stage);
-        const field = bake(kit.finish());
+        const field = weatherBuilding(bake(kit.finish()));
         this.cropFields.set(building.id, { look, field });
         this.scene.add(field);
       };
@@ -1976,6 +2027,9 @@ class GameScene {
     const definition = buildings.find((item) => item.id === this.ghostType)!;
     const rotation = game.getSnapshot().placementRotation;
     const footprint = footprintAt(hit.point.x, hit.point.z, ...rotatedTiles(definition.tiles, rotation));
+    // Nothing changes until the pointer reaches another tile.
+    const look = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}:${game.getSnapshot().farmCrop}:${this.roadStroke && this.removingRoads}`;
+    if (this.ghost.visible && look === this.placementLook && this.placementState === game.getSnapshot()) return;
     const center = footprintCenter(footprint);
     const ground = this.terrainHeight(center.x, center.z);
     const height = ground === null || definition.id === "road" ? ground
@@ -2005,11 +2059,13 @@ class GameScene {
     this.showFootprint(footprint, invalid !== null);
     this.showCoverage(this.ghostType, this.placement);
     const surveyKey = `${definition.id}:${footprint.minX},${footprint.minZ}:${rotation}:${game.getSnapshot().farmCrop}`;
-    if (surveyKey !== this.lastSurveyKey) {
+    this.pendingSurvey = surveyKey === this.lastSurveyKey ? null : () => {
       this.lastSurveyKey = surveyKey;
       game.setPlacementSurvey(this.surveyText(this.surveySite(definition, footprint, rotation)));
       this.showQualityTiles(definition, footprint);
-    }
+    };
+    this.placementLook = look;
+    this.placementState = game.getSnapshot();
     this.ghost.traverse((child) => {
       if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
         child.material.color.set(invalid ? 0xe45a45 : 0x8be4b0);

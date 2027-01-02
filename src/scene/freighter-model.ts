@@ -230,11 +230,14 @@ export function createFreighter(seed = 1, scale = 1): THREE.Group {
   lamp(shipMaterials.white_light, 0, DECK + 2.35, LENGTH / 2 - 2.0);
   lamp(shipMaterials.white_light, 0, DECK + 0.5, -LENGTH / 2 - 0.05, 0.1);
   for (const x of [-1.2, 1.2]) lamp(shipMaterials.flood, x, bridgeY + 0.15, blockZ + 1.75, 0.1);
-  const deckLight = new THREE.PointLight(0xffe2b0, 0, 16 * scale, 2);
+  // Where `ShipLamps` hangs its lights.
+  const deckLight = new THREE.Object3D();
+  deckLight.userData = { color: 0xffe2b0, strength: 14 * scale ** 2, reach: 16 * scale };
   deckLight.position.set(0, bridgeY + 1.2, blockZ + 5);
   deckLight.name = "deck-light";
   ship.add(deckLight);
-  const cabinLight = new THREE.PointLight(0xffc580, 0, 9 * scale, 2);
+  const cabinLight = new THREE.Object3D();
+  cabinLight.userData = { color: 0xffc580, strength: 6 * scale ** 2, reach: 9 * scale };
   cabinLight.position.set(0, bridgeY - 1, blockZ + 2.6);
   cabinLight.name = "cabin-light";
   ship.add(cabinLight);
@@ -411,11 +414,7 @@ function foamTexture(kind: "wake" | "bow"): THREE.Texture | null {
   return texture;
 }
 
-/** Turns the ship's lights up as night falls (`night` 0 by day to 1 at midnight). */
-export function setShipLights(ship: THREE.Object3D, night: number) {
+/** Turns all ships' lights up as night falls (`night` 0 by day to 1 at midnight). */
+export function setShipLights(night: number) {
   for (const [material, strength] of nightMaterials) material.emissiveIntensity = night * strength;
-  const deck = ship.getObjectByName("deck-light") as THREE.PointLight | undefined;
-  const cabin = ship.getObjectByName("cabin-light") as THREE.PointLight | undefined;
-  if (deck) deck.intensity = night * 14 * ship.scale.x ** 2;
-  if (cabin) cabin.intensity = night * 6 * ship.scale.x ** 2;
 }

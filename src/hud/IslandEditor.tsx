@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { TextureLoader } from "three";
 import { EditorScene, oreColors, type EditorTool } from "../scene/EditorScene";
 import { foundingProblem, IslandDraft, maxNameLength, newIslandId, openSea, parseCustomIsland, terrainOf, type CustomIsland, type GroundType } from "../logic/custom-island";
 import { deleteIsland, listIslands, readIsland, writeIsland, type IslandHeader } from "../logic/island-storage";
@@ -155,10 +154,10 @@ const IslandEditor: React.FC = () => {
       const container = document.querySelector<HTMLDivElement>("#app");
       if (!container) throw new Error("Unable to find the game container.");
       const id = launch.custom;
-      const [ground, island] = await Promise.all([new TextureLoader().loadAsync("textures/g1.png"), id ? readIsland(id) : null]);
+      const island = id ? await readIsland(id) : null;
       if (!active) return;
       if (island) draft.replace(terrainOf(island), island);
-      built = new EditorScene(container, draft, ground);
+      built = new EditorScene(container, draft);
       setScene(built);
       setStarted(island !== null);
       if (!island) setPage("new");

@@ -1,16 +1,18 @@
 import * as THREE from "three";
+import { gritTexture } from "./grit";
 import { GRID_TILE_SIZE } from "../logic/grid";
 import { createNoise, type Terrain } from "../logic/terrain";
 
 export type TreeKind = "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
 export type TreePosition = { x: number; y: number; z: number; seed: number; kind: TreeKind };
 
-function trunkGeometry() {
+/** `sparse` shapes, here and below, have a few large faces in place of many small ones, for trees seen from far off. */
+function trunkGeometry(sparse = false) {
   const positions: number[] = [];
   const colors: number[] = [];
   const color = new THREE.Color();
-  const sides = 8;
-  const segments = 9;
+  const sides = sparse ? 4 : 8;
+  const segments = sparse ? 3 : 9;
   const vertex = (x: number, y: number, z: number, shade: number) => {
     positions.push(x, y, z);
     color.setHex(shade);
@@ -38,7 +40,7 @@ function trunkGeometry() {
   return geometry;
 }
 
-function canopyGeometry() {
+function canopyGeometry(sparse = false) {
   const positions: number[] = [];
   const colors: number[] = [];
   const color = new THREE.Color();
@@ -58,17 +60,17 @@ function canopyGeometry() {
       .addScaledVector(direction, length * t)
       .add(new THREE.Vector3(0, 0.65 * Math.sin(Math.PI * t) - 1.5 * t * t + (i % 2) * 0.18 * t, 0));
     const shade = i % 3 === 0 ? 0x496a2c : i % 3 === 1 ? 0x627d35 : 0x526f2c;
-    for (let j = 0; j < 11; j++) {
+    for (let j = 0; j < 11; j += sparse ? 2.5 : 1) {
       const t = 0.08 + j * 0.08;
-      const next = Math.min(t + 0.1, 1);
+      const next = Math.min(t + (sparse ? 0.24 : 0.1), 1);
       const root = spine(t);
       const nextRoot = spine(next);
       const width = 0.75 * Math.pow(Math.sin(Math.PI * t), 0.7);
       for (const sign of [-1, 1]) {
-        const tip = spine(Math.min(t + 0.14, 1))
+        const tip = spine(Math.min(t + (sparse ? 0.26 : 0.14), 1))
           .addScaledVector(side, width * sign)
           .add(new THREE.Vector3(0, -0.18 - width * 0.4, 0));
-        triangle(root, nextRoot, tip, (i + j) % 4 === 0 ? 0x3f6028 : shade);
+        triangle(root, nextRoot, tip, Math.floor(i + j) % 4 === 0 ? 0x3f6028 : shade);
       }
     }
     const base = spine(0);
@@ -147,7 +149,7 @@ function broadleafGeometry(tall: boolean, sparse = false) {
     geometry.dispose();
   };
   const height = tall ? 7.4 : 4.7;
-  const trunk = new THREE.CylinderGeometry(0.16, 0.34, height, 10, 4);
+  const trunk = new THREE.CylinderGeometry(0.16, 0.34, height, sparse ? 4 : 10, sparse ? 1 : 4, sparse);
   trunk.translate(0, height / 2, 0);
   add(trunk, tall ? 0x85745a : 0x75634d);
   const crown: THREE.Vector3[] = [new THREE.Vector3(0, height + 1, 0)];
@@ -155,7 +157,7 @@ function broadleafGeometry(tall: boolean, sparse = false) {
     const angle = i * Math.PI * 2 / 7 + 0.2;
     const start = new THREE.Vector3(0, height - 1.45 + random() * 0.45, 0);
     const end = new THREE.Vector3(Math.cos(angle) * (1.55 + random() * 0.5), height + 0.1 + random() * 0.9, Math.sin(angle) * (1.55 + random() * 0.5));
-    const branch = new THREE.CylinderGeometry(0.055, 0.16, start.distanceTo(end), 7);
+    const branch = new THREE.CylinderGeometry(0.055, 0.16, start.distanceTo(end), sparse ? 3 : 7, 1, sparse);
     branch.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize()));
     branch.translate((start.x + end.x) / 2, (start.y + end.y) / 2, (start.z + end.z) / 2);
     add(branch, 0x776a51);
@@ -178,7 +180,7 @@ function broadleafGeometry(tall: boolean, sparse = false) {
       const right = center.clone().addScaledVector(across, width);
       const ridge = center.clone().add(new THREE.Vector3(0, 0.12, 0));
       const shade = new THREE.Color(shades[Math.floor(random() * shades.length)]);
-      for (const point of [stem, left, ridge, left, tip, ridge, tip, right, ridge, right, stem, ridge]) vertex(point, shade);
+      for (const point of sparse ? [stem, left, ridge, tip, right, ridge] : [stem, left, ridge, left, tip, ridge, tip, right, ridge, right, stem, ridge]) vertex(point, shade);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -230,12 +232,23 @@ export const treeWind = { time: { value: 0 }, strength: { value: 0 }, direction:
 /** Bends trees downwind, more the higher up, with gusts that pass across the island. */
 function swayInWind(material: THREE.Material) {
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.grit = { value: gritTexture() };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D grit;\nvarying vec3 vLeaf;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        vec4 mottle = texture2D(grit, vec2(vLeaf.x + vLeaf.z * 0.6, vLeaf.y + vLeaf.z * 0.7) * 0.21);
+        // Green parts are leaves: broken up by gaps, darker towards the heart of the tree.
+        if (vColor.g > vColor.r * 1.12) {
+          if (mottle.r < 0.34) discard;
+          diffuseColor.rgb *= vec3(0.8, 0.74, 0.7) * (0.45 + 0.95 * mottle.g) * mix(0.6, 1.1, smoothstep(0.3, 2.2, length(vLeaf.xz)));
+        } else diffuseColor.rgb *= 0.55 + 0.7 * mottle.r;`);
     shader.uniforms.treeTime = treeWind.time;
     shader.uniforms.treeStrength = treeWind.strength;
     shader.uniforms.treeDirection = treeWind.direction;
     shader.vertexShader = shader.vertexShader
-      .replace("void main() {", "uniform float treeTime;\nuniform float treeStrength;\nuniform vec2 treeDirection;\nvoid main() {")
+      .replace("void main() {", "varying vec3 vLeaf;\nuniform float treeTime;\nuniform float treeStrength;\nuniform vec2 treeDirection;\nvoid main() {")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vLeaf = position;
         #ifdef USE_INSTANCING
           vec3 downwind = vec3(treeDirection.x, 0.0, treeDirection.y);
           vec3 leaning = vec3(dot(downwind, instanceMatrix[0].xyz), 0.0, dot(downwind, instanceMatrix[2].xyz));
@@ -261,6 +274,59 @@ function joined(...parts: THREE.BufferGeometry[]) {
   return geometry;
 }
 
+const shades = new Map<TreeKind, THREE.BufferGeometry>();
+const unseen = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+
+/** The rough outline of a tree: a few broad planes, which throw nearly the shadow its thousand leaves would. */
+function shadeGeometry(kind: TreeKind): THREE.BufferGeometry {
+  let geometry = shades.get(kind);
+  if (geometry) return geometry;
+  const points: number[] = [];
+  const palm = kind === "palm" || kind === "fan-palm";
+  const top = palm ? 7.2 : kind === "tall-broadleaf" ? 8 : 5.3;
+  const lean = palm ? 0.65 : 0;
+  // The trunk: two crossed planes.
+  for (const [x, z] of [[0.28, 0], [0, 0.28]]) points.push(-x, 0, -z, x, 0, z, lean, top, 0);
+  if (palm) {
+    const fronds = kind === "palm" ? 12 : 9;
+    const length = kind === "palm" ? 3.2 : 2.5;
+    for (let i = 0; i < fronds; i++) {
+      const at = (turn: number, out: number, y: number) => points.push(lean + Math.sin(turn) * out, top + y, Math.cos(turn) * out);
+      const angle = i * Math.PI * 2 / fronds;
+      const width = kind === "palm" ? 0.2 : 0.34;
+      at(angle, 0, 0); at(angle - width, length * 0.6, 0.15); at(angle + width, length * 0.6, 0.15);
+      at(angle - width, length * 0.6, 0.15); at(angle, length, -0.9); at(angle + width, length * 0.6, 0.15);
+    }
+  } else {
+    // A ragged crown in two layers.
+    for (const [y, size, turn] of [[-0.4, 2.7, 0], [0.9, 2.1, 0.4]]) for (let i = 0; i < 9; i++) {
+      const edge = (k: number) => {
+        const angle = turn + k * Math.PI * 2 / 9;
+        const out = size * (0.8 + 0.22 * Math.sin((k % 9) * 2.3 + y));
+        return [Math.sin(angle) * out, top + y, Math.cos(angle) * out];
+      };
+      points.push(0, top + y + 0.4, 0, ...edge(i), ...edge(i + 1));
+    }
+  }
+  geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  shades.set(kind, geometry);
+  return geometry;
+}
+
+/** Casts the shadows for a patch of trees, and is never seen itself. */
+function shadeOf(trees: THREE.InstancedMesh, kind: TreeKind): THREE.InstancedMesh {
+  const shade = new THREE.InstancedMesh(shadeGeometry(kind), unseen, 0);
+  shade.instanceMatrix = trees.instanceMatrix;
+  shade.boundingSphere = trees.boundingSphere;
+  shade.castShadow = true;
+  shade.userData.shared = true;
+  shade.raycast = () => {};
+  shade.onBeforeShadow = () => { shade.count = trees.count; };
+  shade.onAfterShadow = () => { shade.count = 0; };
+  return shade;
+}
+
 /** Trees are drawn a patch at a time, so those out of view cost nothing. World units. */
 const patchSize = 80;
 /** With this much of the island from top to bottom of the screen, a leaf is smaller than a pixel. */
@@ -268,7 +334,7 @@ const farView = 170;
 
 export function createTreeGrove(positions: TreePosition[]) {
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   swayInWind(material);
   const slots: { mesh: THREE.InstancedMesh; index: number }[] = [];
   const transform = new THREE.Object3D();
@@ -278,7 +344,7 @@ export function createTreeGrove(positions: TreePosition[]) {
     if (!near.has(kind)) {
       const palm = kind === "palm" || kind === "fan-palm";
       near.set(kind, palm ? joined(trunkGeometry(), kind === "palm" ? canopyGeometry() : fanCanopyGeometry()) : broadleafGeometry(kind === "tall-broadleaf"));
-      far.set(kind, palm ? near.get(kind)! : broadleafGeometry(kind === "tall-broadleaf", true));
+      far.set(kind, palm ? joined(trunkGeometry(true), kind === "palm" ? canopyGeometry(true) : fanCanopyGeometry()) : broadleafGeometry(kind === "tall-broadleaf", true));
     }
     return near.get(kind)!;
   };
@@ -292,7 +358,6 @@ export function createTreeGrove(positions: TreePosition[]) {
   const meshes: { kind: TreeKind; mesh: THREE.InstancedMesh }[] = [];
   for (const { kind, entries } of patches.values()) {
     const mesh = new THREE.InstancedMesh(shape(kind), material, entries.length);
-    mesh.castShadow = true;
     entries.forEach(({ position, index }, instance) => {
       transform.position.set(position.x, position.y, position.z);
       transform.rotation.y = position.seed * Math.PI * 2;
@@ -305,7 +370,7 @@ export function createTreeGrove(positions: TreePosition[]) {
     mesh.computeBoundingSphere();
     // Room to lean in a gale.
     mesh.boundingSphere!.radius += 4;
-    group.add(mesh);
+    group.add(mesh, shadeOf(mesh, kind));
     meshes.push({ kind, mesh });
   }
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);

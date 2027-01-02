@@ -1,4 +1,3 @@
-import { Texture, TextureLoader } from "three";
 import { importBuildingAssets } from "../scene/load-building-assets";
 
 class ResourceManager {
@@ -8,47 +7,8 @@ class ResourceManager {
   }
   private constructor() {}
 
-  // resource list
-  private _groundTextures: Texture[] = [];
-
   // load entry point
-  public load = async () => {
-    // create a unique texture loader
-    const textureLoader = new TextureLoader();
-    await this.loadGroundTextures(textureLoader);
-
-    await importBuildingAssets();
-  };
-
-  // method for ground textures loading
-  private loadGroundTextures = async (textureLoader: TextureLoader) => {
-    const groundTextureFiles = [
-      "g1.png",
-      "g2.png",
-      "g3.png",
-      "g4.png",
-      "g5.png",
-      "g7.png",
-      "g8.png",
-    ];
-
-    // load the textures
-    for (let index = 0; index < groundTextureFiles.length; index++) {
-      const element = groundTextureFiles[index];
-      const texture = await textureLoader.loadAsync(`textures/${element}`);
-      this._groundTextures.push(texture);
-    }
-  };
-
-  public getRandomGroundTexture = () => {
-    return this._groundTextures[
-      Math.floor(Math.random() * this._groundTextures.length)
-    ];
-  };
-
-  public getGroundTextures = () => {
-    return this._groundTextures;
-  };
+  public load = importBuildingAssets;
 }
 
 export default ResourceManager;

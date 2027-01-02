@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { GRID_TILE_SIZE } from "../logic/grid";
 import type { ConstructionPhase } from "../logic/construction";
+import { isWeathered, weatherBuilding } from "./grit";
 import { createWorkLights } from "./work-lights";
 
 const timber = new THREE.MeshStandardMaterial({ color: 0x9a7448, roughness: 0.9 });
 const stake = new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.8 });
-const slab = new THREE.MeshStandardMaterial({ color: 0xb9ac92, roughness: 1 });
+const slab = new THREE.MeshStandardMaterial({ color: 0x8a7352, roughness: 1 });
 
 const redPaint = new THREE.MeshStandardMaterial({ color: 0xc23a2b, roughness: 0.8 });
 const markBoard = new THREE.BoxGeometry(0.22, 2.6, 0.07);
@@ -25,6 +26,8 @@ export function createCondemnedMark(): THREE.Group {
   }
   return mark;
 }
+
+for (const material of [timber, slab]) weatherBuilding(new THREE.Mesh(undefined, material));
 
 /** Courses of construction: the walls go up in this many visible steps, not smoothly. */
 const courses = 6;
@@ -109,6 +112,10 @@ export function createConstructionSite(structure: THREE.Group, sizeX: number, si
     if (!mesh.isMesh) return;
     const copy = (material: THREE.Material) => {
       const clone = material.clone();
+      if (isWeathered(material)) {
+        clone.onBeforeCompile = material.onBeforeCompile;
+        clone.customProgramCacheKey = material.customProgramCacheKey;
+      }
       clone.clippingPlanes = [clip];
       clone.clipShadows = true;
       return clone;

@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { GRID_TILE_SIZE } from "../logic/grid";
+import { GRID_TILE_SIZE, type GridFootprint } from "../logic/grid";
+import { Shore } from "./shore";
+import { gritTexture } from "../scene/grit";
 import { Terrain, terrainTypes, type CornerBounds } from "../logic/terrain";
 
 // Per-tile blend weights (R sand, G jungle, B dirt, A rock); grass shows wherever all are zero.
@@ -16,13 +18,16 @@ const SKIRT_DEPTH = -12;
 
 /** Renders a {@link Terrain} with one vertex per tile corner, so the mesh follows the tile grid exactly. */
 export class TerrainMesh {
-  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   private readonly typeTexture: THREE.DataTexture;
+  /** How far feet and wheels have worn each tile down to the earth. */
+  private readonly wearTexture: THREE.DataTexture;
   private readonly gridMode = { value: 0 };
   private readonly terrain: Terrain;
+  private readonly shore: Shore;
   private readonly skirtTops: { vertex: number; corner: number }[];
 
-  constructor(terrain: Terrain, groundTexture: THREE.Texture) {
+  constructor(terrain: Terrain) {
     this.terrain = terrain;
     const corners = terrain.size + 1;
     const positions = new Float32Array(corners * corners * 3);
@@ -88,13 +93,16 @@ export class TerrainMesh {
     this.typeTexture.magFilter = this.typeTexture.minFilter = THREE.LinearFilter;
     this.writeTypes({ minX: -terrain.half, maxX: terrain.half, minZ: -terrain.half, maxZ: terrain.half });
 
-    groundTexture.wrapS = groundTexture.wrapT = THREE.RepeatWrapping;
-    groundTexture.colorSpace = THREE.SRGBColorSpace;
-    groundTexture.anisotropy = 4;
-    groundTexture.repeat.set(terrain.size / 4, terrain.size / 4);
-    const material = new THREE.MeshStandardMaterial({ map: groundTexture, roughness: 0.95 });
+    this.wearTexture = new THREE.DataTexture(new Uint8Array(terrain.size * terrain.size), terrain.size, terrain.size, THREE.RedFormat);
+    this.wearTexture.unpackAlignment = 1;
+    this.wearTexture.magFilter = this.wearTexture.minFilter = THREE.LinearFilter;
+    this.wearTexture.needsUpdate = true;
+
+    const material = new THREE.MeshLambertMaterial();
     material.onBeforeCompile = (shader) => {
       shader.uniforms.terrainTypes = { value: this.typeTexture };
+      shader.uniforms.grit = { value: gritTexture() };
+      shader.uniforms.wear = { value: this.wearTexture };
       shader.uniforms.terrainWorldSize = { value: terrain.worldSize };
       shader.uniforms.gridMode = this.gridMode;
       shader.vertexShader = shader.vertexShader
@@ -105,6 +113,8 @@ export class TerrainMesh {
           varying vec3 vTerrainPosition;
           varying vec3 vTerrainNormal;
           uniform sampler2D terrainTypes;
+          uniform sampler2D grit;
+          uniform sampler2D wear;
           uniform float terrainWorldSize;
           uniform float gridMode;
           float terrainHash(vec2 p) {
@@ -147,34 +157,54 @@ export class TerrainMesh {
             return 1.0 - min(min(distance.x, distance.y), 1.0);
           }
           void main() {`)
-        .replace("#include <map_fragment>", `#include <map_fragment>
+        .replace("#include <map_fragment>", `
           vec2 ground = vTerrainPosition.xz;
           // Jitter the lookup so tile-type borders look hand-painted rather than bilinear.
-          vec2 jitter = (vec2(terrainNoise(ground * 0.45), terrainNoise(ground * 0.45 + 17.0)) - 0.5) * ${(GRID_TILE_SIZE * 0.55).toFixed(2)};
+          vec2 jitter = (texture2D(grit, ground * 0.055).rg - 0.5) * ${(GRID_TILE_SIZE * 0.8).toFixed(2)};
           vec4 types = texture2D(terrainTypes, (ground + jitter) / terrainWorldSize + 0.5);
-          float patches = terrainNoise(ground * 0.075);
-          float flecks = terrainNoise(ground * 1.4);
-          vec3 grass = diffuseColor.rgb * vec3(0.84, 1.04, 0.7) * mix(0.84, 1.14, patches);
-          grass = mix(grass, vec3(0.16, 0.22, 0.09), (1.0 - flecks) * 0.14);
-          vec3 jungle = diffuseColor.rgb * vec3(0.5, 0.74, 0.44) * mix(0.8, 1.1, terrainNoise(ground * 0.3));
-          float grains = terrainNoise(ground * 4.5);
-          vec3 sand = mix(vec3(0.6, 0.5, 0.31), vec3(0.86, 0.77, 0.53), grains) * mix(0.9, 1.06, terrainNoise(ground * 0.25));
-          sand = mix(sand * vec3(0.72, 0.68, 0.6), sand, smoothstep(-0.6, 0.4, vTerrainPosition.y));
-          vec3 dirt = mix(vec3(0.34, 0.24, 0.14), vec3(0.47, 0.35, 0.22), terrainNoise(ground * 2.2));
+          // Noise at several sizes, so some of it shows as speckle from any height.
+          // Each is turned a different way, and the small ones fade with distance, so no pattern repeats.
+          vec2 askew = vec2(ground.x * 0.8 - ground.y * 0.6, ground.x * 0.6 + ground.y * 0.8);
+          vec2 across = vec2(ground.x * 0.47 + ground.y * 0.883, ground.y * 0.47 - ground.x * 0.883);
+          float close = 1.0 - smoothstep(0.12, 0.34, max(fwidth(ground.x), fwidth(ground.y)));
+          vec4 fine = mix(vec4(0.5), texture2D(grit, askew * 0.11), 0.15 + 0.85 * close);
+          vec4 coarse = mix(texture2D(grit, across * 0.027 + 0.3), texture2D(grit, askew * 0.0113 + 0.8), 0.5 - 0.3 * close);
+          vec4 broad = texture2D(grit, ground * 0.0042 + 0.6);
+          float speck = (texture2D(grit, across * 0.043 + 0.1).a - 0.5) * 0.95 + (fine.a - 0.5) * 0.75 + (fine.r - 0.5) * 0.8;
+          float flecks = fine.g;
+          vec3 season = diffuse;
+          // Turf: olive tufts over dry straw, wearing through to bare earth in patches.
+          vec3 soil = mix(vec3(0.15, 0.1, 0.055), vec3(0.34, 0.25, 0.145), clamp(0.5 + speck, 0.0, 1.0));
+          vec3 straw = mix(vec3(0.17, 0.15, 0.065), vec3(0.42, 0.37, 0.19), clamp(0.5 + speck, 0.0, 1.0));
+          vec3 tufts = mix(vec3(0.045, 0.075, 0.02), vec3(0.2, 0.25, 0.085), clamp(0.5 + speck * 1.15, 0.0, 1.0));
+          float dry = broad.r * 0.65 + coarse.g * 0.35;
+          float worn = texture2D(wear, (ground + jitter * 1.6) / terrainWorldSize + 0.5).r;
+          vec3 grass = mix(tufts, straw, smoothstep(0.42, 0.74, dry + speck * 0.3) * 0.8);
+          float bare = smoothstep(0.6, 0.78, broad.g * 0.6 + coarse.r * 0.4 + speck * 0.22);
+          grass = mix(grass, soil, max(bare * 0.8, smoothstep(0.3, 0.75, worn + (coarse.r - 0.5) * 0.7 + speck * 0.35) * 0.85));
+          grass *= season;
+          vec3 jungle = mix(vec3(0.025, 0.045, 0.012), vec3(0.115, 0.15, 0.05), clamp(0.5 + speck * 1.1, 0.0, 1.0)) * mix(0.8, 1.2, coarse.g) * season;
+          vec3 sand = mix(vec3(0.44, 0.34, 0.19), vec3(0.86, 0.73, 0.47), clamp(0.62 + speck * 0.8, 0.0, 1.0)) * mix(0.85, 1.08, coarse.r);
+          sand = mix(sand * vec3(0.6, 0.56, 0.5), sand, smoothstep(-0.5, 0.45, vTerrainPosition.y + speck * 0.5));
+          vec3 dirt = soil * mix(0.85, 1.25, coarse.g);
           vec3 facing = normalize(vTerrainNormal);
-          vec3 sides = pow(abs(facing), vec3(4.0));
-          sides /= sides.x + sides.y + sides.z;
-          vec3 rock = mix(vec3(0.3, 0.28, 0.24), vec3(0.46, 0.42, 0.35), wrappedNoise(vTerrainPosition * 1.1 + 3.0, sides));
-          rock = mix(rock, rock * 0.72, smoothstep(0.55, 0.8, wrappedNoise(vTerrainPosition * 3.1, sides)));
-          float edge = (terrainNoise(ground * 0.9) - 0.5) * 0.35;
+          vec3 rock = mix(vec3(0.27, 0.25, 0.21), vec3(0.45, 0.41, 0.34), fine.b) * (1.0 + speck * 0.5);
+          rock *= 1.0 - 0.28 * smoothstep(0.55, 0.8, coarse.b);
+          // Borders crumble into loose grains.
+          float edge = (coarse.r - 0.5) * 0.45 + speck * 0.42;
           vec3 color = grass;
-          color = mix(color, jungle, smoothstep(0.25, 0.75, types.g + edge));
-          color = mix(color, dirt, smoothstep(0.25, 0.75, types.b + edge));
-          color = mix(color, rock, smoothstep(0.25, 0.75, types.a + edge));
-          color = mix(color, sand, smoothstep(0.3, 0.7, types.r + edge));
+          color = mix(color, jungle, smoothstep(0.36, 0.64, types.g + edge));
+          color = mix(color, dirt, smoothstep(0.38, 0.62, types.b + edge));
+          color = mix(color, rock, smoothstep(0.36, 0.64, types.a + edge));
+          color = mix(color, sand, smoothstep(0.38, 0.62, types.r + edge));
+          // Wherever grass or jungle comes down to the sea there is a strip of beach, wet and foamy at its edge.
+          float tide = vTerrainPosition.y + (coarse.r - 0.5) * 0.7 + speck * 0.35;
+          color = mix(color, sand, 1.0 - smoothstep(0.35, 0.8, tide));
           // Steep faces are bare cliff whatever the tile is: layered stone, cracks and ledges.
-          float cliff = smoothstep(0.13, 0.27, 1.0 - facing.y + (wrappedNoise(vTerrainPosition * 0.6, sides) - 0.5) * 0.1);
+          float cliff = smoothstep(0.13, 0.27, 1.0 - facing.y + (coarse.r - 0.5) * 0.1);
           if (cliff > 0.0) {
+            vec3 sides = pow(abs(facing), vec3(4.0));
+            sides /= sides.x + sides.y + sides.z;
             // Work across the face: sideways along it, and up.
             vec2 face = vec2(abs(facing.x) > abs(facing.z) ? vTerrainPosition.z : vTerrainPosition.x, vTerrainPosition.y);
             face += (vec2(terrainNoise(face * 0.7), terrainNoise(face * 0.7 + 31.0)) - 0.5) * 1.1;
@@ -184,7 +214,7 @@ export class TerrainMesh {
             float bedding = terrainNoise(vec2(face.x * 0.06, vTerrainPosition.y * 0.9 + terrainNoise(face * 0.15) * 2.0));
             vec3 stone = mix(vec3(0.36, 0.32, 0.26), vec3(0.6, 0.54, 0.43), blocks.y * 0.5 + bedding * 0.5);
             stone *= 0.8 + 0.28 * chips.y;
-            stone *= 0.86 + 0.24 * wrappedNoise(vTerrainPosition * 4.5, sides);
+            stone *= (0.86 + 0.24 * wrappedNoise(vTerrainPosition * 4.5, sides)) * (1.0 + speck * 0.35);
             stone *= 1.0 + blocks.z * 0.2 + chips.z * 0.14;
             // Shadow in the joints: deep between blocks, slight between chips, and fading in places.
             float broken = smoothstep(0.25, 0.7, terrainNoise(face * 0.45 + 5.0));
@@ -196,18 +226,60 @@ export class TerrainMesh {
             stone *= mix(0.5, 1.0, smoothstep(0.1, 1.3, vTerrainPosition.y + (flecks - 0.5) * 0.5));
             color = mix(color, stone, cliff);
           }
+          color = mix(color, vec3(0.62, 0.68, 0.6), (1.0 - smoothstep(0.02, 0.2, abs(vTerrainPosition.y - 0.05 + speck * 0.14))) * 0.55);
           diffuseColor.rgb = color;
           float tileGrid = gridLines(ground / ${GRID_TILE_SIZE.toFixed(1)});
           float macroGrid = gridLines(ground / ${(GRID_TILE_SIZE * 8).toFixed(1)});
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.15, 0.1), tileGrid * (gridMode == 1.0 ? 0.45 : 0.05 * (1.0 - cliff)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, color.g > 0.3 ? vec3(0.12, 0.1, 0.06) : vec3(0.62, 0.58, 0.38), gridMode == 1.0 ? tileGrid * 0.4 : 0.0);
           if (gridMode == 2.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.85, 0.25), macroGrid * 0.75);`);
     };
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.receiveShadow = true;
+    this.shore = new Shore(terrain, material);
+    this.mesh.add(this.shore.mesh);
+    // Drawn after trees and buildings, so the ground they hide costs nothing.
+    this.mesh.renderOrder = this.shore.mesh.renderOrder = 1;
+    this.makeWayForShore({ minX: -terrain.half, maxX: terrain.half, minZ: -terrain.half, maxZ: terrain.half });
     terrain.onChange((bounds) => this.update(bounds));
   }
 
-  /** 0 = faint tile lines, 1 = full tile grid (G), 2 = macro planning grid (C). */
+  /** Wears the turf away on and around these footprints. */
+  setWear(footprints: readonly GridFootprint[]) {
+    const { size, half } = this.terrain;
+    const data = this.wearTexture.image.data as unknown as Uint8Array;
+    data.fill(0);
+    for (const { minX, minZ, sizeX, sizeZ } of footprints) {
+      for (let z = minZ - 1; z <= minZ + sizeZ; z++) for (let x = minX - 1; x <= minX + sizeX; x++) {
+        if (Math.abs(x + 0.5) > half || Math.abs(z + 0.5) > half) continue;
+        const inside = x >= minX && z >= minZ && x < minX + sizeX && z < minZ + sizeZ;
+        const index = (z + half) * size + x + half;
+        data[index] = Math.max(data[index], inside ? 255 : 120);
+      }
+    }
+    this.wearTexture.needsUpdate = true;
+  }
+
+  /** Leaves out the tiles the finer shore is drawn over, and puts back those it has left. */
+  private makeWayForShore(tiles: CornerBounds) {
+    const { terrain } = this;
+    const index = this.mesh.geometry.index!;
+    for (let tz = tiles.minZ; tz < tiles.maxZ; tz++) {
+      let changed = false;
+      for (let tx = tiles.minX; tx < tiles.maxX; tx++) {
+        const first = terrain.tileIndex(tx, tz) * 6;
+        const a = terrain.cornerIndex(tx, tz);
+        const below = terrain.cornerIndex(tx, tz + 1);
+        const hidden = this.shore.has(tx, tz);
+        if ((index.getX(first + 1) === a) === hidden) continue;
+        changed = true;
+        (hidden ? [a, a, a, a, a, a] : [a, below + 1, a + 1, a, below, below + 1]).forEach((vertex, i) => index.setX(first + i, vertex));
+      }
+      if (changed) index.addUpdateRange(terrain.tileIndex(tiles.minX, tz) * 6, (tiles.maxX - tiles.minX) * 6);
+    }
+    index.needsUpdate = true;
+  }
+
+  /** 0 = no lines, 1 = full tile grid (G), 2 = macro planning grid (C). */
   setGridMode(mode: 0 | 1 | 2) {
     this.gridMode.value = mode;
   }
@@ -248,30 +320,14 @@ export class TerrainMesh {
     const minX = Math.max(-terrain.half, bounds.minX - 1);
     const maxX = Math.min(terrain.half, bounds.maxX + 1);
     for (let cz = Math.max(-terrain.half, bounds.minZ - 1); cz <= Math.min(terrain.half, bounds.maxZ + 1); cz++) {
-      for (let cx = minX; cx <= maxX; cx++) this.setNormal(normal, cx, cz);
+      for (let cx = minX; cx <= maxX; cx++) {
+        const { x, y, z } = terrain.slopeAt(cx, cz);
+        normal.setXYZ(terrain.cornerIndex(cx, cz), x, y, z);
+      }
       normal.addUpdateRange(terrain.cornerIndex(minX, cz) * 3, (maxX - minX + 1) * 3);
     }
     normal.needsUpdate = true;
     this.writeTypes(bounds);
-  }
-
-  /** The mean slope of the triangles that meet at a corner, as computeVertexNormals finds it. */
-  private setNormal(normal: THREE.BufferAttribute, cx: number, cz: number) {
-    const { terrain } = this;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    const add = (dx: number, dz: number) => { x -= dx; y += GRID_TILE_SIZE; z -= dz; };
-    for (let dz = -1; dz <= 0; dz++) {
-      for (let dx = -1; dx <= 0; dx++) {
-        if (!terrain.containsTile(cx + dx, cz + dz)) continue;
-        const [h00, h10, h01, h11] = terrain.tileCorners(cx + dx, cz + dz);
-        // The two triangles of a tile share its (0,0)–(1,1) diagonal.
-        if (dx === dz || dx < dz) add(h10 - h00, h11 - h10);
-        if (dx === dz || dx > dz) add(h11 - h01, h01 - h00);
-      }
-    }
-    const length = Math.hypot(x, y, z);
-    normal.setXYZ(terrain.cornerIndex(cx, cz), x / length, y / length, z / length);
+    this.makeWayForShore(this.shore.update(bounds));
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { crowdLayer } from "./crowd";
+import { isWeathered } from "./grit";
 
 interface Part { key: string; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; matrices: THREE.Matrix4[] }
 interface Batch { mesh: THREE.InstancedMesh; parts: { matrix: THREE.Matrix4; model: number }[]; seen: number; all: number }
@@ -28,11 +29,11 @@ function lookOf(mesh: THREE.Mesh): string | null {
   const { material, geometry } = mesh;
   if (Array.isArray(material) || !(material instanceof THREE.MeshStandardMaterial) || material.type !== "MeshStandardMaterial"
     || mesh instanceof THREE.InstancedMesh && mesh.instanceColor || mesh instanceof THREE.SkinnedMesh || mesh.customDepthMaterial
-    || material.transparent || material.alphaTest || material.clippingPlanes || Object.hasOwn(material, "onBeforeCompile")
+    || material.transparent || material.alphaTest || material.clippingPlanes || Object.hasOwn(material, "onBeforeCompile") && !isWeathered(material)
     || material.normalMap || material.bumpMap || material.roughnessMap || material.metalnessMap || material.alphaMap || material.aoMap
     || material.emissiveMap || material.envMap || material.lightMap || material.displacementMap
     || geometry.morphAttributes.position || geometry.drawRange.count !== Infinity) return null;
-  return [shapeOf(geometry), material.color.getHex(), material.map?.uuid, material.emissive.getHex(),
+  return [shapeOf(geometry), isWeathered(material), material.color.getHex(), material.map?.uuid, material.emissive.getHex(),
     material.userData.nightLight ? "lamp" : material.emissiveIntensity, material.roughness, material.metalness, material.side, material.shadowSide,
     material.flatShading, material.vertexColors, material.envMapIntensity, material.depthTest, material.depthWrite,
     material.polygonOffset && `${material.polygonOffsetFactor},${material.polygonOffsetUnits}`,

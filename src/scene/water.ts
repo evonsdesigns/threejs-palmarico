@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { gritTexture } from "./grit";
 
 export class WaterScene {
   private readonly time = { value: 0 };
@@ -20,13 +21,14 @@ export class WaterScene {
 
     const material = new THREE.MeshBasicMaterial();
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.grit = { value: gritTexture() };
       shader.uniforms.waterTime = this.time;
       shader.uniforms.daylight = this.daylight;
       shader.uniforms.chop = this.chop;
       shader.uniforms.terrainDepth = { value: depth };
       shader.uniforms.terrainSize = { value: terrainSize };
-      shader.uniforms.shallowColor = { value: new THREE.Color(0x279987) };
-      shader.uniforms.deepColor = { value: new THREE.Color(0x075667) };
+      shader.uniforms.shallowColor = { value: new THREE.Color(0x2c9a8c) };
+      shader.uniforms.deepColor = { value: new THREE.Color(0x0d6570) };
       shader.vertexShader = shader.vertexShader
         .replace("void main() {", "varying vec2 vWaterPosition;\nvoid main() {")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWaterPosition = (modelMatrix * vec4(transformed, 1.0)).xz;");
@@ -34,6 +36,7 @@ export class WaterScene {
         .replace("void main() {", `
           varying vec2 vWaterPosition;
           uniform sampler2D terrainDepth;
+          uniform sampler2D grit;
           uniform float terrainSize;
           uniform float waterTime;
           uniform float daylight;
@@ -62,6 +65,9 @@ export class WaterScene {
           float ripples = waterNoise(vWaterPosition * 0.8 + vec2(waterTime * 0.08, waterTime * 0.05));
           diffuseColor.rgb = mix(shallowColor, deepColor, smoothstep(0.05, 0.85, depth));
           diffuseColor.rgb *= mix(0.92, 1.08, variation) * mix(0.96, 1.04, ripples);
+          // Small broken wavelets, drifting two ways.
+          float chopped = texture2D(grit, vWaterPosition * 0.045 + waterTime * 0.004).r + texture2D(grit, vWaterPosition * 0.07 - waterTime * 0.005).g - 1.0;
+          diffuseColor.rgb *= 1.0 + chopped * 0.32;
           // Whitecaps: ragged streaks of foam along the swell, which break up and re-form.
           vec2 along = vec2(vWaterPosition.x + vWaterPosition.y, vWaterPosition.y - vWaterPosition.x) * 0.7071;
           along.y += waterNoise(vWaterPosition * 0.12) * 5.0 + waterTime * 1.2;

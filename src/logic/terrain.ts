@@ -411,6 +411,30 @@ export class Terrain {
     return this.heights[this.cornerIndex(cx, cz)];
   }
 
+  /** Is this corner held in place by a building? */
+  onPad(cx: number, cz: number) {
+    return this.locked[this.cornerIndex(cx, cz)] === 2;
+  }
+
+  /** Which way the ground faces at a corner: the mean of the triangles that meet there. */
+  slopeAt(cx: number, cz: number): { x: number; y: number; z: number } {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    const add = (dx: number, dz: number) => { x -= dx; y += GRID_TILE_SIZE; z -= dz; };
+    for (let dz = -1; dz <= 0; dz++) {
+      for (let dx = -1; dx <= 0; dx++) {
+        if (!this.containsTile(cx + dx, cz + dz)) continue;
+        const [h00, h10, h01, h11] = this.tileCorners(cx + dx, cz + dz);
+        // The two triangles of a tile share its (0,0)–(1,1) diagonal.
+        if (dx === dz || dx < dz) add(h10 - h00, h11 - h10);
+        if (dx === dz || dx > dz) add(h11 - h01, h01 - h00);
+      }
+    }
+    const length = Math.hypot(x, y, z);
+    return { x: x / length, y: y / length, z: z / length };
+  }
+
   tileCorners(tx: number, tz: number): [number, number, number, number] {
     return [this.cornerHeight(tx, tz), this.cornerHeight(tx + 1, tz), this.cornerHeight(tx, tz + 1), this.cornerHeight(tx + 1, tz + 1)];
   }

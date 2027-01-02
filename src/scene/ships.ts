@@ -212,15 +212,19 @@ export class Freighters {
     const model = this.createShip(kind, hull);
     const ship: Ship = { kind, model, ...plan, berth, dockId: building.id, clock: -delay, age: 0, sway: this.shipCount * 1.7 };
     this.show(ship);
-    setShipLights(model, this.night);
     this.scene.add(model);
     this.ships.push(ship);
+  }
+
+  /** The ships at sea or in port, the first to come first. */
+  get models() {
+    return this.ships.map(({ model }) => model);
   }
 
   /** `daylight` 1 at noon to 0 at night switches the ships' lights on after dusk. */
   update(delta: number, daylight = 1) {
     this.night = 1 - daylight;
-    for (const ship of this.ships) setShipLights(ship.model, this.night);
+    setShipLights(this.night);
     for (let index = this.ships.length - 1; index >= 0; index--) {
       const ship = this.ships[index];
       const before = ship.clock;

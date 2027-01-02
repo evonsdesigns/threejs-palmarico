@@ -47,7 +47,7 @@ export class EditorScene {
   private stroking = false;
   private readonly unsubscribe: () => void;
 
-  constructor(container: HTMLElement, private readonly draft: IslandDraft, private readonly ground: THREE.Texture) {
+  constructor(container: HTMLElement, private readonly draft: IslandDraft) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     container.appendChild(this.renderer.domElement);
@@ -134,7 +134,7 @@ export class EditorScene {
     sky.setParameters(28, 150);
     sky.sunlight.intensity = 2.6;
     this.scene.add(new THREE.HemisphereLight(0xfff2d5, 0x4c6650, 1.1), this.flag, this.brushRing);
-    this.scene.add(new TerrainMesh(this.terrain, this.ground).mesh);
+    this.scene.add(new TerrainMesh(this.terrain).mesh);
     this.water = new WaterScene(this.scene, (x, z) => this.terrain!.heightAt(x, z), this.terrain.worldSize, 8192);
     const edge = this.terrain.worldSize / 2;
     this.scene.add(new THREE.LineSegments(
