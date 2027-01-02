@@ -7,7 +7,7 @@ import GameScene from "../scene/GameScene";
 import { sound } from "../sound/game-sound";
 import { parseSetup, setupParams } from "../logic/setup";
 import { defeatReport } from "../logic/elections";
-import { decrees, goals, reckoningYear } from "../logic/rules";
+import { goals, reckoningYear } from "../logic/rules";
 import { scenarioUrl } from "../logic/scenarios";
 import { customIsland, launch } from "../scene/launch";
 import NewIsland from "./NewIsland";
@@ -35,7 +35,6 @@ const GameMenu: React.FC<{
   const [page, setPage] = useState<MenuPage>("main");
   const [graphics, setGraphics] = useState<GraphicsQuality>(() => GameScene.instance.graphicsQuality);
   const [volume, setVolume] = useState(sound.volume);
-  const [decree, setDecree] = useState("");
   const defeat = state.gameOver && state.lastElectionResult?.won === false ? defeatReport(state) : null;
   const score = page === "main" ? reignScore(state) : null;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -141,15 +140,6 @@ const GameMenu: React.FC<{
             }}>Island editor</button>
           </div>
           <button type="button" className="game-menu__plaque game-menu__cancel" disabled={busy} onClick={onClose}>Back to island</button>
-          {state.rules.sandbox && !state.gameOver && <form className="game-menu__field" onSubmit={(event) => {
-            event.preventDefault();
-            const error = game.decree(decree);
-            setError(error ?? "");
-            if (!error) { setDecree(""); onClose(); }
-          }}>
-            <label title={Object.entries(decrees).map(([id, effect]) => `${id}: ${effect}`).join("\n")}>Decree <input list="decrees" value={decree} onChange={(event) => setDecree(event.target.value)} /></label>
-            <datalist id="decrees">{Object.entries(decrees).map(([id, effect]) => <option key={id} value={id}>{effect}</option>)}</datalist>
-          </form>}
         </>}
         {page === "settings" && <>
           <label className="game-menu__check"><input type="checkbox" checked={autosaveEnabled} onChange={(event) => onAutosaveChange(event.target.checked)} /> Autosave every three game months</label>

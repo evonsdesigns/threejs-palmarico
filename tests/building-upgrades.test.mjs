@@ -92,9 +92,9 @@ test("climate control stretches tobacco, canneries keep products apart, and dear
   assert.ok(Math.abs(cigars.inventories[1].cigars - 2) < 1e-9);
   const cans = month([{ type: "cannery" }], { 1: { coffee: 1, fish: 1 } });
   assert.deepEqual(cans.inventories[1], { "canned-coffee": 1, "canned-fish": 1 });
-  const dock = month([{ type: "dock" }], { 1: { fish: 20, jewelry: 20 } }, { nextFreighterAt: 0 });
-  assert.equal(dock.sold.jewelry, 20);
-  assert.equal(dock.sold.fish, 4);
+  const dock = month([{ type: "dock" }], { 1: { fish: 50, jewelry: 50 } }, { nextFreighterAt: 0 });
+  assert.equal(dock.sold.jewelry, 50);
+  assert.equal(dock.sold.fish, 10);
   const deal = month([{ type: "dock" }], { 1: { rum: 1 } }, { nextFreighterAt: 0, modifiers: { foodConsumptionMultiplier: 1, closedBuildingTypes: [], exportPriceMultiplier: 1, goodPrices: { rum: 1.5 } } });
   assert.equal(deal.revenue, Math.round(commodityPrice("rum") * 1.5));
 });

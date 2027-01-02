@@ -4,7 +4,7 @@ import { bankModeDetails, bankModes, buildings, buildingHasProduction, buildingP
 import { buildingServiceQuality, citizenNeedLabels, citizenServiceCapacity, citizenServiceNeeds, citizenServiceQuality } from "../logic/citizen-needs";
 import { buildingOccupants } from "../logic/building-occupants";
 import { buildingStatus } from "../logic/building-status";
-import { upgradesFor } from "../logic/building-upgrades";
+import { upgradeRegrowth, upgradesFor } from "../logic/building-upgrades";
 import { hasPolicy, policyOf, policySetOf } from "../logic/building-policies";
 import { hasWorkConditions, workConditionDetails, workConditionOf, workConditions, type WorkCondition } from "../logic/work-conditions";
 import { buildingWage, overseasRecruitmentCost, jobTier } from "../logic/employment";
@@ -15,10 +15,10 @@ import { constructionCrewLimit, constructionCrews, constructionEta, construction
 import { citizenLifeStage } from "../logic/households";
 import { amenityQuality, buildingRent, defaultRents, homeQuality, housingQuality, maintenanceDetails, maintenanceModes, maxRent } from "../logic/housing";
 import { neighborhoodOf } from "../logic/neighborhood";
-import { harvestModeDetails, harvestModeOf, harvestModes, herdCapacity, siteYield, treesPerLoad, type HarvestMode } from "../logic/resources";
+import { harvestModeDetails, harvestModeOf, harvestModes, herdCapacity, regrowthMonths, siteYield, treesPerLoad, type HarvestMode } from "../logic/resources";
 import { attractionFee, attractionTypes, lodgingSurroundings, personalTourism, touristClassLabel } from "../logic/tourism";
 import { chargesForVisits, defaultServicePrices, maxServicePrice, servicePrice } from "../logic/services";
-import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, exportPrice, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
+import { airCargoGoods, airCargoLoads, airFreightFee, commodityLabels, exportPrice, freighterLoading, harvestedGood, importMarkup, isFactory, storageLimit, teamsterJobs, teamsterLoads, total, type Commodity } from "../logic/inventory";
 import { isPantry, pantryLimit } from "../logic/food";
 import CitizenSilhouette from "./CitizenSilhouette";
 import "./building-details.css";
@@ -204,7 +204,7 @@ const BuildingDetails: React.FC = () => {
                 {gateway && inbound.length > 0 && <p>Imports waiting for teamsters: {inbound.map(([good, loads]) => `${loads.toFixed(1)} ${commodityLabels[good].toLowerCase()}`).join(", ")}.</p>}
                 {building.type === "airport" ? <p className="inspection-note">Monthly air cargo flies out up to {Math.round(airCargoLoads * operation)} loads of {[...airCargoGoods].map((good) => commodityLabels[good].toLowerCase()).join(", ")} ({Math.round(airFreightFee * 100)}% freight fee) and flies in imported gold for factories set to import. Bulk goods still go by Dock freighter.</p>
                   : hasPolicy(building, "passengers") ? <p className="inspection-note">Tourists landed last month: {state.tourismFlow.arrivals.filter((trip) => trip.from === building.id).length}.</p>
-                  : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(24 * operation)} loads at current staffing.
+                  : building.type === "dock" ? <p className="inspection-note">Freighters call every 3 months (next in {Math.max(0, state.nextFreighterAt - currentMonthIndex(state))} month(s)) and buy what dockworkers can load: up to {Math.round(freighterLoading * operation)} loads at current staffing.
                   {state.lastFreighter ? ` Last call sold $${state.lastFreighter.revenue.toLocaleString()} of goods.` : ""} Freighters also deliver inputs ordered by factories set to import.</p>
                   : <p className="inspection-note">{isFactory(building.type) ? "Processes stocked inputs; finished goods are hauled to factories or the Dock." : "Harvests into this stockpile; food crops feed islanders first and only the surplus is stocked."} Each producer carries 1 load a month itself; Teamster's Offices carry more. Storage, rates and prices are estimates.</p>}
               </section>
@@ -500,7 +500,7 @@ const BuildingDetails: React.FC = () => {
               {harvestModes.map((mode) => <option key={mode} value={mode}>{harvestModeDetails[mode].name} — {harvestModeDetails[mode].description}</option>)}
             </select>
           </label>}
-          {building.type === "logging-camp" && building.timber !== undefined && <p>Timber: {building.timber.toFixed(1)} of {building.timberCapacity ?? building.timber} trees within reach; each load fells {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}, and about one tree regrows every two months.{building.timber < treesPerLoad ? " Too few trees left for full production." : ""}</p>}
+          {building.type === "logging-camp" && building.timber !== undefined && <p>Trees: {Math.floor(building.timber)} of {building.timberCapacity ?? building.timber} grown. Felled ones grow back in about {regrowthMonths / 12 / upgradeRegrowth(building)} years; each load takes {treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling}.</p>}
           {building.type === "fishermans-wharf" && building.fishing !== undefined && <p>Fishing grounds: {Math.round(building.fishing * 100)}% (open, deep water in front of the wharf yields more).</p>}
           {building.type === "ranch" && building.livestock !== undefined && <p>Herd: {building.livestock} of {herdCapacity} animals; output ×{siteYield(building, currentMonthIndex(state)).toFixed(2)}. The herd grows about 15% a month while the ranch is staffed.{building.pasture !== undefined && ` Pasture: ${Math.round(building.pasture * 100)}%.`}</p>}
           {policies && !building.ally && <>

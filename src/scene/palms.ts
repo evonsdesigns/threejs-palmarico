@@ -4,7 +4,7 @@ import { GRID_TILE_SIZE } from "../logic/grid";
 import { createNoise, type Terrain } from "../logic/terrain";
 
 export type TreeKind = "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
-export type TreePosition = { x: number; y: number; z: number; seed: number; kind: TreeKind };
+export type TreePosition = { x: number; y: number; z: number; seed: number; kind: TreeKind; /** 0–1 while the tree is young. */ grown?: number };
 
 /** `sparse` shapes, here and below, have a few large faces in place of many small ones, for trees seen from far off. */
 function trunkGeometry(sparse = false) {
@@ -356,20 +356,22 @@ export function createTreeGrove(positions: TreePosition[]) {
     patch.entries.push({ position, index });
   });
   const meshes: { kind: TreeKind; mesh: THREE.InstancedMesh }[] = [];
+  const stand = (mesh: THREE.InstancedMesh, instance: number, position: TreePosition) => {
+    transform.position.set(position.x, position.y, position.z);
+    transform.rotation.y = position.seed * Math.PI * 2;
+    transform.scale.setScalar((0.85 + position.seed * 0.3) * (0.22 + 0.78 * (position.grown ?? 1)));
+    transform.updateMatrix();
+    mesh.setMatrixAt(instance, transform.matrix);
+  };
   for (const { kind, entries } of patches.values()) {
     const mesh = new THREE.InstancedMesh(shape(kind), material, entries.length);
     entries.forEach(({ position, index }, instance) => {
-      transform.position.set(position.x, position.y, position.z);
-      transform.rotation.y = position.seed * Math.PI * 2;
-      const scale = 0.85 + position.seed * 0.3;
-      transform.scale.set(scale, scale, scale);
-      transform.updateMatrix();
-      mesh.setMatrixAt(instance, transform.matrix);
+      stand(mesh, instance, position);
       slots[index] = { mesh, index: instance };
     });
     mesh.computeBoundingSphere();
-    // Room to lean in a gale.
-    mesh.boundingSphere!.radius += 4;
+    // Room to lean in a gale, and for young trees to grow.
+    mesh.boundingSphere!.radius += entries.some(({ position }) => position.grown !== undefined) ? 12 : 4;
     group.add(mesh, shadeOf(mesh, kind));
     meshes.push({ kind, mesh });
   }
@@ -391,6 +393,13 @@ export function createTreeGrove(positions: TreePosition[]) {
       distant = !distant;
       for (const { kind, mesh } of meshes) mesh.geometry = (distant ? far : near).get(kind)!;
       for (const { kind, mesh } of spares) mesh.geometry = (distant ? near : far).get(kind)!;
+    },
+    /** Draws a tree anew at the size it has reached, or stands one where another was removed. */
+    grow(index: number, position: TreePosition) {
+      const slot = slots[index];
+      if (!slot) throw new Error("Cannot grow a missing tree.");
+      stand(slot.mesh, slot.index, position);
+      slot.mesh.instanceMatrix.needsUpdate = true;
     },
     remove(index: number) {
       const slot = slots[index];

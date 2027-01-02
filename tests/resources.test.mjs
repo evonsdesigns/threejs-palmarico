@@ -4,7 +4,7 @@ import { GameState } from "../src/logic/game.ts";
 import { parseGameSave } from "../src/logic/game-save.ts";
 import {
   advanceResources, cropChangeMonths, fishingQuality, herdCapacity, mineralDeposit, siteYield, soilSuitability,
-  startingLivestock, surveyFields, timberRegrowth, treesPerLoad,
+  startingLivestock, surveyFields, maturedSaplings, regrowthMonths, saplingsOf, treesPerLoad,
 } from "../src/logic/resources.ts";
 
 const tiles = (type, height, count = 9) => Array.from({ length: count }, () => ({ type, height }));
@@ -47,13 +47,23 @@ test("mines deplete, logging fells and regrows toward the original stand, and st
   ];
   const month = advanceResources(placed, [1, 1, 1], [1, 1, 1]);
   assert.equal(month.placed[0].deposit.gold, 0.5);
-  assert.equal(month.placed[1].timber, 10 - treesPerLoad + timberRegrowth);
+  assert.equal(month.placed[1].timber, 10 - treesPerLoad);
+  assert.equal(month.placed[1].saplings.length, 4, "a young tree for each one felled");
   assert.equal(month.placed[2].livestock, herdCapacity);
   const exhausted = advanceResources(month.placed, [1, 0, 0], [1, 0, 0]);
   assert.equal(exhausted.placed[0].deposit.gold, 0);
   assert.match(exhausted.notices[0], /exhausted its gold/);
   const idle = advanceResources([{ type: "logging-camp", timber: 11.8, timberCapacity: 12 }], [0], [0]);
   assert.equal(idle.placed[0].timber, 12, "regrowth stops at the original stand");
+  const regrown = (upgrades) => {
+    let camp = { type: "logging-camp", timber: 0, timberCapacity: 12, saplings: Array(12).fill(0), ...(upgrades ? { upgrades } : {}) };
+    let months = 0;
+    while (camp.timber < 12 && months < 200) { [camp] = advanceResources([camp], [0], [0]).placed; months++; }
+    assert.equal(camp.saplings.length, 0);
+    return months;
+  };
+  assert.ok(regrown() > regrowthMonths && regrown() < regrowthMonths * 2, `${regrown()} months`);
+  assert.ok(Math.abs(regrown(["horticulture-station"]) - regrown() / 2) <= 1, "twice as fast with the station");
   const unchanged = [{ type: "farm" }];
   assert.equal(advanceResources(unchanged, [1], [1]).placed, unchanged, "no change keeps the same array");
 });
@@ -86,4 +96,35 @@ test("a mine digs for what is worth most under it, and a vein keeps it going for
   game.place("palace", 0, 0);
   assert.ok(game.place("mine", 120, 60, 0, { deposit }));
   assert.equal(game.getSnapshot().placed.at(-1).mineResource, "iron");
+});
+
+test("a busy camp keeps its forest at the original size, grown and young together, and only fells grown trees", () => {
+  let [camp] = advanceResources([{ type: "logging-camp", timber: 30, timberCapacity: 30 }], [3], [1]).placed;
+  let idle = 0;
+  for (let month = 0; month < 300; month++) {
+    const before = saplingsOf(camp);
+    const [next] = advanceResources([camp], [siteYield(camp, 0) * 3], [1]).placed;
+    const matured = maturedSaplings(before, next.saplings);
+    assert.ok(next.timber >= 0);
+    assert.ok(Math.abs(next.timber + next.saplings.length - 30) < 1.01);
+    next.saplings.forEach((grown, i) => assert.ok(i === 0 || grown <= next.saplings[i - 1], "oldest first"));
+    before.slice(matured).forEach((grown, i) => assert.ok(next.saplings[i] >= grown, "none shrinks"));
+    if (month >= 100 && matured === 0 && next.timber < 1) idle++;
+    camp = next;
+  }
+  assert.ok(idle < 140, `${idle} months without a tree to fell`);
+  assert.ok(camp.saplings.some((grown) => grown > 0.5), "trees do get to grow");
+  const old = saplingsOf({ timber: 0.4, timberCapacity: 20 });
+  assert.equal(old.length, 19, "camps from before saplings were recorded have young trees too");
+});
+
+test("young trees around a camp survive saves", () => {
+  const game = new GameState();
+  game.initializeIsland([{ type: "palace", x: -60, z: 0 }, { type: "farm", x: 30, z: 0 }], { construction: "instant", money: 100000 });
+  assert.ok(game.place("logging-camp", -40, 140, 0, { timber: 6 }));
+  const save = JSON.parse(JSON.stringify(game.createSave()));
+  Object.assign(save.state.placed.at(-1), { timber: 4, saplings: [0.5, 0] });
+  const loaded = new GameState();
+  loaded.restoreSave(parseGameSave(save));
+  assert.deepEqual(loaded.getSnapshot().placed.at(-1).saplings, [0.5, 0]);
 });

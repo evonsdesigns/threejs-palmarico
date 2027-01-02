@@ -11,7 +11,7 @@ import { customIsland, launch, prepareResume } from "./launch";
 import { landAnchor, terrainOf } from "../logic/custom-island";
 import { climateAt, tradeWind, windForSeed, type Climate } from "../logic/climate";
 import { coverageRings, overlayColor, overlayScore } from "../logic/overlays";
-import { bestExportCrop, cropGrowthStage, cropTileScore, fishingQuality, mineralDeposit, oreTileScore, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
+import { bestExportCrop, cropGrowthStage, cropTileScore, fishingQuality, maturedSaplings, mineralDeposit, oreTileScore, saplingsOf, soilSuitability, timberRadius, type SiteSurvey, type TileSample } from "../logic/resources";
 import { setUpgradeAdditions, upgradeKey } from "./models/upgrade-additions";
 import { farmCrops } from "../logic/game";
 import ResourceManager from "../utils/ResourceManager";
@@ -103,6 +103,8 @@ const devStartingMoney = 100000;
 const FARM_FIELD_TILES = 24;
 /** Bubbles show once the view reaches no farther than this either side of its middle. */
 const bubbleView = 34;
+
+type Sapling = { at: TreePosition; slot: number };
 
 class GameScene {
   private static _instance = new GameScene();
@@ -251,6 +253,7 @@ class GameScene {
         if (!description) throw new Error("A tree has no saved appearance.");
         return { ...description, ...(this.residents.markedTrees.has(tree) ? { marked: true as const } : {}) };
       }),
+      saplings: [...this.saplings].flatMap(([camp, young]) => young.map(({ at }) => ({ camp, ...at }))),
       residents: this.residents.createSave(state),
       view: {
         dayElapsed: this.dayElapsed,
@@ -300,7 +303,7 @@ class GameScene {
       const site = terrain.evaluate(buildingFootprint(building), building.rotation ?? 0, !!definition.coastal);
       return this.makePlacedModel(index, building, new THREE.Vector3(building.x, site.height, building.z));
     });
-    const grove = createTreeGrove(save.trees);
+    const grove = createTreeGrove([...save.trees, ...save.saplings]);
     this.finishRoadStroke();
     this.restoring = true;
     try {
@@ -332,6 +335,12 @@ class GameScene {
         this.treeDescriptions.set(tree, description);
         this.trees.push(tree);
         if (marked) this.residents.markedTrees.add(tree);
+      });
+      this.saplings.clear();
+      this.stumps.clear();
+      save.saplings.forEach(({ camp, ...at }, i) => {
+        if (!this.saplings.has(camp)) this.saplings.set(camp, []);
+        this.saplings.get(camp)!.push({ at, slot: save.trees.length + i });
       });
       this.showTreeMarks();
       this.lastMonth = -1;
@@ -1652,26 +1661,87 @@ class GameScene {
     return null;
   }
 
-  /** Keeps the trees around each logging camp in step with its remaining timber: felled trees vanish, regrowth replants. */
+  /** Young trees around each logging camp, oldest first, and the spots where others were felled. `slot` is their place in the grove, if they have one. */
+  private readonly saplings = new Map<number, Sapling[]>();
+  private readonly stumps = new Map<number, Sapling[]>();
+
+  /** Keeps the trees around each logging camp in step with its timber: felled trees vanish, and young ones grow up where they stood. */
   private lastForestryPlaced: WorldBuilding[] | null = null;
   private syncForestry = () => {
     if (this.restoring || !this.ready) return;
     const { placed } = game.getSnapshot();
     if (placed === this.lastForestryPlaced) return;
     this.lastForestryPlaced = placed;
-    let replanted = false;
+    let planted = false;
+    const footprints = placed.map(buildingFootprint);
+    // Trees around a camp that is gone stay as they are.
+    for (const [id, young] of this.saplings) {
+      if (placed.some((building) => building.id === id)) continue;
+      for (const sapling of young) if (!this.spotTaken(sapling.at, footprints)) this.addTree(sapling);
+      this.saplings.delete(id);
+      this.stumps.delete(id);
+    }
     for (const camp of placed) {
       if (camp.type !== "logging-camp" || camp.underConstruction || camp.timber === undefined) continue;
-      const footprint = buildingFootprint(camp);
-      const center = footprintCenter(footprint);
+      const center = footprintCenter(buildingFootprint(camp));
+      const ages = saplingsOf(camp);
+      const old = this.saplings.get(camp.id) ?? [];
+      const ripe = old.length ? maturedSaplings(old.map((sapling) => sapling.at.grown!), ages) : 0;
+      // Those built or sown over come up somewhere else.
+      const standing = old.filter((sapling) => {
+        if (!this.spotTaken(sapling.at, footprints)) return true;
+        if (sapling.slot >= 0) this.treeGrove?.remove(sapling.slot);
+        return false;
+      });
+      const young = standing.slice(ripe);
+      for (const sapling of standing.slice(0, ripe)) {
+        const { grown: _, ...at } = sapling.at;
+        this.addTree({ ...sapling, at });
+      }
       const near = this.trees.filter((tree) => Math.hypot(tree.x - center.x, tree.y - center.z) <= timberRadius)
         .sort((a, b) => Math.hypot(a.x - center.x, a.y - center.z) - Math.hypot(b.x - center.x, b.y - center.z));
       const target = Math.floor(camp.timber);
-      for (const tree of near.slice(0, Math.max(0, near.length - target))) this.removeTree(tree);
-      if (near.length < target) replanted = this.replant(camp.id, center, target - near.length, placed) || replanted;
+      const stumps = this.stumps.get(camp.id) ?? [];
+      for (const tree of near.slice(0, Math.max(0, near.length - target))) {
+        stumps.push({ at: this.treeDescriptions.get(tree)!, slot: this.treeSlots.get(tree)!.instance });
+        this.removeTree(tree);
+      }
+      while (young.length < ages.length && stumps.length) {
+        const stump = stumps.shift()!;
+        if (!this.spotTaken(stump.at, footprints)) young.push(stump);
+      }
+      this.saplings.set(camp.id, young);
+      this.stumps.set(camp.id, stumps);
+      if (young.length < ages.length) young.push(...this.freeSpots(camp.id, center, ages.length - young.length, footprints).map((at) => ({ at, slot: -1 })));
+      young.length = Math.min(young.length, ages.length);
+      young.forEach((sapling, i) => {
+        sapling.at = { ...sapling.at, y: this.terrainHeight(sapling.at.x, sapling.at.z) ?? sapling.at.y, grown: ages[i] };
+        if (sapling.slot < 0) planted = true;
+        else this.treeGrove?.grow(sapling.slot, sapling.at);
+      });
+      if (near.length < target) for (const at of this.freeSpots(camp.id, center, target - near.length, footprints)) {
+        this.addTree({ at, slot: -1 });
+        planted = true;
+      }
     }
-    if (replanted) this.rebuildGrove();
+    if (planted) this.rebuildGrove();
   };
+
+  /** Whether a building or a field now covers this spot. */
+  private spotTaken(at: TreePosition, footprints: readonly GridFootprint[]) {
+    return this.fieldTiles.has(`${Math.floor(at.x / GRID_TILE_SIZE)},${Math.floor(at.z / GRID_TILE_SIZE)}`)
+      || footprints.some((footprint) => footprintIntersectsCircle(footprint, at.x, at.z, 2));
+  }
+
+  private addTree({ at, slot }: Sapling) {
+    const tree = new THREE.Vector2(at.x, at.z);
+    const [tileX, tileZ] = [Math.floor(at.x / GRID_TILE_SIZE), Math.floor(at.z / GRID_TILE_SIZE)];
+    this.treeSlots.set(tree, { instance: slot, tileX, tileZ });
+    this.treeDescriptions.set(tree, at);
+    this.terrain.lockTile(tileX, tileZ);
+    this.trees.push(tree);
+    if (slot >= 0) this.treeGrove?.grow(slot, at);
+  }
 
   private removeTree(tree: THREE.Vector2) {
     const index = this.trees.indexOf(tree);
@@ -1715,10 +1785,10 @@ class GameScene {
     if (dug) { this.lastOutcropLayout = null; this.syncOreOutcrops(); }
   };
 
-  /** Plants saplings on free tiles near a camp, at deterministic positions. */
-  private replant(campId: number, center: { x: number; z: number }, count: number, placed: readonly PlacedBuilding[]) {
-    const footprints = placed.map(buildingFootprint);
-    const occupied = new Set(this.trees.map((tree) => `${Math.floor(tree.x / GRID_TILE_SIZE)},${Math.floor(tree.y / GRID_TILE_SIZE)}`));
+  /** Free tiles near a camp where trees could grow, always the same ones first. */
+  private freeSpots(campId: number, center: { x: number; z: number }, count: number, footprints: readonly GridFootprint[]): TreePosition[] {
+    const occupied = new Set([...this.trees.map((tree) => ({ x: tree.x, z: tree.y })), ...[...this.saplings.values()].flat().map((sapling) => sapling.at)]
+      .map(({ x, z }) => `${Math.floor(x / GRID_TILE_SIZE)},${Math.floor(z / GRID_TILE_SIZE)}`));
     const radius = Math.floor(timberRadius / GRID_TILE_SIZE);
     const cx = Math.floor(center.x / GRID_TILE_SIZE);
     const cz = Math.floor(center.z / GRID_TILE_SIZE);
@@ -1731,9 +1801,9 @@ class GameScene {
       }
     }
     candidates.sort((a, b) => a.order - b.order);
-    let planted = 0;
+    const spots: TreePosition[] = [];
     for (const { tx, tz, order } of candidates) {
-      if (planted >= count) break;
+      if (spots.length >= count) break;
       const type = this.terrain.tileType(tx, tz);
       if (type !== "grass" && type !== "jungle" && type !== "sand") continue;
       if (occupied.has(`${tx},${tz}`) || this.fieldTiles.has(`${tx},${tz}`)) continue;
@@ -1742,15 +1812,9 @@ class GameScene {
       if (footprints.some((footprint) => footprintIntersectsCircle(footprint, px, pz, 3))) continue;
       const height = this.terrainHeight(px, pz);
       if (height === null || height < 1.2) continue;
-      const tree = new THREE.Vector2(px, pz);
-      this.treeSlots.set(tree, { instance: -1, tileX: tx, tileZ: tz });
-      this.treeDescriptions.set(tree, { x: px, y: height, z: pz, seed: order, kind: treeKindForTerrain(type, order) });
-      this.terrain.lockTile(tx, tz);
-      this.trees.push(tree);
-      occupied.add(`${tx},${tz}`);
-      planted++;
+      spots.push({ x: px, y: height, z: pz, seed: order, kind: treeKindForTerrain(type, order) });
     }
-    return planted > 0;
+    return spots;
   }
 
   /** Trees stand still, so the scene need not go over them every frame. */
@@ -1767,6 +1831,8 @@ class GameScene {
       slot.instance = instance;
       return this.treeDescriptions.get(tree)!;
     });
+    for (const sapling of [...this.saplings.values()].flat()) sapling.slot = descriptions.push(sapling.at) - 1;
+    for (const stump of [...this.stumps.values()].flat()) stump.slot = -1;
     if (this.treeGrove) {
       this.scene.remove(this.treeGrove.group);
       this.disposeBuilding(this.treeGrove.group);

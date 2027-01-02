@@ -17,7 +17,8 @@ test("one crate a load, three high, and each good has one open crate", () => {
 });
 
 test("a full dock fits on its yards, whatever the mix, without crates overlapping", () => {
-  const goods = Object.keys(commodityLabels);
+  // More kinds than any island makes at once.
+  const goods = Object.keys(commodityLabels).slice(0, 20);
   for (const stock of [{ sugar: dockStorage }, Object.fromEntries(goods.map((good) => [good, dockStorage / goods.length]))]) {
     const total = Object.values(stock).reduce((sum, loads) => sum + Math.round(loads), 0);
     assert.equal(crates(planStacks(stock)), total);

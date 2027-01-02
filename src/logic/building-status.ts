@@ -112,7 +112,7 @@ export function buildingStatus(state: GameSnapshot, index: number): BuildingStat
   }
   if (building.type === "logging-camp" && building.timber !== undefined && building.timber < treesPerLoad) {
     issues.push({ label: building.timber <= 0 ? "No trees left" : "Few trees left", tone: building.timber <= 0 ? "stopped" : "warning",
-      detail: "The forest around the camp has been cut back; trees regrow slowly.", fix: "Wait for regrowth or build a camp near untouched forest." });
+      detail: "The forest around the camp has been cut back; young ones are growing back.", fix: "Wait for regrowth or build a camp near untouched forest." });
   }
 
   if (state.economyMode === "inventory") {

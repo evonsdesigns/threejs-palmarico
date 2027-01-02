@@ -46,6 +46,18 @@ export interface SavedTree {
   kind: "palm" | "fan-palm" | "broadleaf" | "tall-broadleaf";
   /** Waiting for a laborer to fell it. */
   marked?: true;
+  grown?: number;
+}
+
+export interface SavedSapling {
+  /** The logging camp it grows back for. */
+  camp: number;
+  x: number;
+  y: number;
+  z: number;
+  seed: number;
+  kind: SavedTree["kind"];
+  grown: number;
 }
 
 export interface WorldSave {
@@ -54,6 +66,8 @@ export interface WorldSave {
   game: GameSave;
   terrain: TerrainSave;
   trees: SavedTree[];
+  /** Young trees growing back around logging camps. */
+  saplings: SavedSapling[];
   residents: ResidentSave;
   view: {
     dayElapsed: number;
@@ -328,8 +342,12 @@ export function parseWorldSave(value: unknown): WorldSave {
     game: (value) => parseGameSave(value), terrain: (value) => parseTerrainSave(value),
     trees: arrayValue(objectValue({
       x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
-      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const), marked: optional(trueValue),
+      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const), marked: optional(trueValue), grown: optional(numberValue(0, 1)),
     })),
+    saplings: withDefault(arrayValue(objectValue({
+      camp: idValue, x: coordinate, y: coordinate, z: coordinate, seed: numberValue(0, 1),
+      kind: enumValue(["palm", "fan-palm", "broadleaf", "tall-broadleaf"] as const), grown: numberValue(0, 1),
+    })), () => []),
     residents: objectValue({
       rngSeed: numberValue(0, 0xffffffff, true),
       people: arrayValue(objectValue({
@@ -423,7 +441,7 @@ export function parseWorldSave(value: unknown): WorldSave {
     if (!state.citizenOrders.some((order) => order.id === officer.orderId) || !onIsland(officer.x, officer.z)
       || officer.path?.some((tile) => !onIsland((tile.x + 0.5) * 2, (tile.z + 0.5) * 2))) invalidSave("save.residents.officers", "invalid dispatched unit");
   }
-  for (const tree of save.trees) {
+  for (const tree of [...save.trees, ...save.saplings]) {
     if (!onIsland(tree.x, tree.z)) invalidSave("save.trees", "tree lies outside the island");
   }
   return save;

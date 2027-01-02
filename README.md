@@ -358,8 +358,8 @@ the dossier during play, and it travels in the URL so Restart keeps it.
 happiness, a Swiss retirement or wealth). The reign is scored in January 1970, or when
 it falls, and harder setups multiply the score. Special circumstances close the shores to immigrants,
 make rebels readier, put observers at the polls or place the island far from anywhere.
-Sandbox games accept typed decrees in Options: `windfall`, `siesta`, `scholars`,
-`farewell` and `exodus`.
+
+**Cheats.** Press `~` for the cheat menu, in any game.
 
 **Island editor.** Open it from the start screen or the Options menu. Start from open sea,
 a generated island or one of the real maps, then raise, lower, smooth and level the land,
@@ -455,7 +455,8 @@ means replanting, with no harvest for 3 months. Mines record finite reserves of 
 runs out. Small ore veins are also scattered across the lowlands, marked only by a few
 small gray stones (the resource overlay shows them clearly): a mine on
 one finds a rich seam of that mineral, often richer than the mountains. Logging camps fell 2 nearby trees per load and you can watch the forest
-thin; about one tree regrows every two months, up to the original stand. Wharves
+thin; each felled tree comes back as a sapling where it stood and is grown in about 4 years
+(2 with a Horticulture Station), up to the original stand. Wharves
 catch more over open, deep water. Ranches start with 6 animals and the herd grows to
 20 while staffed, raising output. Inspect these buildings to see soil, reserves,
 timber, fishing grounds or herd size. All of these values are Palmarico estimates.
@@ -474,7 +475,7 @@ storage is still full sends one of its own workers with a single load a month. L
 them, which turn inputs into rum, cigars, jewelry, furniture, lumber or canned goods
 one load for one load. Light valuables (jewelry, cigars) go to the **Airport**,
 whose monthly air cargo sells them for a 10% freight fee; everything else waits at
-the **Dock** (60 loads) for a freighter, which calls every 3 months and buys what the
+the **Dock** (120 loads) for a freighter, which calls every 3 months and buys what the
 dockworkers can load. Export income is paid only when goods are sold. Tick
 **Import missing inputs** on a factory to buy its inputs abroad at a 25% markup:
 gold flies in monthly through the Airport and anything else arrives by freighter,

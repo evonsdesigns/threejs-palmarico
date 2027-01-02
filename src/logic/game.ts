@@ -16,7 +16,7 @@ import { recordIslandMonth, recordPolicy, recordPoliticalMonth, type IslandMonth
 import { addOutrages, canJoinRebels, type Outrage } from "./arrests";
 import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from "./crime";
 import { applyDeals, dealFactor, dealMonths, subsidyFactor, tradableGoods, type TradeDeal } from "./diplomacy";
-import { defaultRules, hasCircumstance, reckoningYear, type DecreeId, type GameRules } from "./rules";
+import { defaultRules, hasCircumstance, reckoningYear, type CheatId, type GameRules } from "./rules";
 import { applyLeader, flawFunding, leaderFunds, leaderGrants, leaderProblem, leaderRelations, type Leader } from "./leader";
 import { advanceHunger, emptyFoodReport, isFamine, pantryFor, restockPantries, type FoodDelivery, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
@@ -329,6 +329,8 @@ export interface PlacedBuilding {
   /** Logging camps: trees standing nearby, and the original stand they regrow toward. */
   timber?: number;
   timberCapacity?: number;
+  /** How far each young tree growing back there has come (0–1), oldest first. */
+  saplings?: readonly number[];
   /** Fisherman's wharves: fishing ground quality 0.5–1.5. */
   fishing?: number;
   /** Ranches: how lush the grazing is (0–1), and the rain that brings it back. */
@@ -1274,11 +1276,9 @@ export class GameState {
     this.update({ rules: { ...rules, finalScore }, notice: `History has judged your reign: ${finalScore.toLocaleString()} points. You may keep ruling.` });
   }
 
-  /** A sandbox decree; returns why it cannot be given, or null. */
-  decree(word: string): string | null {
-    if (!this.state.rules.sandbox) return "Decrees work only in sandbox games.";
+  /** Returns why the cheat does not work now, or null. */
+  cheat(id: CheatId): string | null {
     if (this.state.gameOver) return this.state.gameOver;
-    const id = word.trim().toLowerCase();
     const month = currentMonthIndex(this.state);
     const settle = (citizenIds: number[], citizenProfiles = this.state.citizenProfiles, notice: string) => {
       this.update({ citizenIds, citizenProfiles, population: citizenIds.length, inspectedCitizen: null, notice,
@@ -1286,7 +1286,7 @@ export class GameState {
       return null;
     };
     const movable = (citizenId: number) => !this.state.prisoners.some((entry) => entry.citizenId === citizenId) && !this.state.citizenOrders.some((order) => order.citizenId === citizenId);
-    switch (id as DecreeId) {
+    switch (id) {
       case "windfall": {
         const money = this.state.money + 20000;
         this.note("other", 20000);
@@ -1297,6 +1297,14 @@ export class GameState {
         this.update({ notice: "The whole island takes the afternoon off.", citizenNeeds: Object.fromEntries(Object.entries(this.state.citizenNeeds).map(([key, needs]) =>
           [key, { ...needs, levels: Object.fromEntries(Object.entries(needs.levels).map(([need, level]) => [need, Math.min(100, level + 20)])) as typeof needs.levels }])) });
         return null;
+      case "finish": {
+        const { constructionSites } = this.state;
+        if (!constructionSites.length) return "Nothing is under construction.";
+        // The ground is cleared first, so that the trees on it come down.
+        this.update({ constructionSites: constructionSites.map(({ wait: _, ...site }) => ({ ...site, progress: Math.max(site.progress, site.clearing + site.preparation) })) });
+        this.advanceConstruction(0, true);
+        return null;
+      }
       case "scholars": {
         if (this.state.employmentMode !== "individual") return "Enable individual employment first.";
         const ids = [this.nextCitizenId++, this.nextCitizenId++, this.nextCitizenId++];
@@ -1313,7 +1321,6 @@ export class GameState {
         const going = new Set(this.state.citizenIds.filter(movable).filter((_, index) => index % 2));
         return settle(this.state.citizenIds.filter((key) => !going.has(key)), undefined, `${going.size} citizens have sailed away.`);
       }
-      default: return "No such decree.";
     }
   }
 
@@ -2312,14 +2319,15 @@ export class GameState {
     return buildings.find((item) => item.id === building.type)!.name;
   }
 
-  /** Applies `months` of crew labor to queued sites and completes any that finish. */
-  private advanceConstruction(months: number) {
-    if (!(months > 0) || this.state.gameOver) return;
-    this.tidyRubble();
+  /** Applies `months` of crew labor to queued sites and completes any that finish; `all` of them at once by a cheat. */
+  private advanceConstruction(months: number, all = false) {
+    if (!(months > 0 || all) || this.state.gameOver) return;
+    if (!all) this.tidyRubble();
     if (!this.state.constructionSites.length) return;
     const crews = constructionCrews(this.state);
-    if (!crews.rates.size) return;
+    if (!crews.rates.size && !all) return;
     let sites = this.state.constructionSites.map((site) => {
+      if (all) return { ...site, progress: constructionTotal(site) };
       const rate = crews.rates.get(site.buildingId);
       return rate === undefined ? site : advanceSite(site, rate, crews.baseRates.get(site.buildingId)!, months);
     });

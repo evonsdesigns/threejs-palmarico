@@ -100,7 +100,7 @@ rain and drainage per tile. `cropClimate` feeds crop suitability; `grazing` and
 
 ## Goals, circumstances and score
 
-`rules.ts` defines goals, special circumstances and sandbox decrees (`GameRules`, stored
+`rules.ts` defines goals, special circumstances and cheats (`GameRules`, stored
 as `state.rules`); `score.ts` computes `reignScore`. `GameState.reckon` records
 `finalScore` once, in `reckoningYear` (`rules.years` after 1950). `setupDifficulty` is the score multiplier.
 `rules.ts` must not import `game.ts` at runtime, since `setup.ts` loads it first.
@@ -533,10 +533,10 @@ their fishing quality, ranches `min(1.5, livestock / 12)`. Buildings without sur
 (showcase, tests) keep the base rate. Changing a surveyed farm's crop sets `cropReadyAt`
 3 months ahead. `advanceResources` runs each month: mines subtract last month's output
 from the chosen reserve (with a notice when exhausted), logging camps fell 2 trees per
-load and regrow 0.5 a month up to `timberCapacity`, and staffed ranches grow herds 15% (at
+load, each coming back as an entry in `saplings` (0–1, oldest first) that matures in about `regrowthMonths`, and staffed ranches grow herds 15% (at
 least one animal) up to 20. The scene's `syncForestry` keeps the visible trees within
-reach of each camp equal to its timber, removing the nearest when felled and planting at
-deterministic free tiles when regrown. All values are Palmarico estimates.
+reach of each camp equal to its timber, removing the nearest when felled and drawing its
+saplings at their size where trees were felled (deterministic free tiles otherwise). All values are Palmarico estimates.
 
 Farm yield is also multiplied by `1 - fieldTrees`, the share of a farm's plot under trees. The scene
 lays out the fields (`syncCropFields`) and reports it through `setFieldTrees`. `Terrain.scar` pits
@@ -577,13 +577,13 @@ balance and are paid only by actual sales, so revenue is credited exactly once.
 3. **Haul:** gateway yards first send imported inputs to factories; then producer and
    factory stock goes to the nearest factory that uses it, light valuables
    (jewelry, cigars, gold) to an operating Airport (12 loads), and everything else to
-   a Dock (60 loads). Teamster's Offices carry `8 × 3` loads per full crew (×1.5 sweatshop, ×0.8 easy-does-it). A trip
+   a Dock (120 loads). Teamster's Offices carry `8 × 3` loads per full crew (×1.5 sweatshop, ×0.8 easy-does-it). A trip
    costs `1 + distance/150` load-efforts. The monthly allocator moves each load once,
    so goods cannot be collected or delivered twice. A producer still full afterwards sends
    one of its own workers with up to 1 load-effort (`route.self`); a gateway's crew does too.
 4. **Trade:** each operating Airport sells up to `6 × staffing` loads a month at a 10%
    freight fee and flies in gold for factories set to `importInputs`. Every 3 months a
-   freighter calls at each operating Dock, buys up to `24 × staffing` loads and
+   freighter calls at each operating Dock, buys up to `60 × staffing` loads and
    delivers ordered inputs. Imports cost 25% over the export price, are limited by
    treasury funds and remaining input storage, and wait in `inbound` until hauled.
 

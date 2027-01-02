@@ -128,24 +128,22 @@ test("a reign with a goal is scored, harder setups for more, and judged once", (
   assert.deepEqual(plainly(reload(swiss).rules), swiss.getSnapshot().rules);
 });
 
-test("decrees work only in a sandbox", () => {
-  assert.match(island().decree("windfall"), /sandbox/);
-  const game = island({ sandbox: true });
+test("cheats work in any game", () => {
+  const game = island();
   const before = game.getSnapshot();
-  assert.equal(game.decree(" Windfall "), null);
+  assert.equal(game.cheat("windfall"), null);
   assert.equal(game.getSnapshot().money, before.money + 20000);
-  assert.equal(game.decree("scholars"), null);
+  assert.equal(game.cheat("scholars"), null);
   assert.equal(game.getSnapshot().population, before.population + 3);
-  assert.equal(game.decree("siesta"), null);
-  assert.match(game.decree("farewell"), /Select/);
+  assert.equal(game.cheat("siesta"), null);
+  assert.match(game.cheat("farewell"), /Select/);
   game.inspectCitizen(before.citizenIds[0]);
-  assert.equal(game.decree("farewell"), null);
+  assert.equal(game.cheat("farewell"), null);
   assert.ok(!game.getSnapshot().citizenIds.includes(before.citizenIds[0]));
-  assert.equal(game.decree("exodus"), null);
+  assert.equal(game.cheat("exodus"), null);
   assert.ok(game.getSnapshot().population <= Math.ceil((before.population + 2) / 2));
   game.advanceMonth();
   reload(game);
-  assert.match(game.decree("abracadabra"), /No such/);
 });
 
 test("the treasury stays in whole dollars", () => {
@@ -155,4 +153,20 @@ test("the treasury stays in whole dollars", () => {
     game.advanceMonth();
     assert.ok(Number.isInteger(game.getSnapshot().money), `month ${month}: ${game.getSnapshot().money}`);
   }
+});
+
+test("the construction cheat finishes what is being built and takes down what is condemned", () => {
+  const game = island({}, town, { construction: "sites" });
+  assert.match(game.cheat("finish"), /Nothing/);
+  assert.ok(game.place("tenement", 100, 60, 3));
+  const id = game.getSnapshot().placed.at(-1).id;
+  const farm = game.getSnapshot().placed.find((building) => building.type === "farm").id;
+  assert.equal(game.demolishBuilding(farm), null);
+  assert.equal(game.getSnapshot().constructionSites.length, 2);
+  assert.equal(game.cheat("finish"), null);
+  const { placed, constructionSites } = game.getSnapshot();
+  assert.equal(constructionSites.length, 0);
+  assert.ok(!placed.find((building) => building.id === id).underConstruction);
+  assert.ok(!placed.some((building) => building.id === farm));
+  reload(game);
 });

@@ -24,7 +24,7 @@ export type Inventories = Record<number, Stock>;
 export const producerStorage = 8;
 export const factoryInputStorage = 8;
 export const factoryOutputStorage = 8;
-export const dockStorage = 60;
+export const dockStorage = 120;
 /** Loads a producer's own worker carries in a month, only once its storage is full and teamsters have not come. */
 export const selfHaulLoads = 1;
 /** Loads one teamster carries per month over a short trip, before work-mode scaling. */
@@ -36,7 +36,7 @@ export const freighterInterval = 3;
 /** What each ship that calls at a dock pays. */
 export const dockingFee = 20;
 /** Loads one full dock crew can load onto a freighter per visit. */
-export const freighterLoading = 24;
+export const freighterLoading = 60;
 export const airportStorage = 12;
 /** Loads one full airport crew flies out (and in) each month. */
 export const airCargoLoads = 6;

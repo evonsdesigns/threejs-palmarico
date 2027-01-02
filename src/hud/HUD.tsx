@@ -18,6 +18,7 @@ import { currentMonthIndex } from "../logic/edicts";
 import { writeSave } from "../logic/save-storage";
 import { useGame } from "./use-game";
 import { warmThumbnails } from "./action-hud/building-thumbnails";
+import CheatMenu from "./CheatMenu";
 import "./hud-frame.css";
 
 /** What is selected, along the bottom edge. */
@@ -85,11 +86,13 @@ const HUD: React.FC = () => {
     return () => { unsubscribe(); };
   }, []);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [cheatsOpen, setCheatsOpen] = useState(false);
   // Keyboard shortcuts (listed in shortcuts.ts); the scene keeps its own keys for grids and rotation.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || typingTarget(event.target)) return;
-      const key = event.key;
+      // The tilde key types other things on some keyboards.
+      const key = event.code === "Backquote" ? "`" : event.key;
       const pan = 24;
       const actions: Record<string, () => void> = {
         " ": () => game.togglePause(),
@@ -99,6 +102,7 @@ const HUD: React.FC = () => {
         n: () => namePlace(),
         o: () => { game.inspectBuilding(null); setGameMenuOpen(true); },
         h: () => setHelpOpen((open) => !open),
+        "`": () => setCheatsOpen((open) => !open),
         "?": () => setHelpOpen((open) => !open),
         ArrowLeft: () => GameScene.instance.pan(-pan, 0), a: () => GameScene.instance.pan(-pan, 0),
         ArrowRight: () => GameScene.instance.pan(pan, 0), d: () => GameScene.instance.pan(pan, 0),
@@ -111,6 +115,7 @@ const HUD: React.FC = () => {
       const action = actions[key.length === 1 ? key.toLowerCase() : key]
         ?? (gameSpeeds.some((option) => option === speed) ? () => game.setSpeed(speed as GameSpeed) : undefined);
       if (key === "Escape" && helpOpen) { setHelpOpen(false); return; }
+      if (key === "Escape" && cheatsOpen) { setCheatsOpen(false); return; }
       // In a dialog, space presses the button it is on.
       if (!action || key === " " && document.activeElement?.closest("dialog")) return;
       event.preventDefault();
@@ -120,7 +125,7 @@ const HUD: React.FC = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [helpOpen]);
+  }, [helpOpen, cheatsOpen]);
   // The Options popup pauses the island while it is open, like the original.
   const pausedByMenu = useRef(false);
   useEffect(() => {
@@ -187,6 +192,7 @@ const HUD: React.FC = () => {
         <ElectionPanel />
       </div>
       <NotificationsPanel />
+      {cheatsOpen && !gameOver && <CheatMenu />}
       {helpOpen && <section className="hud-shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelpOpen(false)}>
         <strong>Keyboard shortcuts</strong>
         <dl>{shortcutList.map((entry) => <React.Fragment key={entry.keys}><dt>{entry.keys}</dt><dd>{entry.action}</dd></React.Fragment>)}</dl>

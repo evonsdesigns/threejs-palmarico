@@ -12,6 +12,22 @@ test("terrain distributes palms, fan palms and broadleaf trees", () => {
   assert.equal(treeKindForTerrain("sand", 0.9), "fan-palm");
 });
 
+test("a young tree is drawn small and grows where the felled one stood", () => {
+  const spot = { kind: "palm", x: 3, y: 0, z: 4, seed: 0.5 };
+  const grove = createTreeGrove([spot]);
+  const mesh = grove.group.children.find((child) => child instanceof THREE.InstancedMesh && child.count === 1);
+  const size = () => { const matrix = new THREE.Matrix4(); mesh.getMatrixAt(0, matrix); return matrix.getMaxScaleOnAxis(); };
+  const full = size();
+  grove.remove(0);
+  grove.grow(0, { ...spot, grown: 0 });
+  const sprout = size();
+  grove.grow(0, { ...spot, grown: 0.5 });
+  const half = size();
+  assert.ok(sprout > 0 && sprout < 0.3 * full && half > sprout && half < full);
+  grove.grow(0, spot);
+  assert.equal(size(), full);
+});
+
 test("clearing a tree hides only its own instances, regardless of species", () => {
   const grove = createTreeGrove([
     { kind: "broadleaf", x: 1, y: 0, z: 2, seed: 0.2 },

@@ -61,12 +61,13 @@ export function hasCircumstance(state: { rules?: GameRules }, id: CircumstanceId
   return state.rules?.circumstances.includes(id) ?? false;
 }
 
-/** Sandbox decrees, typed in the Options menu. */
-export const decrees = {
+/** Cheats, in the menu under the tilde key. */
+export const cheats = {
   windfall: "$20,000 for the treasury",
   siesta: "Everyone's needs are met a little",
+  finish: "Finish all construction",
   scholars: "Three graduates arrive",
   farewell: "The selected citizen leaves the island",
   exodus: "Half the island leaves",
 } as const;
-export type DecreeId = keyof typeof decrees;
+export type CheatId = keyof typeof cheats;

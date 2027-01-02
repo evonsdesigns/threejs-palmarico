@@ -123,6 +123,7 @@ export function parseGameSave(value: unknown): GameSave {
     fieldTrees: optional(numberValue(0, 1)),
     timber: optional(numberValue(0, 100000)),
     timberCapacity: optional(numberValue(0, 100000)),
+    saplings: optional(arrayValue(numberValue(0, 1), 10000)),
     fishing: optional(numberValue(0, 2)),
     pasture: optional(numberValue(0, 1)),
     rain: optional(numberValue(0, 1)),

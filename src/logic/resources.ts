@@ -65,8 +65,8 @@ export const harvestModeDetails: Record<HarvestMode, { name: string; output: num
 export function harvestModeOf(building: Pick<PlacedBuilding, "type" | "harvestMode">): HarvestMode {
   return building.type === "logging-camp" ? building.harvestMode ?? "clear-cut" : "clear-cut";
 }
-/** Trees that regrow around a logging camp each month, up to the original stand. */
-export const timberRegrowth = 0.5;
+/** Months a felled tree takes on average to grow back around a logging camp, before any Horticulture Station. */
+export const regrowthMonths = 48;
 export const timberRadius = 40;
 export const startingLivestock = 6;
 export const herdCapacity = 20;
@@ -110,6 +110,7 @@ export function bestExportCrop(soil: Partial<Record<FarmCrop, number>>): FarmCro
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 const round2 = (value: number) => Math.round(value * 100) / 100;
+const round4 = (value: number) => Math.round(value * 10000) / 10000;
 
 /** How well one tile suits a crop, 0–1: terrain preference, with coffee liking hills and others lowland. */
 export function cropTileScore(tile: TileSample, crop: FarmCrop): number {
@@ -210,6 +211,21 @@ export function nextPasture(building: Pick<PlacedBuilding, "type" | "policy" | "
   return round2(clamp01(pasture - eaten * (0.3 + 0.7 * pasture) + 0.04 * rain * (1 - pasture)));
 }
 
+/** How far each young tree around a logging camp has grown (0–1), oldest first. One never recorded is taken to have trees of every age. */
+export function saplingsOf(camp: Pick<PlacedBuilding, "timber" | "timberCapacity" | "saplings">): readonly number[] {
+  if (camp.saplings) return camp.saplings;
+  const count = Math.floor((camp.timberCapacity ?? 0) - (camp.timber ?? 0));
+  return Array.from({ length: Math.max(0, count) }, (_, i) => round4((count - i - 1) / count));
+}
+
+/** How many of the oldest young trees have come of age between two records of the same camp. */
+export function maturedSaplings(before: readonly number[], after: readonly number[]): number {
+  for (let matured = Math.max(0, before.length - after.length); matured < before.length; matured++) {
+    if (before.slice(matured).every((grown, i) => after[i] >= grown)) return matured;
+  }
+  return before.length;
+}
+
 export interface ResourceMonth<T extends PlacedBuilding> {
   placed: T[];
   notices: string[];
@@ -236,10 +252,17 @@ export function advanceResources<T extends PlacedBuilding>(placed: readonly T[],
     }
     if (building.type === "logging-camp" && building.timber !== undefined) {
       const felled = Math.min(building.timber, output * treesPerLoad * harvestModeDetails[harvestModeOf(building)].felling);
-      const timber = round2(Math.min(building.timberCapacity ?? building.timber, building.timber - felled + timberRegrowth * upgradeRegrowth(building)));
-      if (timber === building.timber) return building;
+      const stand = building.timberCapacity ?? building.timber;
+      // Older trees shade the younger, which grow slower: a stand felled at once does not all come back at once.
+      const young = saplingsOf(building).map((grown, i, all) => round4(grown + (1.5 - (i + 0.5) / all.length) * upgradeRegrowth(building) / regrowthMonths));
+      const saplings = young.filter((grown) => grown < 0.999);
+      let timber = Math.min(stand, round2(building.timber - felled + young.length - saplings.length));
+      // A sapling comes up for every tree felled.
+      while (stand - timber - saplings.length >= 1) saplings.push(0);
+      if (!saplings.length && felled === 0) timber = stand;
+      if (timber === building.timber && !young.length && !saplings.length) return building;
       changed = true;
-      return { ...building, timber };
+      return { ...building, timber, saplings };
     }
     if (building.type === "ranch" && building.livestock !== undefined) {
       const growing = (operation[index] ?? 0) > 0 && building.livestock < herdCapacity;
