@@ -216,8 +216,9 @@ rest, work or school.
 else in hand. Treasury opens its Economics page, the date and slush fund the Overview, population
 the Lists and the star Happiness.
 
-**Clearing trees.** The axe in the Landscape and Infrastructure menus marks trees (drag; Shift
-unmarks). Laborers fell them between jobs, or idle adults if there is no Construction Office. Trees left
+**Bulldozing.** The bulldozer in the Infrastructure and Landscape menus demolishes any building you
+click (Shift-click spares it until the crew starts), lifts roads you drag along, and marks trees (drag;
+Shift unmarks). Laborers fell them between jobs, or idle adults if there is no Construction Office. Trees left
 in a farm's fields shrink its harvest; its farmers clear about one a month themselves.
 
 **Who does what.** Only women work as showgirls and only devout men as priests. Citizens need

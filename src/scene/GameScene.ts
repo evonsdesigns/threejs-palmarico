@@ -852,8 +852,8 @@ class GameScene {
     if (this.restoring) return;
     const { selected, farmCrop, targetingEdict } = game.getSnapshot();
     if (selected !== "road") this.finishRoadStroke();
-    if (selected || targetingEdict) this.setClearingTrees(false);
-    this.renderer.domElement.style.cursor = targetingEdict || this.clearing ? "crosshair" : "";
+    if (selected || targetingEdict) this.setBulldozing(false);
+    this.renderer.domElement.style.cursor = targetingEdict || this.bulldozer ? "crosshair" : "";
     const crop = selected === "farm" ? farmCrop : null;
     if (!this.ready || (selected === this.ghostType && crop === this.ghostCrop)) return;
     if (this.ghost) {
@@ -898,7 +898,7 @@ class GameScene {
   };
 
   private onContextMenu = (event: MouseEvent) => {
-    if (this.clearing) { event.preventDefault(); this.setClearingTrees(false); return; }
+    if (this.bulldozer) { event.preventDefault(); this.setBulldozing(false); return; }
     if (game.getSnapshot().targetingEdict) {
       event.preventDefault();
       game.selectEdictTarget(null);
@@ -914,7 +914,7 @@ class GameScene {
     if (event.key === "g" || event.key === "G") this.terrainMesh?.setGridMode(this.terrainMesh.grid === 1 ? 0 : 1);
     else if (event.key === "c" || event.key === "C") this.terrainMesh?.setGridMode(this.terrainMesh.grid === 2 ? 0 : 2);
     else if ((event.key === "[" || event.key === "]") && game.getSnapshot().selected) game.rotatePlacement(event.key === "]" ? 1 : -1);
-    else if (event.key === "Escape" && this.clearing) this.setClearingTrees(false);
+    else if (event.key === "Escape" && this.bulldozer) this.setBulldozing(false);
     else if (event.key === "Escape" && game.getSnapshot().targetingEdict) game.selectEdictTarget(null);
     else if (event.key === "Escape" && game.getSnapshot().selected) game.select(null);
     else if (event.key === "Escape" && game.getSnapshot().inspectedCitizen !== null) game.inspectCitizen(null);
@@ -1977,7 +1977,7 @@ class GameScene {
 
   private onPointerMove = (event: PointerEvent) => {
     this.lastPointer = { clientX: event.clientX, clientY: event.clientY };
-    if (this.clearing) { this.markTrees(event); return; }
+    if (this.bulldozer) { this.bulldoze(event); return; }
     this.updatePlacement(this.lastPointer);
     if (this.roadStroke) {
       if (document.elementFromPoint(event.clientX, event.clientY) === this.renderer.domElement) this.paintRoad();
@@ -2047,40 +2047,68 @@ class GameScene {
     });
   }
 
-  private clearing = false;
-  private marking: "mark" | "unmark" | null = null;
-  private readonly clearingListeners = new Set<() => void>();
+  private bulldozer = false;
+  private marking: "mark" | "unmark" | "roads" | null = null;
+  /** The building pressed on with the bulldozer; it goes once the pointer is let go there. */
+  private condemned: { id: number; x: number; y: number } | null = null;
+  private readonly bulldozeListeners = new Set<() => void>();
 
-  /** Whether the pointer marks trees for the laborers to fell. */
-  public get clearingTrees() {
-    return this.clearing;
+  /** Whether the pointer demolishes buildings, lifts roads and marks trees for the laborers to fell. */
+  public get bulldozing() {
+    return this.bulldozer;
   }
 
-  public setClearingTrees(clearing: boolean) {
-    if (clearing === this.clearing) return;
-    if (clearing) game.inspectBuilding(null);
-    this.clearing = clearing;
+  public setBulldozing(bulldozing: boolean) {
+    if (bulldozing === this.bulldozer) return;
+    if (bulldozing) {
+      game.select(null);
+      game.inspectBuilding(null);
+    }
+    this.bulldozer = bulldozing;
     this.finishMarking();
     this.footprintOutline.visible = false;
-    this.renderer.domElement.style.cursor = clearing ? "crosshair" : "";
-    for (const listener of this.clearingListeners) listener();
+    this.renderer.domElement.style.cursor = bulldozing ? "crosshair" : "";
+    for (const listener of this.bulldozeListeners) listener();
   }
 
-  public onClearingTrees = (listener: () => void) => {
-    this.clearingListeners.add(listener);
-    return () => { this.clearingListeners.delete(listener); };
+  public onBulldozing = (listener: () => void) => {
+    this.bulldozeListeners.add(listener);
+    return () => { this.bulldozeListeners.delete(listener); };
   };
 
   private finishMarking() {
+    this.condemned = null;
     if (!this.marking) return;
+    this.lastRoadTile = null;
     this.marking = null;
     this.controls.enabled = true;
   }
 
+  /** Outlines what the bulldozer would take, and carries on a stroke over roads or trees. */
+  private bulldoze(event: PointerEvent) {
+    const hit = this.aim(event);
+    if (this.marking === "roads") {
+      if (!hit) { this.lastRoadTile = null; return; }
+      const tile = { x: Math.floor(hit.point.x / GRID_TILE_SIZE), z: Math.floor(hit.point.z / GRID_TILE_SIZE) };
+      this.showFootprint({ minX: tile.x, minZ: tile.z, sizeX: 1, sizeZ: 1 }, true);
+      if (this.lastRoadTile?.x === tile.x && this.lastRoadTile.z === tile.z) return;
+      const error = game.removeRoadTiles(continuousTiles(this.lastRoadTile ?? tile, tile));
+      this.lastRoadTile = tile;
+      if (error) { game.notify(error); this.finishMarking(); }
+      return;
+    }
+    const target = this.marking ? null : this.buildingAt(hit) ?? this.roadAt(event);
+    if (target !== null) {
+      const building = game.getSnapshot().placed[target];
+      if (game.demolitionUnavailableReason(building.id)) this.footprintOutline.visible = false;
+      else this.showFootprint(buildingFootprint(building), true);
+      return;
+    }
+    this.markTrees(hit);
+  }
+
   /** Marks (or with Shift, unmarks) the trees in the three-tile square under the pointer. */
-  private markTrees(event: { clientX: number; clientY: number }) {
-    this.raycaster.setFromCamera(new THREE.Vector2(event.clientX / window.innerWidth * 2 - 1, -(event.clientY / window.innerHeight) * 2 + 1), this.camera);
-    const hit = this.groundHit(this.raycaster.ray);
+  private markTrees(hit: ReturnType<GameScene["groundHit"]>) {
     if (!hit) { this.footprintOutline.visible = false; return; }
     const brush = footprintAt(hit.point.x, hit.point.z, 3, 3);
     this.showFootprint(brush, false);
@@ -2097,10 +2125,17 @@ class GameScene {
 
   private onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0) return;
-    if (this.clearing) {
-      this.marking = event.shiftKey ? "unmark" : "mark";
+    if (this.bulldozer) {
+      const target = this.buildingAt(this.aim(event)) ?? this.roadAt(event);
+      const building = target === null ? null : game.getSnapshot().placed[target];
+      if (building && building.type !== "road") {
+        this.condemned = { id: building.id, x: event.clientX, y: event.clientY };
+        return;
+      }
+      this.marking = event.shiftKey ? "unmark" : building ? "roads" : "mark";
+      this.lastRoadTile = null;
       this.controls.enabled = false;
-      this.markTrees(event);
+      this.bulldoze(event);
       return;
     }
     this.pointerDown = { x: event.clientX, y: event.clientY };
@@ -2133,9 +2168,15 @@ class GameScene {
     // Tourists walking about can be clicked too, while they are still on the island.
     const tourist = this.touristWalkers.pick(this.raycaster);
     if (tourist && visible(tourist) && game.getSnapshot().visitors.some((entry) => entry.id === tourist.touristId)) return { touristId: tourist.touristId };
-    let object: THREE.Object3D | null = building && (!ground || building.distance < ground.distance) ? building.object : null;
+    const index = this.buildingAt(ground, building);
+    return index === null ? null : { building: index };
+  }
+
+  /** The building in front of the ground the raycaster is aimed at. */
+  private buildingAt(ground: ReturnType<GameScene["groundHit"]>, hit = this.raycaster.intersectObjects(this.placedModels, true)[0]): number | null {
+    let object: THREE.Object3D | null = hit && (!ground || hit.distance < ground.distance) ? hit.object : null;
     while (object && object.userData.buildingIndex === undefined) object = object.parent;
-    return object ? { building: object.userData.buildingIndex } : null;
+    return object ? object.userData.buildingIndex : null;
   }
 
   /** The road under the pointer. Roads have no shape of their own to hit: they lie on the ground. */
@@ -2193,7 +2234,16 @@ class GameScene {
   }
 
   private onPointerUp = (event: PointerEvent) => {
-    if (this.marking && event.button === 0) { this.finishMarking(); return; }
+    if (this.bulldozer) {
+      if (event.button !== 0) return;
+      const { condemned } = this;
+      this.finishMarking();
+      if (!condemned || Math.hypot(event.clientX - condemned.x, event.clientY - condemned.y) > 5) return;
+      const error = event.shiftKey ? game.cancelDemolition(condemned.id) : game.demolishBuilding(condemned.id);
+      if (error) game.notify(error);
+      this.bulldoze(event);
+      return;
+    }
     if (this.roadStroke && event.button === 0) { this.finishRoadStroke(); return; }
     const down = this.pointerDown;
     this.pointerDown = null;

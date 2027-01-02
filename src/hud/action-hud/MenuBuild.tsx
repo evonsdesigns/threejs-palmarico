@@ -57,7 +57,7 @@ const MenuBuild: React.FC = () => {
       />
       {visibleButtons ?
         <BuildTiles buttons={visibleButtons} availableBuildings={availableBuildings}
-          clearTrees={subMenu === BuildMenuSubMenuId.Infrastructure || subMenu === BuildMenuSubMenuId.Landscape} /> :
+          bulldoze={subMenu === BuildMenuSubMenuId.Infrastructure || subMenu === BuildMenuSubMenuId.Landscape} /> :
         <Box sx={{ p: 2 }}>Select a submenu</Box>
       }
     </Box>

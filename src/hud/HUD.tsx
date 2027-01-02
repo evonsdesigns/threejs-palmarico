@@ -25,13 +25,13 @@ const StatusLine: React.FC = () => {
   const [selected, targetingEdict, inspectedType, inspectedCitizen, inspectedTourist, placementSurvey] = useGame((state) => [
     state.selected, state.targetingEdict, state.inspectedBuilding === null ? null : state.placed[state.inspectedBuilding].type,
     state.inspectedCitizen, state.inspectedTourist, state.placementSurvey] as const);
-  const clearing = useSyncExternalStore(GameScene.instance.onClearingTrees, () => GameScene.instance.clearingTrees);
+  const bulldozing = useSyncExternalStore(GameScene.instance.onBulldozing, () => GameScene.instance.bulldozing);
   const targetEdict = edictDefinitions.find((edict) => edict.id === targetingEdict);
   const building = buildings.find((item) => item.id === selected);
   const inspectedName = inspectedType === null ? null : buildings.find((item) => item.id === inspectedType)!.name;
   return (
     <Box component="div" className="hud-status" role="status" aria-label="Building selection">
-      {clearing ? "Drag over trees to mark them for felling, Shift-drag to unmark · Esc cancels"
+      {bulldozing ? "Click a building to demolish it, drag over roads or trees · Shift spares a building or trees · Esc cancels"
         : targetEdict ? `${targetEdict.name} · Click a citizen to pay and issue · Esc or right-click cancels`
         : building ? `${building.name} · ${building.tiles[0]}×${building.tiles[1]} tiles · $${building.cost.toLocaleString()} · ${placementSurvey ? `${placementSurvey} · ` : ""}${building.id === "road" ? "Drag to lay road, Shift-drag to remove · Esc cancels" : "Click to build, [ ] or right-click to rotate"}`
         : inspectedName ? `${inspectedName} · Building details · Esc to close`
@@ -55,7 +55,7 @@ const HUD: React.FC = () => {
     const closing = !inspecting && openMenu.current === menu;
     if (inspecting || closing) game.inspectBuilding(null);
     if (closing) {
-      GameScene.instance.setClearingTrees(false);
+      GameScene.instance.setBulldozing(false);
       if (menu === "viewMenu" && state.overlay) game.setOverlay(null);
     }
     setSelectedMenu(closing ? null : menu);
@@ -76,7 +76,7 @@ const HUD: React.FC = () => {
         year = state.year;
       }
       const busy = state.selected || state.targetingEdict || state.inspectedBuilding !== null || state.inspectedCitizen !== null
-        || state.inspectedTourist !== null || GameScene.instance.clearingTrees || typingTarget(document.activeElement);
+        || state.inspectedTourist !== null || GameScene.instance.bulldozing || typingTarget(document.activeElement);
       if (!due || busy || state.gameOver) return;
       due = false;
       setAlmanacPage("overview");

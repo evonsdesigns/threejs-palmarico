@@ -10,8 +10,8 @@ import "./build-tiles.css";
 interface BuildTilesProps {
   buttons: ButtonData[];
   availableBuildings: Record<string, BuildingType>;
-  /** Offers to mark trees for felling too. */
-  clearTrees?: boolean;
+  /** Offers the bulldozer too. */
+  bulldoze?: boolean;
 }
 
 interface BuildTileProps {
@@ -98,35 +98,38 @@ const BuildTile = React.memo<BuildTileProps>(({ id, name, type, onImageError }) 
   );
 });
 
-/** Not a building: turns the pointer into a brush that marks trees for the laborers. */
-const ClearTreesTile: React.FC = () => {
-  const active = useSyncExternalStore(GameScene.instance.onClearingTrees, () => GameScene.instance.clearingTrees);
+/** Not a building: turns the pointer into a bulldozer for buildings, roads and trees. */
+const BulldozeTile: React.FC = () => {
+  const active = useSyncExternalStore(GameScene.instance.onBulldozing, () => GameScene.instance.bulldozing);
   return (
-    <div className="build-tile-wrap" title="Mark trees for the laborers to fell.">
-      <button type="button" id="clear-trees" className="build-tile" aria-label="Clear trees" aria-pressed={active}
-        onClick={() => GameScene.instance.setClearingTrees(!active)}>
+    <div className="build-tile-wrap" title="Bulldoze">
+      <button type="button" id="bulldoze" className="build-tile" aria-label="Bulldoze" aria-pressed={active}
+        onClick={() => GameScene.instance.setBulldozing(!active)}>
         <svg className="build-tile__tool" viewBox="0 0 80 50" aria-hidden="true">
-          <path d="M34 45V24h8v21Z" fill="#8a5a32" />
-          <path d="M38 4c12 0 19 7 19 13s-7 11-19 11-19-5-19-11S26 4 38 4Z" fill="#4c7a3a" />
-          <path d="M32 30h12v4H32Z" fill="#d8342c" />
-          <path d="m50 44 14-22" stroke="#b98a55" strokeWidth="3" />
-          <path d="m58 18 12 7c0 4-2 7-5 8l-9-9Z" fill="#c9ccd0" stroke="#4b4f55" />
+          <path d="M30 20V7h20v13" fill="#7fa3ad" stroke="#4b3a14" strokeWidth="2" />
+          <path d="M27 5h26v3H27Z" fill="#c98a1e" />
+          <path d="M20 20h36v12H20Z" fill="#e0a02c" stroke="#4b3a14" strokeWidth="1.5" />
+          <path d="M23 9h3v11h-3Z" fill="#4b4f55" />
+          <rect x="17" y="31" width="42" height="14" rx="7" fill="#3a3a3a" />
+          <g fill="#8d9196"><circle cx="24" cy="38" r="4" /><circle cx="38" cy="38" r="4" /><circle cx="52" cy="38" r="4" /></g>
+          <path d="M20 29 9 35" stroke="#4b4f55" strokeWidth="3" />
+          <path d="M10 22c-3 8-3 16 0 23H4c-2-8-1-16 2-23Z" fill="#c9ccd0" stroke="#4b4f55" />
         </svg>
       </button>
     </div>
   );
 };
 
-const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings, clearTrees }) => {
+const BuildTiles: React.FC<BuildTilesProps> = ({ buttons, availableBuildings, bulldoze }) => {
   const [imageError, setImageError] = useState(false);
   const onImageError = React.useCallback(() => setImageError(true), []);
   return (
     <div className="build-tiles" aria-label="Buildings">
       {imageError && <p className="build-tiles__error" role="status">Building images unavailable.</p>}
+      {bulldoze && <BulldozeTile />}
       {buttons.map((button) => (
         <BuildTile key={button.id} id={button.id} name={button.name} type={availableBuildings[button.id]} onImageError={onImageError} />
       ))}
-      {clearTrees && <ClearTreesTile />}
     </div>
   );
 };
