@@ -1,4 +1,4 @@
-import { farmCropProduction, farmCrops, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
+import { farmCropProduction, farmCrops, mineResourcePrices, mineResources, type FarmCrop, type MineResource, type PlacedBuilding } from "./game";
 import type { TerrainType } from "./terrain";
 import { upgradeRegrowth } from "./building-upgrades";
 import { hasPolicy } from "./building-policies";
@@ -140,19 +140,26 @@ function noise(x: number, z: number, salt: number) {
 
 /**
  * Mineral reserves in loads, richer on rocky high ground. Gold is the rarest. A scattered
- * vein in the survey adds a rich seam of its own mineral, even on low ground.
+ * vein in the survey adds a rich seam of its own mineral, even on low ground: enough to keep
+ * a mine busy for decades.
  */
 export function mineralDeposit(tiles: readonly TileSample[], x: number, z: number): Record<MineResource, number> {
   const rock = tiles.filter((tile) => tile.type === "rock").length / Math.max(1, tiles.length);
   const height = clamp01(tiles.reduce((sum, tile) => sum + tile.height, 0) / Math.max(1, tiles.length) / 12);
-  const richness = clamp01(0.15 + rock * 0.55 + height * 0.3);
-  const scale: Record<MineResource, number> = { gold: 50, iron: 100, bauxite: 90 };
+  const richness = clamp01(0.04 + rock * 0.6 + height * 0.3);
+  const scale: Record<MineResource, number> = { gold: 300, iron: 600, bauxite: 540 };
   return Object.fromEntries(mineResources.map((resource, salt) => {
     const chance = noise(x, z, salt + 1);
     const ground = scale[resource] * richness * (resource === "gold" ? chance * chance : 0.4 + chance * 0.6);
     const vein = tiles.reduce((sum, tile) => sum + (tile.ore?.resource === resource ? tile.ore.strength : 0), 0) / Math.max(1, tiles.length);
-    return [resource, Math.round(ground + scale[resource] * 1.2 * clamp01(vein * 4))];
+    return [resource, Math.round(ground + scale[resource] * 1.2 * clamp01(vein * 8))];
   })) as Record<MineResource, number>;
+}
+
+/** The mineral worth most in this ground. */
+export function richestMineral(deposit: Partial<Record<MineResource, number>>): MineResource {
+  const worth = (resource: MineResource) => (deposit[resource] ?? 0) * mineResourcePrices[resource];
+  return mineResources.reduce((best, resource) => worth(resource) > worth(best) ? resource : best);
 }
 
 /** Fishing ground quality 0.5–1.5 from the share and depth of water in front of a wharf. */
@@ -252,7 +259,7 @@ export function surveyFields(type: PlacedBuilding["type"], survey: SiteSurvey | 
   if (!survey) return {};
   switch (type) {
     case "farm": return survey.soil ? { soil: survey.soil } : {};
-    case "mine": return survey.deposit ? { deposit: survey.deposit } : {};
+    case "mine": return survey.deposit ? { deposit: survey.deposit, mineResource: richestMineral(survey.deposit) } : {};
     case "logging-camp": return survey.timber !== undefined ? { timber: survey.timber, timberCapacity: survey.timber } : {};
     case "fishermans-wharf": return survey.fishing !== undefined ? { fishing: survey.fishing } : {};
     case "ranch": return { livestock: startingLivestock, ...(survey.rain === undefined ? {} : { pasture: 1, rain: survey.rain }) };

@@ -211,3 +211,18 @@ test("a dock in a notch: the ship comes straight in, turns to line up and eases 
   assert.ok(alignedStill > 20, "it moors lying parallel to the dock");
   assert.equal(freighters.count, 0);
 });
+
+test("the way to a dock is worked out a little at a time, and kept while nothing is built across it", () => {
+  const freighters = new Freighters(new THREE.Scene(), (x, z) => z < 0 ? 3 : -10, 200);
+  const dock = { id: 1, type: "dock", x: 0, z: 4, rotation: 0 };
+  const state = { placed: [dock], buildingOperation: [1], lastTrade: null, tourismFlow: { arrivals: [], departures: [], visits: [] }, visitors: [] };
+  freighters.sync(state);
+  let frames = 0;
+  while (freighters.planning.size && frames < 2000) { freighters.update(0); frames++; }
+  const [course] = freighters.courses.values();
+  assert.ok(course, "a way in");
+  const later = { ...state, placed: [dock, { id: 2, type: "house", x: 0, z: -60 }], buildingOperation: [1, 1] };
+  freighters.sync(later);
+  while (freighters.planning.size) freighters.update(0);
+  assert.equal([...freighters.courses.values()][0], course);
+});

@@ -23,7 +23,7 @@ test("clearing a tree hides only its own instances, regardless of species", () =
   const mesh = grove.group.children.find((child) => child instanceof THREE.InstancedMesh && child.count === 2);
   assert.ok(mesh);
   const casters = grove.group.children.filter((child) => child.castShadow);
-  assert.equal(casters.length, grove.group.children.length / 2, "one simple shadow shape for each patch of trees");
+  assert.equal(casters.length, grove.group.children.filter((child) => child.count > 0).length, "one simple shadow shape for each patch of trees");
   const shade = casters.find((child) => child.instanceMatrix === mesh.instanceMatrix);
   assert.equal(shade.count, 0, "never seen");
   shade.onBeforeShadow();

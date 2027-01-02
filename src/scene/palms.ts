@@ -373,6 +373,14 @@ export function createTreeGrove(positions: TreePosition[]) {
     group.add(mesh, shadeOf(mesh, kind));
     meshes.push({ kind, mesh });
   }
+  // The shapes not in use are kept on the graphics card, so that zooming past the change does not wait for them.
+  const spares = [...near.keys()].map((kind) => {
+    const mesh = new THREE.InstancedMesh(far.get(kind)!, material, 1);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    return { kind, mesh };
+  });
+  group.add(...spares.map(({ mesh }) => mesh));
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   let distant = false;
   return {
@@ -382,6 +390,7 @@ export function createTreeGrove(positions: TreePosition[]) {
       if (view > farView === distant) return;
       distant = !distant;
       for (const { kind, mesh } of meshes) mesh.geometry = (distant ? far : near).get(kind)!;
+      for (const { kind, mesh } of spares) mesh.geometry = (distant ? near : far).get(kind)!;
     },
     remove(index: number) {
       const slot = slots[index];

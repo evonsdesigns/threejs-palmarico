@@ -1,5 +1,5 @@
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
-import { Camera, Renderer, Vector3 } from 'three';
+import { Camera, MathUtils, OrthographicCamera, Renderer, Vector3 } from 'three';
 import { typingTarget } from '../hud/shortcuts';
 
 export function createMapControls(camera: Camera, renderer: Renderer) {
@@ -44,4 +44,43 @@ export function createMapControls(camera: Camera, renderer: Renderer) {
     controls.update();
 
     return controls;
+}
+
+/** Glides to each new zoom rather than jumping there with every notch of the wheel. */
+export class SmoothZoom {
+    private goal: number | null = null;
+    private readonly camera: OrthographicCamera;
+    private readonly controls: MapControls;
+
+    constructor(camera: OrthographicCamera, controls: MapControls, element: HTMLElement) {
+        this.camera = camera;
+        this.controls = controls;
+        element.addEventListener('wheel', (event) => {
+            if (!controls.enabled) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            // Lines and pages count as the pixels they stand for; pinches come as small turns of the wheel with Ctrl down.
+            const turn = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1) * (event.ctrlKey ? 10 : 1);
+            this.by(0.95 ** (turn / 100));
+        }, { capture: true, passive: false });
+    }
+
+    by(factor: number) {
+        this.goal = MathUtils.clamp((this.goal ?? this.camera.zoom) * factor, this.controls.minZoom, this.controls.maxZoom);
+    }
+
+    /** Stays at the zoom the camera has now. */
+    stop() {
+        this.goal = null;
+    }
+
+    update(delta: number) {
+        if (this.goal === null) return;
+        const ratio = this.goal / this.camera.zoom;
+        const there = Math.abs(ratio - 1) < 0.002;
+        this.camera.zoom = there ? this.goal : this.camera.zoom * ratio ** (1 - Math.exp(-delta * 14));
+        if (there) this.goal = null;
+        this.camera.updateProjectionMatrix();
+        this.controls.dispatchEvent({ type: 'change' });
+    }
 }

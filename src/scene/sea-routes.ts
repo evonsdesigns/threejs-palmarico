@@ -12,7 +12,9 @@ export interface SeaChart {
   readonly cell: number;
   readonly min: number;
   readonly cols: number;
-  readonly open: Uint8Array;
+  /** What is known of each cell so far: 0 nothing yet, 1 open, 2 shut. */
+  readonly charted: Uint8Array;
+  readonly isOpen: (col: number, row: number) => boolean;
   readonly isWater: (x: number, z: number) => boolean;
   /** How far either side of the lane must be water. */
   readonly clearance: number;
@@ -20,21 +22,19 @@ export interface SeaChart {
 
 /**
  * Charts open water over the square ±`extent` with `cell`-sized cells; a cell is open when
- * its centre and a ring `clearance` away are all water.
+ * its centre and a ring `clearance` away are all water. Each is sounded when first asked about.
  */
 export function chartSea(isWater: (x: number, z: number) => boolean, extent: number, cell = 8, clearance = 7): SeaChart {
   const cols = Math.ceil((extent * 2) / cell);
   const min = -cols * cell / 2;
-  const open = new Uint8Array(cols * cols);
+  const charted = new Uint8Array(cols * cols);
   const ring = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4) * clearance, Math.sin(i * Math.PI / 4) * clearance]);
-  for (let row = 0; row < cols; row++) {
-    for (let col = 0; col < cols; col++) {
-      const x = min + (col + 0.5) * cell;
-      const z = min + (row + 0.5) * cell;
-      open[row * cols + col] = isWater(x, z) && ring.every(([dx, dz]) => isWater(x + dx, z + dz)) ? 1 : 0;
-    }
-  }
-  return { cell, min, cols, open, isWater, clearance };
+  const isOpen = (col: number, row: number) => {
+    const x = min + (col + 0.5) * cell;
+    const z = min + (row + 0.5) * cell;
+    return isWater(x, z) && ring.every(([dx, dz]) => isWater(x + dx, z + dz));
+  };
+  return { cell, min, cols, charted, isOpen, isWater, clearance };
 }
 
 const cellOf = (chart: SeaChart, point: SeaPoint) => [
@@ -42,7 +42,11 @@ const cellOf = (chart: SeaChart, point: SeaPoint) => [
 ] as const;
 const centre = (chart: SeaChart, col: number, row: number): SeaPoint => ({ x: chart.min + (col + 0.5) * chart.cell, z: chart.min + (row + 0.5) * chart.cell });
 const inside = (chart: SeaChart, col: number, row: number) => col >= 0 && row >= 0 && col < chart.cols && row < chart.cols;
-const openAt = (chart: SeaChart, col: number, row: number) => inside(chart, col, row) && chart.open[row * chart.cols + col] === 1;
+function openAt(chart: SeaChart, col: number, row: number): boolean {
+  if (!inside(chart, col, row)) return false;
+  const cell = row * chart.cols + col;
+  return (chart.charted[cell] ||= chart.isOpen(col, row) ? 1 : 2) === 1;
+}
 
 /**
  * Whether a ship can sail straight from `a` to `b`: through open cells, with water a full

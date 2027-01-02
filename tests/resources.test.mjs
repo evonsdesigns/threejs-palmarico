@@ -76,3 +76,14 @@ test("replanting a surveyed farm pauses its harvest, and survey fields survive s
   assert.deepEqual(mine.deposit, { gold: 3, iron: 50, bauxite: 40 });
   assert.deepEqual(parseGameSave(structuredClone(save)).state.placed.find((building) => building.type === "mine").deposit, mine.deposit);
 });
+
+test("a mine digs for what is worth most under it, and a vein keeps it going for decades", () => {
+  const tiles = Array.from({ length: 121 }, (_, i) => ({ type: "grass", height: 2, ore: Math.hypot(i % 11 - 5, Math.floor(i / 11) - 5) < 2.5 ? { resource: "iron", strength: 0.8 } : null }));
+  const deposit = mineralDeposit(tiles, 40, 40);
+  assert.ok(deposit.iron > 300, `${deposit.iron} loads`);
+  assert.ok(deposit.gold < 20);
+  const game = new GameState();
+  game.place("palace", 0, 0);
+  assert.ok(game.place("mine", 120, 60, 0, { deposit }));
+  assert.equal(game.getSnapshot().placed.at(-1).mineResource, "iron");
+});

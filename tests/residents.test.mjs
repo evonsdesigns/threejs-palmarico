@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import * as THREE from "three";
 import { buildings, GameState } from "../src/logic/game.ts";
 import { Residents } from "../src/scene/residents.ts";
-import { residentStep } from "../src/logic/grid.ts";
 import { createCitizenNeeds, visitSatisfaction } from "../src/logic/citizen-needs.ts";
 import { BuildingOccupants } from "../src/logic/building-occupants.ts";
 import { camouflage, citizenAppearance } from "../src/logic/citizen-appearance.ts";
@@ -70,46 +69,84 @@ test("building occupancy subscriptions publish identity and role changes, not id
   assert.equal(updates, 3);
 });
 
-test("indexed crowd movement matches all-person avoidance, including cell crossings, hidden people and moved positions", () => {
+/** Open country, with nobody about until they are put there. */
+function crowd(count) {
   const game = new GameState();
   game.place("house", 500, 500);
-  const citizenIds = Array.from({ length: 100 }, (_, i) => i + 1);
+  const citizenIds = Array.from({ length: count }, (_, i) => i + 1);
   const state = {
-    ...game.getSnapshot(), population: citizenIds.length, citizenIds,
+    ...game.getSnapshot(), population: count, citizenIds,
     citizenNeeds: Object.fromEntries(citizenIds.map((id) => [id, createCitizenNeeds()])),
   };
   const model = new THREE.Mesh(new THREE.BoxGeometry(8, 3, 8));
   model.position.set(500, 2, 500);
   const residents = new Residents(new THREE.Scene(), () => 2, [], () => model);
   residents.sync(state);
-  residents.people.forEach((person, i) => {
+  const send = (person, from, to, speed = 3) => {
     person.plan.home = 0;
-    person.model.position.set((i % 20 - 10) * 3, 2, -20 - Math.floor(i / 20) * 3);
+    person.model.position.set(from.x * 2, 2, from.z * 2);
     person.model.visible = true;
     person.wait = 0;
     person.step = 1;
-    person.speed = 3;
-    person.path = [{ x: 300, z: Math.floor(person.model.position.z / 2) }];
-  });
-  const checkStep = () => {
-    const expected = residents.people.map((person) => ({ x: person.model.position.x, z: person.model.position.z }));
-    residents.people.forEach((person, i) => {
-      if (person.wait > 0) return;
-      const tile = person.path[0];
-      const target = { x: tile.x * 2, z: tile.z * 2 };
-      const others = expected.filter((_, j) => j !== i && residents.people[j].model.visible);
-      expected[i] = residentStep(expected[i], target, person.speed / 60, others, () => true);
-    });
-    residents.update(1 / 60, state);
-    residents.people.forEach((person, i) => {
-      assert.ok(Math.hypot(person.model.position.x - expected[i].x, person.model.position.z - expected[i].z) < 1e-10);
-    });
+    person.speed = speed;
+    person.path = [to];
   };
-  checkStep();
-  residents.people[60].model.position.copy(residents.people[0].model.position).add(new THREE.Vector3(1.4, 0, 0));
-  residents.people[1].model.visible = false;
-  residents.people[1].wait = 100;
-  for (let frame = 0; frame < 20; frame++) checkStep();
+  return { residents, state, send };
+}
+
+test("people coming towards each other keep right and never slow down", () => {
+  const { residents, state, send } = crowd(2);
+  const [a, b] = residents.people;
+  send(a, { x: -20, z: 0 }, { x: 20, z: 0 });
+  send(b, { x: 20, z: 0 }, { x: -20, z: 0 });
+  let nearest = Infinity;
+  for (let frame = 0; frame < 600; frame++) {
+    const before = [a, b].map((person) => person.model.position.clone());
+    residents.update(1 / 60, state);
+    [a, b].forEach((person, i) => assert.ok(person.model.position.distanceTo(before[i]) > 0.0499, "full pace"));
+    nearest = Math.min(nearest, a.model.position.distanceTo(b.model.position));
+    if (frame === 300) {
+      assert.ok(a.model.position.z > 0.5, "heading east, right is south");
+      assert.ok(b.model.position.z < -0.5);
+    }
+  }
+  assert.ok(nearest > 1, `${nearest}`);
+});
+
+test("a throng crossing from all sides keeps walking, and nobody ever turns back", () => {
+  const { residents, state, send } = crowd(120);
+  const ends = residents.people.map((person, i) => {
+    const angle = i / 120 * Math.PI * 2;
+    const from = { x: Math.round(Math.cos(angle) * 20), z: Math.round(Math.sin(angle) * 20) };
+    const to = { x: -from.x, z: -from.z };
+    send(person, from, to, 2.6 + i % 9 / 10);
+    return { x: to.x * 2, z: to.z * 2 };
+  });
+  const left = () => residents.people.map(({ model }, i) => Math.hypot(ends[i].x - model.position.x, ends[i].z - model.position.z));
+  let before = left();
+  for (let frame = 0; frame < 700; frame++) {
+    residents.update(1 / 60, state);
+    const now = left();
+    residents.people.forEach((person, i) => { if (person.path && now[i] > 2) assert.ok(now[i] < before[i] - 0.02, `${i} at frame ${frame}`); });
+    before = now;
+  }
+});
+
+test("quicker walkers pass slower ones on the left", () => {
+  const { residents, state, send } = crowd(2);
+  const [slow, quick] = residents.people;
+  send(slow, { x: -10, z: 0 }, { x: 40, z: 0 }, 2);
+  send(quick, { x: -14, z: 0 }, { x: 40, z: 0 }, 3.4);
+  let passed = 0;
+  for (let frame = 0; frame < 900; frame++) {
+    residents.update(1 / 60, state);
+    if (Math.abs(slow.model.position.x - quick.model.position.x) < 0.1) {
+      passed++;
+      assert.ok(slow.model.position.z - quick.model.position.z > 0.45);
+    }
+  }
+  assert.ok(passed > 0);
+  assert.ok(quick.model.position.x > slow.model.position.x + 3);
 });
 
 test("cached walking tiles are invalidated after terrain changes and new building bounds", () => {

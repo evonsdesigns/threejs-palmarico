@@ -5,7 +5,7 @@ import { camouflage, camouflageBlotches, citizenAppearance, citizenShirts, citiz
 import type { BuildingOccupant, BuildingOccupantRole } from "../logic/building-occupants";
 import { citizenOrderBlock, type CitizenOrder, type CitizenOrderEvent, type CitizenOrderStatus } from "../logic/citizens";
 import { chooseCitizenService, citizenServiceCapacity, citizenServiceNeed, citizenServiceNeeds, outingNeed, pressingNeed, type CitizenServiceEvent } from "../logic/citizen-needs";
-import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, personalSpace, residentStep, sidestepReach, tileKey, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
+import { findWalkPathFromStarts, footprintIntersectsCircle, GRID_TILE_SIZE, type GridFootprint, type GridTile, laneAim, residentStep, tileKey, walkingLane, type WalkBounds, walkSegmentClear, walkSegmentClearOfBounds } from "../logic/grid";
 import { breaksFree, escapeSeconds, pursuitSpeed, struggleSeconds, suspectReaction, type SuspectReaction } from "../logic/arrests";
 import { patrolBeat } from "../logic/crime";
 import { SpatialIndex } from "../logic/spatial-index";
@@ -24,11 +24,8 @@ const shiftsInARow = 2;
 const WALK_TILE_SIZE = 2;
 const RESIDENT_CLEARANCE = 0.6;
 const TREE_CLEARANCE = 0.7;
-/** In a throng (this many others this near) people make do with less room, and less still once they are held up. */
-const throng = { others: 4, reach: 2.5, space: 0.8 };
-const heldUp = { seconds: 0.1, space: 0.45 };
-/** How much ground someone looks over for a way round a crowd before stepping back instead. */
-const detourTiles = 4000;
+/** Nobody steps out of a door on to somebody else this near. */
+const doorRoom = 0.8;
 /** How much ground is looked over for routes in one frame; whoever is left waits for the next. */
 const routeTilesPerFrame = 2500;
 /** The longest stretch walked in one straight line. */
@@ -96,7 +93,6 @@ interface Resident {
   clothing: THREE.Mesh[];
   speed: number;
   blockedTime: number;
-  avoiding: boolean;
   retreating: boolean;
   inside: number | null;
   insideRole: BuildingOccupantRole | null;
@@ -124,8 +120,10 @@ interface Resident {
   beat: number[];
   /** Open ground to step onto first, when standing too close to something to plan a walk. */
   stepOut: { x: number; z: number } | null;
-  /** Times in a row they were blocked by others; after a few they squeeze past. */
-  jams: number;
+  /** The stretch of their way they are on, from one turn to the next. */
+  leg: { to: GridTile; from: GridTile } | null;
+  /** The turn they have just come to. */
+  corner: GridTile | null;
   /** Extra services visited since last at home. */
   errands: number;
   /** Shifts worked back to back since last leaving work. */
@@ -318,7 +316,7 @@ export class Residents {
           : person.visit.type === "work" ? { buildingId: state.placed[person.visit.buildingIndex].id, profession: state.placed[person.visit.buildingIndex].type }
           : { buildingId: state.placed[person.visit.buildingIndex].id, need: person.visit.need } : null,
         // Beats are not saved: an officer out on one heads home after loading.
-        path: person.beat.length || person.felling ? null : pathOf(person), blockedTime: person.blockedTime, avoiding: person.avoiding,
+        path: person.beat.length || person.felling ? null : pathOf(person), blockedTime: person.blockedTime, avoiding: false, from: pathOf(person) && !person.beat.length && !person.felling ? person.leg?.from ?? person.corner : null,
         retreating: person.beat.length ? false : person.retreating,
       })),
       officers: Array.from(this.officers, ([orderId, { person, retry }]) => ({
@@ -376,8 +374,9 @@ export class Residents {
         : { type: "service", citizenId: saved.citizenId, buildingIndex: indexOf(saved.visit.buildingId)!, need: saved.visit.need } : null;
       person.path = this.routeStillClear(saved, saved.path) ? saved.path!.map((tile) => ({ ...tile })) : null;
       person.blockedTime = saved.blockedTime;
-      person.avoiding = saved.avoiding;
       person.retreating = saved.retreating;
+      person.leg = null;
+      person.corner = person.path && saved.from;
       person.model.visible = !person.detained && person.plan.home !== null && person.inside === null;
     }
     for (const saved of save.officers) {
@@ -592,7 +591,6 @@ export class Residents {
         person.felling = null;
         person.beat = [];
         person.path = null;
-        person.avoiding = false;
         person.retreating = false;
         person.blockedTime = 0;
       }
@@ -959,30 +957,12 @@ export class Residents {
         const bounds = tree ? treeBounds(tree) : this.bounds[buildingIndex];
         const goals = tree ? this.doorsteps(bounds) : this.doorsteps(bounds, this.core(building, bounds));
         const current = this.tileAt(person.model.position.x, person.model.position.z);
-        const occupied = new Set((person.avoiding ? this.people : []).filter((other) => other !== person && other.model.visible)
-          .map((other) => {
-            const tile = this.tileAt(other.model.position.x, other.model.position.z);
-            return tileKey(tile);
-          }));
-        const occupiedClear = (tile: GridTile) => {
-          if (!occupied.has(tileKey(tile))) return true;
-          const minX = (tile.x - 0.5) * WALK_TILE_SIZE;
-          const minZ = (tile.z - 0.5) * WALK_TILE_SIZE;
-          const { x, z } = person.model.position;
-          return x >= minX - RESIDENT_CLEARANCE && x <= minX + WALK_TILE_SIZE + RESIDENT_CLEARANCE
-            && z >= minZ - RESIDENT_CLEARANCE && z <= minZ + WALK_TILE_SIZE + RESIDENT_CLEARANCE;
-        };
-        const walkable = (tile: GridTile) => this.walkable(tile)
-          && (!person.avoiding || occupiedClear(tile));
-        const clear = (from: GridTile, to: GridTile) => this.clear(from, to)
-          && (!person.avoiding || this.crosses(from, to, RESIDENT_CLEARANCE, occupiedClear));
-        const canStep = (from: GridTile, to: GridTile) => this.canStep(from, to)
-          && this.crosses(this.center(from), this.center(to), RESIDENT_CLEARANCE, occupiedClear);
+        const clear = (from: GridTile, to: GridTile) => this.clear(from, to);
         const starts: GridTile[] = [];
         for (let x = -2; x <= 2; x++) {
           for (let z = -2; z <= 2; z++) {
             const tile = { x: current.x + x, z: current.z + z };
-            if (walkable(tile) && clear(person.model.position, this.center(tile))) starts.push(tile);
+            if (this.walkable(tile) && clear(person.model.position, this.center(tile))) starts.push(tile);
           }
         }
         starts.sort((a, b) => {
@@ -991,16 +971,16 @@ export class Residents {
           return Math.hypot(pa.x - person.model.position.x, pa.z - person.model.position.z)
             - Math.hypot(pb.x - person.model.position.x, pb.z - person.model.position.z);
         });
-        if (!starts.length && !person.avoiding) {
+        if (!starts.length) {
           // Hemmed in where they stand (hard up against a site they were building, or with a
           // new building set down beside them): that says nothing about where they are going.
           const open = this.nearestOpen(person.model.position);
           if (open) { person.stepOut = open; return; }
         }
-        const reachable = goals.filter((tile) => walkable(tile));
+        const reachable = goals.filter((tile) => this.walkable(tile));
         const elsewhere = reachable.filter((tile) => tile.x !== current.x || tile.z !== current.z);
         // Whoever has just stepped out takes a few steps before going in again.
-        const available = roaming || elsewhere.length && !person.jams && !person.avoiding ? elsewhere : reachable;
+        const available = roaming || elsewhere.length ? elsewhere : reachable;
         if (available.length) {
           const nearest = Math.min(...available.map((tile) => Math.hypot(tile.x - current.x, tile.z - current.z)));
           const nearby = available.filter((tile) => Math.hypot(tile.x - current.x, tile.z - current.z) <= nearest + 1.5);
@@ -1008,28 +988,10 @@ export class Residents {
           person.path = clear(person.model.position, this.center(chosen)) && this.roomy(person.model.position, this.center(chosen))
             && !this.roadCouldHelp(person.model.position, this.center(chosen))
             ? [chosen]
-            : !person.avoiding ? this.findWay(starts, available)
-            : findWalkPathFromStarts(starts, available, walkable, canStep, (a, b) => this.walkCost(a, b), { limit: detourTiles, haste, onCovered: this.spend });
+            : this.findWay(starts, available);
         }
         if (person.path === null) {
-          if (person.avoiding) {
-            const neighbors = starts.filter((tile) => !occupied.has(tileKey(tile)));
-            const closest = this.people.filter((other) => other !== person && other.model.visible)
-              .sort((a, b) => a.model.position.distanceToSquared(person.model.position) - b.model.position.distanceToSquared(person.model.position))[0];
-            if (closest) neighbors.sort((a, b) => {
-              const pa = this.center(a);
-              const pb = this.center(b);
-              return Math.hypot(pb.x - closest.model.position.x, pb.z - closest.model.position.z)
-                - Math.hypot(pa.x - closest.model.position.x, pa.z - closest.model.position.z);
-            });
-            if (neighbors.length) {
-              person.path = [neighbors[0]];
-              person.retreating = true;
-            } else {
-              person.wait = 0.4 + this.random() * 0.4;
-              return;
-            }
-          } else if (tree) {
+          if (tree) {
             this.lostTrees.add(tree);
             person.felling = null;
             person.wait = 0.5;
@@ -1057,33 +1019,7 @@ export class Residents {
         }
         person.path = this.shortenPath(person.model.position, person.path, clear);
       }
-      const target = this.center(person.path[0]);
-      const dx = target.x - person.model.position.x;
-      const dz = target.z - person.model.position.z;
-      const distance = Math.hypot(dx, dz);
-      const desiredTravel = this.travelDistance(person, target, delta);
-      let travel = 0;
-      if (distance > 0.001) {
-        // In a gap between buildings there is no going round anybody: people turn sideways and slip past.
-        const squeezing = this.tight(this.tileAt(person.model.position.x, person.model.position.z)) || this.tight(person.path[0]);
-        const others = person.jams < 3 && !squeezing ? this.inTheWay(person, desiredTravel) : [];
-        travel = this.movePerson(person, target, delta, others, this.spaceFor(person, others));
-        this.indexPerson(person);
-        if (travel < desiredTravel * 0.1) {
-          person.blockedTime += delta;
-          if (person.blockedTime >= 0.7) {
-            person.path = null;
-            person.jams++;
-            person.avoiding = person.jams < 3;
-            person.retreating = false;
-            person.blockedTime = 0;
-          }
-        } else {
-          // Eases off gradually, so nobody stands on ceremony again halfway past.
-          person.blockedTime = Math.max(0, person.blockedTime - delta / 3);
-        }
-      }
-      if (person.path && Math.hypot(target.x - person.model.position.x, target.z - person.model.position.z) <= 0.001) {
+      if (this.walkOn(person, person.path, delta)) {
         person.path.shift();
         if (person.path.length === 0) {
           person.path = null;
@@ -1091,11 +1027,9 @@ export class Residents {
             person.retreating = false;
           } else {
             const arrivedAt = route[person.step];
-            person.jams = 0;
             if (stop !== null) {
               // Stands watch outside for a moment, then walks on to the next stop.
               person.beat.shift();
-              person.avoiding = false;
               person.wait = 2 + this.random() * 2;
               person.model.rotation.y = this.siteFacing(this.bounds[stop], person.model.position);
               this.onPatrol?.(state.placed[stop].id);
@@ -1104,7 +1038,6 @@ export class Residents {
             if (person.felling) {
               const tree = person.felling;
               person.felling = null;
-              person.avoiding = false;
               if (!this.markedTrees.has(tree)) return;
               person.chopping = tree;
               person.hammer.visible = true;
@@ -1132,12 +1065,10 @@ export class Residents {
               const next = chooseCitizenService(state, person.model.userData.citizenId, person.model.position, new Set([...person.unreachable, ...person.full]));
               person.plan.service = next;
               person.step = next === null ? 0 : 3;
-              person.avoiding = false;
               person.wait = 0.3;
               return;
             }
             person.step = (person.step + 1) % route.length;
-            person.avoiding = false;
             if (marchVisit) {
               // Demonstrating outside the palace: placards up, chanting, facing the building.
               person.wait = 14 + this.random() * 8;
@@ -1364,19 +1295,84 @@ export class Residents {
     this.onCrewOnSite?.(ids);
   }
 
-  private movePerson(person: Resident, target: GridTile, delta: number, others: GridTile[], space = personalSpace) {
+  /**
+   * Takes somebody along their way, keeping to the right of it and passing whoever is slower on
+   * the left. People never stop or turn aside for one another. True once they come to the next turn.
+   */
+  private walkOn(person: Resident, path: GridTile[], delta: number): boolean {
+    const position = person.model.position;
+    if (person.leg?.to !== path[0]) person.leg = { to: path[0], from: person.corner ?? { x: position.x, z: position.z } };
+    const { from } = person.leg;
+    const to = this.center(path[0]);
+    const last = path.length === 1;
+    const ahead = Math.max(1.5, this.travelDistance(person, to, delta));
+    const lane = this.overtaking(person, from, to) ? -0.15 : walkingLane;
+    let target: GridTile | null = null;
+    // Nearer the middle where walls or trees leave no room, or else back to it first.
+    for (const [side, reach] of [[lane, ahead], [walkingLane / 2, ahead], [0, ahead], [0, 0]]) {
+      const { aim } = laneAim(position, from, to, side, last, reach);
+      if (this.clear(position, aim)) { target = aim; break; }
+    }
+    const desired = this.travelDistance(person, target ?? to, delta);
+    const travel = target ? this.stepTo(person, target, desired) : this.movePerson(person, to, delta);
+    this.indexPerson(person);
+    const arrived = last ? Math.hypot(to.x - position.x, to.z - position.z) <= 0.001 : laneAim(position, from, to, 0, last).left <= 0.001;
+    if (arrived) {
+      person.leg = null;
+      person.corner = last ? null : to;
+      person.blockedTime = 0;
+    } else if (travel < desired * 0.1) {
+      // Something has been built in the way: find another.
+      person.blockedTime += delta;
+      if (person.blockedTime >= 0.7) {
+        person.path = null;
+        person.retreating = false;
+        person.blockedTime = 0;
+      }
+    } else person.blockedTime = 0;
+    return arrived;
+  }
+
+  /** Whether somebody slower, or standing about, is just ahead on the same side of the way. */
+  private overtaking(person: Resident, from: GridTile, to: GridTile): boolean {
+    const length = Math.hypot(to.x - from.x, to.z - from.z);
+    if (length < 0.001) return false;
+    const { x, z } = person.model.position;
+    const [fx, fz] = [(to.x - from.x) / length, (to.z - from.z) / length];
+    let found = false;
+    this.peopleIndex.visit(x, z, 2.5, (other) => {
+      if (found || other === person || !other.model.visible) return;
+      const { position, rotation } = other.model;
+      const ahead = (position.x - x) * fx + (position.z - z) * fz;
+      const side = (position.z - from.z) * fx - (position.x - from.x) * fz;
+      if (ahead < -0.6 || ahead > 2.2 || side < 0.05 || side > 1.2) return;
+      const walking = other.path !== null && !(other.wait > 0);
+      found = !walking || other.speed < person.speed && Math.sin(rotation.y) * fx + Math.cos(rotation.y) * fz > 0.5;
+    });
+    return found;
+  }
+
+  private movePerson(person: Resident, target: GridTile, delta: number) {
     const position = person.model.position;
     const desired = this.travelDistance(person, target, delta);
-    const next = residentStep(position, target, desired, others, (start, end) => this.clear(start, end), space);
+    const next = residentStep(position, target, desired, (start, end) => this.clear(start, end));
     const length = Math.hypot(next.x - position.x, next.z - position.z);
     const allowed = this.travelDistance(person, next, delta);
     if (length > allowed && length > 0) {
       next.x = position.x + (next.x - position.x) * allowed / length;
       next.z = position.z + (next.z - position.z) * allowed / length;
     }
-    const dx = next.x - position.x;
-    const dz = next.z - position.z;
-    const travel = Math.hypot(dx, dz);
+    return this.stepTo(person, next, length);
+  }
+
+  /** Walks somebody up to `distance` straight towards a point, and tells how far they got. */
+  private stepTo(person: Resident, target: GridTile, distance: number) {
+    const position = person.model.position;
+    const length = Math.hypot(target.x - position.x, target.z - position.z);
+    const travel = Math.min(length, distance);
+    const dx = length ? (target.x - position.x) / length * travel : 0;
+    const dz = length ? (target.z - position.z) / length * travel : 0;
+    const next = { x: position.x + dx, z: position.z + dz };
     position.set(next.x, this.ground(next.x, next.z), next.z);
     if (travel > 0.001) person.model.rotation.y = Math.atan2(dx, dz);
     person.stride += travel * 3;
@@ -1622,7 +1618,7 @@ export class Residents {
     if (!dispatch.flight) { person.limbs.forEach((limb) => { limb.rotation.x = 0; }); return; }
     const own = person.speed;
     person.speed = dispatch.chase < 8 ? 5.2 : 3.4;
-    this.movePerson(person, dispatch.flight, delta, []);
+    this.movePerson(person, dispatch.flight, delta);
     person.speed = own;
     this.indexPerson(person);
   }
@@ -1699,14 +1695,11 @@ export class Residents {
         if (person.path) person.path = this.shortenPath(person.model.position, person.path, (a, b) => this.clear(a, b));
       }
       if (person.path === null) { status(officer.chase !== null ? "fleeing" : "blocked"); continue; }
-      const waypoint = person.path.length ? this.center(person.path[0]) : goal;
-      const desiredTravel = this.travelDistance(person, waypoint, delta);
-      const others = [...this.nearbyPeople(person.model.position, Math.max(6, desiredTravel + 1.3)).filter((entry) => entry !== target),
-        ...Array.from(this.officers.values(), (entry) => entry.person).filter((entry) => entry !== person)]
-        .map((entry) => entry.model.position);
-      const travel = this.movePerson(person, waypoint, delta, others);
-      person.blockedTime = travel < 0.001 ? person.blockedTime + delta : 0;
-      if (person.path.length && Math.hypot(waypoint.x - person.model.position.x, waypoint.z - person.model.position.z) < 0.01) person.path.shift();
+      if (person.path.length) {
+        if (this.walkOn(person, person.path, delta)) person.path?.shift();
+      } else {
+        person.blockedTime = this.movePerson(person, goal, delta) < 0.001 ? person.blockedTime + delta : 0;
+      }
       status(officer.chase !== null ? "fleeing" : person.blockedTime > 2 ? "blocked" : "en-route");
     }
     return events;
@@ -1714,8 +1707,8 @@ export class Residents {
 
   private exitBuilding(person: Resident, state: GameSnapshot) {
     const position = person.model.position;
-    const crowded = (x: number, z: number) => this.nearbyPeople({ x, z }, throng.space).some((other) => other !== person
-      && Math.hypot(other.model.position.x - x, other.model.position.z - z) < throng.space);
+    const crowded = (x: number, z: number) => this.nearbyPeople({ x, z }, doorRoom).some((other) => other !== person
+      && Math.hypot(other.model.position.x - x, other.model.position.z - z) < doorRoom);
     if (!this.clear(position, position) || crowded(position.x, position.z)) {
       const point = this.spawnPoint(state, person.inside!);
       if (crowded(point.x, point.z)) return false;
@@ -1921,26 +1914,6 @@ export class Residents {
       if (person.model.visible) outside++;
     }
     if (this.peopleIndex.size !== outside) this.rebuildPeopleIndex();
-  }
-
-  /** Where others stand close enough to matter for this person's next step. */
-  private inTheWay(person: Resident, travel: number): THREE.Vector3[] {
-    const { x, z } = person.model.position;
-    const reach = Math.max(sidestepReach, travel + 1.3) + 0.01;
-    const found: THREE.Vector3[] = [];
-    this.peopleIndex.visit(x, z, reach, (other) => {
-      const { position, visible } = other.model;
-      if (other !== person && visible && (position.x - x) ** 2 + (position.z - z) ** 2 <= reach * reach) found.push(position);
-    });
-    return found;
-  }
-
-  /** How much room this person keeps from those around them. */
-  private spaceFor(person: Resident, others: readonly THREE.Vector3[]): number {
-    if (person.blockedTime > heldUp.seconds) return heldUp.space;
-    const { x, z } = person.model.position;
-    const near = others.filter((other) => (other.x - x) ** 2 + (other.z - z) ** 2 < throng.reach ** 2).length;
-    return near >= throng.others ? throng.space : personalSpace;
   }
 
   /** How many people are out of doors around a place, and how many of them are protesting. */
@@ -2263,6 +2236,6 @@ export class Residents {
     placard.traverse((part) => { part.castShadow = true; });
     limbs[2].add(placard);
     return { model, limbs, plan, step: index % 4, wait: this.random(), stride: index, path: null, unreachable: new Set(), full: new Set(), errands: 0, shifts: 0, hat, cap, legs, feet, skirt: skirtMesh, clothing: clothingMeshes,
-      speed: 2.6 + this.random() * 0.8, blockedTime: 0, avoiding: false, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, felling: null, chopping: null, felled: 0, placard, protesting: false, beat: [], stepOut: null, jams: 0 };
+      speed: 2.6 + this.random() * 0.8, blockedTime: 0, retreating: false, inside: null, insideRole: null, detained: false, visit: null, tag, arrow, hammer, working: null, approach: null, felling: null, chopping: null, felled: 0, placard, protesting: false, beat: [], stepOut: null, leg: null, corner: null };
   }
 }

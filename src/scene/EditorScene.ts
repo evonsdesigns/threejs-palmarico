@@ -6,7 +6,7 @@ import type { Brush, IslandDraft } from "../logic/custom-island";
 import type { MineResource } from "../logic/game";
 import { typingTarget } from "../hud/shortcuts";
 import { createCamera } from "./camera";
-import { createMapControls } from "./controls";
+import { createMapControls, SmoothZoom } from "./controls";
 import { createOreOutcrops } from "./ore-outcrops";
 import { createTreeGrove, scatterTrees } from "./palms";
 import { SkySunController } from "./SkySunController";
@@ -31,6 +31,7 @@ export class EditorScene {
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true });
   private readonly camera = createCamera();
   private readonly controls: MapControls;
+  private readonly smoothZoom: SmoothZoom;
   private readonly clock = new THREE.Clock();
   private readonly raycaster = new THREE.Raycaster();
   private readonly brushRing = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xfff3c4, depthTest: false }));
@@ -52,6 +53,7 @@ export class EditorScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     container.appendChild(this.renderer.domElement);
     this.controls = createMapControls(this.camera, this.renderer);
+    this.smoothZoom = new SmoothZoom(this.camera, this.controls, this.renderer.domElement);
     this.controls.minZoom = 0.05;
     // The left button and a single finger belong to the brush.
     this.controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_PAN };
@@ -90,8 +92,7 @@ export class EditorScene {
   }
 
   zoom(factor: number) {
-    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, this.controls.minZoom, this.controls.maxZoom);
-    this.camera.updateProjectionMatrix();
+    this.smoothZoom.by(factor);
   }
 
   rotate(angle: number) {
@@ -150,6 +151,7 @@ export class EditorScene {
     north.scale.setScalar(edge * 0.09);
     this.scene.add(north);
     const free = 1 - Math.min(panelWidth, window.innerWidth / 2) / window.innerWidth;
+    this.smoothZoom.stop();
     this.camera.zoom = Math.min(this.camera.top / (reach * 0.6), this.camera.right * free / reach);
     this.camera.updateProjectionMatrix();
     this.controls.update();
@@ -276,6 +278,7 @@ export class EditorScene {
     // The flag stays readable from far out.
     this.flag.scale.setScalar(Math.max(1, 0.7 / this.camera.zoom));
     this.water!.update(delta);
+    this.smoothZoom.update(delta);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   };

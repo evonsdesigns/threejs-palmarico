@@ -23,10 +23,11 @@ import { floatAt } from "./models/kit";
 import { WaterScene } from "./water";
 import { createCamera } from "./camera";
 import { SkySunController } from "./SkySunController";
-import { createMapControls } from "./controls";
+import { createMapControls, SmoothZoom } from "./controls";
 import { createBuilding } from "./buildings";
 import { weatherBuilding } from "./grit";
 import { ShipLamps } from "./lamps";
+import { Shaders } from "./shaders";
 import { createFreighter } from "./freighter-model";
 import { createLiner, createYacht } from "./passenger-ship-models";
 import { createAirliner } from "./models/airliner";
@@ -119,7 +120,9 @@ class GameScene {
     return renderer;
   })();
   private readonly camera = createCamera();
+  private readonly shaders = new Shaders(this.renderer, this.camera, this.scene);
   private readonly controls: MapControls;
+  private readonly smoothZoom: SmoothZoom;
   private readonly sky: SkySunController;
   private readonly ambientLight = new THREE.HemisphereLight(0xfff2d5, 0x4c6650, 1.5);
   private readonly clearSun = new THREE.Color(0xfff0d6);
@@ -361,6 +364,7 @@ class GameScene {
       this.dayElapsed = save.view.dayElapsed;
       this.camera.position.set(save.view.camera.x, save.view.camera.y, save.view.camera.z);
       this.controls.target.set(save.view.target.x, save.view.target.y, save.view.target.z);
+      this.smoothZoom.stop();
       this.camera.zoom = save.view.zoom;
       this.camera.updateProjectionMatrix();
       this.controls.update();
@@ -390,6 +394,7 @@ class GameScene {
     this.renderer.shadowMap.autoUpdate = false;
     target.appendChild(this.renderer.domElement);
     this.controls = createMapControls(this.camera, this.renderer);
+    this.smoothZoom = new SmoothZoom(this.camera, this.controls, this.renderer.domElement);
     this.sky = new SkySunController(this.scene);
     this.applyGraphics(loadGraphicsQuality());
     this.carts.away = () => this.shipLoading.crew;
@@ -469,46 +474,16 @@ class GameScene {
     this.warmShaders();
   };
 
-  /** Materials that stand for each shader the game may need: a shader lasts only while something uses it. */
-  private readonly warm: THREE.Material[] = [];
-
-  /**
-   * Gets the graphics card ready for everything that can be built or sail in, one kind at a time
-   * while the game is idle; otherwise the first of each would hold the game up.
-   */
   private warmShaders() {
-    const kinds: (() => THREE.Object3D[])[] = [
-      () => [createFreighter(), createLiner(), createYacht()],
-      () => [createAirliner(), createBuilding("house", true), createBuilding("farm", true), createBuilding("palace", true)],
-      ...buildings.filter(({ id }) => id !== "road").map(({ id, tiles }) => () => [createBuilding(id), createConstructionSite(createBuilding(id), ...tiles)]),
-    ];
-    const idle = window.requestIdleCallback ?? ((next: () => void) => window.setTimeout(next, 60));
-    const next = () => {
-      const kind = kinds.shift();
-      if (!kind) return;
-      const samples = new THREE.Group();
-      samples.visible = false;
-      samples.add(...kind());
-      // Buildings alike are drawn together, which takes a shader of its own.
-      const alone: THREE.Mesh[] = [];
-      samples.traverse((part) => { if (part instanceof THREE.Mesh && !(part instanceof THREE.InstancedMesh)) alone.push(part); });
-      samples.add(...alone.map((part) => new THREE.InstancedMesh(part.geometry, part.material, 1)));
-      this.scene.add(samples);
-      const known = this.renderer.info.programs!.length;
-      const ready = this.renderer.compileAsync(samples, this.camera, this.scene);
-      this.scene.remove(samples);
-      const fresh = this.renderer.info.programs!.length > known;
-      ready.catch((error) => console.warn("Unable to prepare shaders:", error)).finally(() => {
-        samples.traverse((part) => {
-          if (!(part instanceof THREE.Mesh) || part.userData.shared) return;
-          if (part instanceof THREE.InstancedMesh) part.dispose();
-          const materials: THREE.Material[] = Array.isArray(part.material) ? part.material : [part.material];
-          if (fresh) this.warm.push(...materials);
-        });
-        idle(next);
-      });
-    };
-    idle(next);
+    // Between them these are made of everything that can be built or sail in.
+    const types = ["palace", "shack", "fishermans-wharf", "airport", "farm"] as const;
+    // Ships and planes of a kind share their shapes and paint, which outlive these samples.
+    const shared = (model: THREE.Group) => { model.traverse((part) => { part.userData.shared = true; }); return model; };
+    this.shaders.prepare([
+      () => [createFreighter(), createLiner(), createYacht()].map(shared),
+      () => [shared(createAirliner())],
+      ...types.flatMap((type) => [() => [createBuilding(type)], () => [createConstructionSite(createBuilding(type), 2, 2)], () => [createBuilding(type, true)]]),
+    ], (samples) => this.disposeBuilding(samples));
   }
 
   public render = () => {
@@ -563,6 +538,7 @@ class GameScene {
       survey();
     }
     this.updateFollow(delta);
+    this.smoothZoom.update(delta);
     this.controls.update();
     if (this.ready) this.weatherEffects.update(game.getSnapshot(), delta, simulationDelta > 0 ? delta : 0, this.controls.target,
       Math.max(this.camera.right, this.camera.top * 1.6) / this.camera.zoom, this.wind);
@@ -584,6 +560,7 @@ class GameScene {
     // The shadows' square reaches furthest at its corners.
     this.batches.update(this.camera, this.controls.target, this.sky.shadowExtent * Math.SQRT2);
     this.crowd.aside(() => this.renderer.render(this.scene, this.camera));
+    this.shaders.keep();
   };
 
   private readonly earshot = new THREE.Vector3();
@@ -669,10 +646,7 @@ class GameScene {
   }
 
   public zoom(factor: number) {
-    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, this.controls.minZoom, this.controls.maxZoom);
-    this.camera.updateProjectionMatrix();
-    this.controls.update();
-    this.controls.dispatchEvent({ type: "change" });
+    this.smoothZoom.by(factor);
   }
 
   public rotate(angle: number) {
@@ -1671,7 +1645,7 @@ class GameScene {
       const ranked = farmCrops.map((crop) => [crop, survey.soil![crop] ?? 0] as const).sort((a, b) => b[1] - a[1]);
       return `Soil: ${ranked.slice(0, 3).map(([crop, value]) => `${crop} ${Math.round(value * 100)}%`).join(" · ")}`;
     }
-    if (survey.deposit) return `Ore: ${Object.entries(survey.deposit).map(([resource, loads]) => `${resource} ${loads} loads`).join(" · ")}`;
+    if (survey.deposit) return `Ore: ${Object.entries(survey.deposit).sort(([, a], [, b]) => b - a).map(([resource, loads]) => `${resource} ${loads} loads`).join(" · ")}`;
     if (survey.timber !== undefined) return `Timber: ${survey.timber} trees within reach`;
     if (survey.rain !== undefined) return `Rain: ${Math.round(survey.rain * 100)}%`;
     if (survey.fishing !== undefined) return `Fishing grounds: ${Math.round(survey.fishing * 100)}%`;

@@ -118,8 +118,11 @@ export class Freighters {
   private night = 0;
   private shipCount = 0;
   private lastTrade: GameSnapshot["lastTrade"] = null;
-  /** Ways in and out worked out so far; null where no ship can get in. Good until something is built or knocked down. */
-  private readonly courses = new Map<string, ReturnType<Freighters["courseTo"]>>();
+  /** Ways in and out worked out so far; null where no ship can get in. Looked over again when something is built or knocked down. */
+  private readonly courses = new Map<string, Course | null>();
+  /** Ways still being worked out, a little in each frame so that nothing waits for them. */
+  private readonly planning = new Map<string, Planning>();
+  private charts = new Map<string, SeaChart>();
   private coursesFor = "";
   private lastFlow: GameSnapshot["tourismFlow"] | null = null;
 
@@ -145,34 +148,86 @@ export class Freighters {
     this.lastTrade = state.lastTrade;
     this.lastFlow = state.tourismFlow;
     const passengers = flow ? [...flow.arrivals.map((trip) => trip.from), ...flow.departures.map((trip) => trip.to)] : [];
+    this.planAhead(state);
     if (!freighter && !passengers.length) return;
-    const built = `${state.placed.length}:${state.placed.at(-1)?.id}`;
-    if (built !== this.coursesFor) { this.coursesFor = built; this.courses.clear(); }
-    // Chart the sea afresh (the coast changes as the island is built on); the
-    // fine chart for narrow inlets is only drawn if some dock needs it.
-    const charted = new Map<string, SeaChart>();
-    const chartFor = (hull: Hull) => (fine: boolean) => {
-      const deep = (x: number, z: number) => this.groundAt(x, z) < DEEP_WATER;
-      const key = `${fine}:${hull.scale}`;
-      if (!charted.has(key)) charted.set(key, fine ? chartSea(deep, this.extent + 96, 4, hull.halfWidth - 0.5) : chartSea(deep, this.extent + 96, 8, hull.halfWidth * 2));
-      return charted.get(key)!;
-    };
     state.placed.forEach((building, index) => {
       if (building.type !== "dock" || building.underConstruction || !(state.buildingOperation[index] > 0)) return;
       // A ship already on its way collects this month's sale too, so ships never queue up.
       if (freighter && !hasPolicy(building, "passengers") && !this.callersAt(building.id).some((caller) => caller.loaded === 0)) {
-        this.call(building, "freighter", chartFor);
+        this.call(building, "freighter");
       }
       if (!passengers.includes(building.id) || this.ships.some((ship) => ship.dockId === building.id && ship.kind !== "freighter" && ship.clock < berthTime(ship))) return;
       const landing = flow!.arrivals.filter((trip) => trip.from === building.id)
         .map((trip) => state.visitors.find((tourist) => tourist.id === trip.touristId)?.touristClass);
       const yacht = landing.length > 0 && landing.every((touristClass) => touristClass === "luxury") && !flow!.departures.some((trip) => trip.to === building.id);
-      this.call(building, yacht ? "yacht" : "liner", chartFor);
+      this.call(building, yacht ? "yacht" : "liner");
     });
   }
 
+  /** Starts on the ways in and out of every dock, or looks again at those known, whenever the island is built on. */
+  private planAhead(state: GameSnapshot) {
+    const built = `${state.placed.length}:${state.placed.at(-1)?.id}`;
+    if (built === this.coursesFor) return;
+    this.coursesFor = built;
+    // The coast changes as the island is built on.
+    this.charts = new Map();
+    this.planning.clear();
+    const docks = state.placed.filter((building) => building.type === "dock" && !building.underConstruction);
+    const known = new Map(this.courses);
+    this.courses.clear();
+    for (const dock of docks) for (const sizes of state.visitors?.length ? [hulls, yachtHulls] : [hulls]) {
+      const key = courseKey(dock, sizes);
+      this.planning.set(key, this.plan(dock, sizes, known.get(key) ?? null));
+    }
+  }
+
+  private *plan(dock: GameSnapshot["placed"][number], sizes: Hull[], known: Course | null): Planning {
+    if (known && known.at.x === dock.x && known.at.z === dock.z && known.still()) return known;
+    yield;
+    return yield* this.courseTo(dock, sizes);
+  }
+
+  /** The way in and out of a dock, finishing whatever is left to work out. */
+  private courseFor(dock: GameSnapshot["placed"][number], sizes: Hull[]): Course | null {
+    const key = courseKey(dock, sizes);
+    let course = this.courses.get(key);
+    if (course === undefined) {
+      const work = this.planning.get(key) ?? this.plan(dock, sizes, null);
+      let step = work.next();
+      while (!step.done) step = work.next();
+      course = step.value;
+      this.planning.delete(key);
+      this.courses.set(key, course);
+    }
+    return course;
+  }
+
+  /** Spends up to `budget` milliseconds on the ways still to be worked out. */
+  private workOutCourses(budget = 2) {
+    const until = performance.now() + budget;
+    for (const [key, work] of this.planning) {
+      for (;;) {
+        const step = work.next();
+        if (step.done) { this.planning.delete(key); this.courses.set(key, step.value); break; }
+        if (performance.now() >= until) return;
+      }
+      if (performance.now() >= until) return;
+    }
+  }
+
+  private chart(hull: Hull, fine: boolean): SeaChart {
+    const key = `${fine}:${hull.scale}`;
+    let chart = this.charts.get(key);
+    if (!chart) {
+      const deep = (x: number, z: number) => this.groundAt(x, z) < DEEP_WATER;
+      chart = fine ? chartSea(deep, this.extent + 96, 4, hull.halfWidth - 0.5) : chartSea(deep, this.extent + 96, 8, hull.halfWidth * 2);
+      this.charts.set(key, chart);
+    }
+    return chart;
+  }
+
   /** The way in and out for the biggest of these hulls that can reach the dock. */
-  private courseTo(building: GameSnapshot["placed"][number], sizes: Hull[], chartFor: (hull: Hull) => (fine: boolean) => SeaChart) {
+  private *courseTo(building: GameSnapshot["placed"][number], sizes: Hull[]): Planning {
     const rotation = building.rotation ?? 0;
     const front = new THREE.Vector3(Math.sin(rotation * Math.PI / 2), 0, Math.cos(rotation * Math.PI / 2));
     const side = new THREE.Vector3(front.z, 0, -front.x);
@@ -182,7 +237,7 @@ export class Freighters {
     // Moor right off the dock's sea edge, or a little further out where the shore is
     // too close for the whole hull to lie alongside in deep water.
     let hull = sizes[0];
-    let routes: ReturnType<Freighters["routes"]> = null;
+    let routes: Routes | null = null;
     let berth = new THREE.Vector3();
     const width = buildings.find((item) => item.id === "dock")!.tiles[0] * GRID_TILE_SIZE;
     // The dock (warehouse and pier) is an obstacle the hull must keep clear of, with a little water to spare.
@@ -191,18 +246,16 @@ export class Freighters {
       hull = size;
       for (let gap = Math.max(6, size.halfWidth + 1.4); gap <= 19 && !routes; gap += 2.5) {
         berth = new THREE.Vector3(building.x, 0, building.z).addScaledVector(front, depth / 2 + gap);
-        routes = this.routes(chartFor(size), berth, front, side, dock, size);
+        routes = yield* this.routes((fine) => this.chart(size, fine), berth, front, side, dock, size);
       }
       if (routes) break;
     }
-    return routes && { routes, berth, hull };
+    return routes && { ...routes, berth, hull, at: { x: building.x, z: building.z } };
   }
 
-  private call(building: GameSnapshot["placed"][number], kind: ShipKind, chartFor: (hull: Hull) => (fine: boolean) => SeaChart) {
+  private call(building: GameSnapshot["placed"][number], kind: ShipKind) {
     const sizes = kind === "yacht" ? yachtHulls : hulls;
-    const key = `${building.id}:${sizes === hulls}`;
-    if (!this.courses.has(key)) this.courses.set(key, this.courseTo(building, sizes, chartFor));
-    const course = this.courses.get(key)!;
+    const course = this.courseFor(building, sizes);
     if (!course) return;
     const { routes, berth, hull } = course;
     const plan = { segments: routes, length: routes.reduce((sum, segment) => sum + segment.time, 0), hull };
@@ -224,6 +277,7 @@ export class Freighters {
   /** `daylight` 1 at noon to 0 at night switches the ships' lights on after dusk. */
   update(delta: number, daylight = 1) {
     this.night = 1 - daylight;
+    this.workOutCourses();
     setShipLights(this.night);
     for (let index = this.ships.length - 1; index >= 0; index--) {
       const ship = this.ships[index];
@@ -303,7 +357,7 @@ export class Freighters {
    * land or the dock. A dock no course reaches gets no ship rather than one that runs into
    * something.
    */
-  private routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle, hull: Hull): Segment[] | null {
+  private *routes(chartAt: (fine: boolean) => SeaChart, berth: THREE.Vector3, front: THREE.Vector3, side: THREE.Vector3, dock: Obstacle, hull: Hull): Generator<void, Routes | null> {
     const point = (vector: THREE.Vector3): SeaPoint => ({ x: vector.x, z: vector.z });
     const toVector = (p: SeaPoint) => new THREE.Vector3(p.x, 0, p.z);
     const afloat = (x: number, z: number) => this.groundAt(x, z) < AFLOAT;
@@ -319,14 +373,15 @@ export class Freighters {
       // Runs may angle in from offshore (`offset`) so the ship straightens out gradually; longer ships need longer ones.
       for (const [length, offset] of [[LEAD_IN, 2], [LEAD_IN, 14], [60, 26], [30, 2], [30, 12], [18, 2]]) {
         const run = length * hull.scale;
-        approaches.forEach((direction, approach) => {
+        for (const [approach, direction] of approaches.entries()) {
+          yield;
           const end = berth.clone().addScaledVector(direction, run).addScaledVector(front, offset);
-          if (!corridor(afloat, point(berth), point(berth.clone().addScaledVector(direction, run)), hull.halfWidth, hull.halfLength)) return;
+          if (!corridor(afloat, point(berth), point(berth.clone().addScaledVector(direction, run)), hull.halfWidth, hull.halfLength)) continue;
           const lane = routeToOpenSea(chart, point(end));
-          if (!lane) return;
+          if (!lane) continue;
           // Where the lane joins right beside the run's end, skip that point so the course has no jog.
           legs.push({ approach, run, offset, lane: lane.length > 2 && Math.hypot(lane[1].x - lane[0].x, lane[1].z - lane[0].z) < 12 ? lane.slice(1) : lane });
-        });
+        }
       }
       if (legs.length) break;
     }
@@ -339,31 +394,42 @@ export class Freighters {
     const curve = (points: THREE.Vector3[]) => new THREE.CatmullRomCurve3(points, false, "centripetal");
     const arrivalOf = (leg: Leg) => curve([...[...leg.lane].reverse().map(toVector), ...run(leg), berth.clone()]);
     const departureOf = (leg: Leg) => curve([berth.clone(), ...run(leg).reverse(), ...leg.lane.map(toVector)]);
-    const arrivals = legs.map((leg) => ({ leg, arrival: arrivalOf(leg) })).filter(({ arrival }) => clear(arrival));
+    const arrivals: { leg: Leg; arrival: THREE.Curve<THREE.Vector3> }[] = [];
+    for (const leg of legs) {
+      yield;
+      const arrival = arrivalOf(leg);
+      if (clear(arrival)) arrivals.push({ leg, arrival });
+    }
     // 1. In along one side, out along the other, keeping the same heading at the quay.
     for (const { leg: inbound, arrival } of arrivals) {
       for (const outbound of legs.filter((leg) => leg.approach !== inbound.approach)) {
+        yield;
         const departure = departureOf(outbound);
-        if (clear(departure)) return [sailIn(arrival), moor(endPose(arrival)), sailOut(departure)];
+        if (clear(departure)) return { routes: [sailIn(arrival), moor(endPose(arrival)), sailOut(departure)], still: () => clear(arrival) && clear(departure) };
       }
     }
     // 2. Only one side open: back out along the run, turn round where there is room, sail off.
     for (const { leg: inbound, arrival } of arrivals) {
       for (const outbound of legs.filter((leg) => leg.approach === inbound.approach)) {
+        yield;
         const pivotAt = berth.clone().addScaledVector(approaches[outbound.approach], outbound.run).addScaledVector(front, outbound.offset);
         if (!this.turningRoom(pivotAt, afloat, dock, hull)) continue;
         const backing = curve([berth.clone(), ...run(outbound).reverse(), pivotAt.clone()]);
         if (!clear(backing)) continue;
         const departure = curve([pivotAt.clone(), ...outbound.lane.map(toVector).filter((p, i) => i > 0 || p.distanceTo(pivotAt) > 1)]);
         if (!clear(departure)) continue;
-        return [sailIn(arrival), moor(endPose(arrival)), astern(backing),
-          pivot(pivotAt, backing.getTangentAt(0.999).negate(), departure.getTangentAt(0)), sailOut(departure)];
+        return {
+          routes: [sailIn(arrival), moor(endPose(arrival)), astern(backing),
+            pivot(pivotAt, backing.getTangentAt(0.999).negate(), departure.getTangentAt(0)), sailOut(departure)],
+          still: () => clear(arrival) && clear(backing) && clear(departure) && this.turningRoom(pivotAt, afloat, dock, hull),
+        };
       }
     }
     // 3. A dock in a notch: straight in from offshore, turn, ease sideways onto the berth.
     for (const fine of [false, true]) {
       chart = chartAt(fine);
       for (const out of [20, 26, 32, 40, 50, 62]) {
+        yield;
         const stop = berth.clone().addScaledVector(front, out);
         if (!this.turningRoom(stop, afloat, dock, hull)) continue;
         const lane = routeToOpenSea(chart, point(stop));
@@ -376,8 +442,11 @@ export class Freighters {
         const along = arriving.dot(side) >= 0 ? side.clone() : side.clone().negate();
         if (!this.slideClear(stop, berth, along, fits)) continue;
         const leaving = outbound.getTangentAt(0).setY(0).normalize();
-        return [sailIn(inbound), pivot(stop, arriving, along), slide(stop, berth, along),
-          moor({ position: berth.clone(), heading: along.clone(), speed: 0 }), slide(berth, stop, along), pivot(stop, along, leaving), sailOut(outbound)];
+        return {
+          routes: [sailIn(inbound), pivot(stop, arriving, along), slide(stop, berth, along),
+            moor({ position: berth.clone(), heading: along.clone(), speed: 0 }), slide(berth, stop, along), pivot(stop, along, leaving), sailOut(outbound)],
+          still: () => clear(inbound) && clear(outbound) && this.turningRoom(stop, afloat, dock, hull) && this.slideClear(stop, berth, along, fits),
+        };
       }
     }
     return null;
@@ -477,6 +546,13 @@ export class Freighters {
     return kind === "liner" ? createLiner(hull.scale) : kind === "yacht" ? createYacht(hull.scale) : createFreighter(this.shipCount, hull.scale);
   }
 }
+
+/** The legs of a visit, and whether the water they cross is still clear. */
+interface Routes { routes: Segment[]; still: () => boolean }
+interface Course extends Routes { berth: THREE.Vector3; hull: Hull; at: SeaPoint }
+type Planning = Generator<void, Course | null>;
+
+const courseKey = (dock: GameSnapshot["placed"][number], sizes: Hull[]) => `${dock.id}:${sizes === hulls}`;
 
 type Visit = Pick<Ship, "segments" | "length" | "hull">;
 

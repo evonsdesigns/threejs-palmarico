@@ -113,28 +113,32 @@ test("road batches cost once per fresh tile, preserve payroll and employment, an
   assert.deepEqual(game.createSave(), rejected);
 });
 
+/** How far a traveler has come from where they set out. */
+const setOut = 2;
+const went = (person) => Math.hypot(person.model.position.x - 2, person.model.position.z - setOut);
+
 test("roads speed movement by exactly 50%, remain walkable and removal restores the original pace", () => {
   const game = island();
   game.place("house", 0, 30);
   const plain = actors(game);
   const walker = traveler(plain);
   plain.update(0.1, game.getSnapshot());
-  assert.ok(Math.abs(walker.model.position.x - 2.3) < 1e-9);
+  assert.ok(Math.abs(went(walker) - 0.3) < 1e-9);
   assert.equal(game.placeRoadTiles([{ x: 0, z: 0 }, { x: 1, z: 0 }]), null);
   const paved = actors(game);
   const faster = traveler(paved);
   assert.equal(paved.walkable({ x: 1, z: 0 }), true);
   paved.update(0.1, game.getSnapshot());
-  assert.ok(Math.abs(faster.model.position.x - 2.45) < 1e-9);
+  assert.ok(Math.abs(went(faster) - 0.45) < 1e-9);
   game.togglePause();
   paved.update(1, game.getSnapshot());
-  assert.ok(Math.abs(faster.model.position.x - 2.45) < 1e-9);
+  assert.ok(Math.abs(went(faster) - 0.45) < 1e-9);
   game.togglePause();
   game.removeRoadTiles([{ x: 0, z: 0 }, { x: 1, z: 0 }]);
   paved.sync(game.getSnapshot());
   traveler(paved);
   paved.update(0.1, game.getSnapshot());
-  assert.ok(Math.abs(faster.model.position.x - 2.3) < 1e-9);
+  assert.ok(Math.abs(went(faster) - 0.3) < 1e-9);
 });
 
 test("crossing a road boundary consumes the correct road and off-road travel time, including negative coordinates", () => {
@@ -149,7 +153,7 @@ test("crossing a road boundary consumes the correct road and off-road travel tim
     const worker = traveler(residents, start);
     worker.path = [{ x: Math.floor(target / 2), z: 1 }];
     residents.update(0.1, game.getSnapshot());
-    assert.ok(Math.abs(worker.model.position.x - expected) < 1e-9);
+    assert.ok(Math.abs(Math.hypot(worker.model.position.x - start, worker.model.position.z - setOut) - Math.abs(expected - start)) < 0.02);
   }
   const game = island();
   game.place("house", 0, 30);

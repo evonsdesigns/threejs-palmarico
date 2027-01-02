@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avoidResidents, findWalkPath, findWalkPathFromStarts, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, residentStep, rotatedTiles, walkSegmentClear, walkSegmentClearOfBounds } from "../src/logic/grid.ts";
+import { findWalkPath, findWalkPathFromStarts, footprintAt, footprintCenter, footprintIntersectsCircle, footprintsOverlap, rotatedTiles, walkSegmentClear, walkSegmentClearOfBounds } from "../src/logic/grid.ts";
 
 test("footprints snap to whole tiles on both sides of the origin", () => {
   const odd = footprintAt(-0.1, 0.1, 3, 3);
@@ -110,31 +110,3 @@ test("building clearance rejects a gap too narrow for a resident", () => {
   assert.equal(walkSegmentClearOfBounds({ x: -2, z: 4 }, { x: 6, z: 4 }, 0.6, buildings), false);
 });
 
-test("resident movement cannot cross another person, including at high speed", () => {
-  const start = { x: 0, z: 0 };
-  const end = { x: 10, z: 0 };
-  const fraction = avoidResidents(start, end, [{ x: 5, z: 0 }], 1.3);
-  assert.ok(fraction > 0 && fraction < 0.37);
-  assert.equal(avoidResidents(start, end, [{ x: 5, z: 2 }], 1.3), 1);
-  assert.equal(avoidResidents({ x: 0, z: 0 }, { x: -1, z: 0 }, [{ x: 1.3, z: 0 }], 1.3), 1);
-});
-
-test("residents approaching head-on pass on their right without stopping or overlapping", () => {
-  let a = { x: -6, z: 0 };
-  let b = { x: 6, z: 0 };
-  let rightA = false;
-  let rightB = false;
-  for (let i = 0; i < 80 && (a.x < 5 || b.x > -5); i++) {
-    const nextA = residentStep(a, { x: 8, z: 0 }, 0.2, [b], () => true);
-    const nextB = residentStep(b, { x: -8, z: 0 }, 0.2, [nextA], () => true);
-    assert.ok(Math.hypot(nextA.x - a.x, nextA.z - a.z) > 0.19);
-    assert.ok(Math.hypot(nextB.x - b.x, nextB.z - b.z) > 0.19);
-    assert.ok(Math.hypot(nextA.x - nextB.x, nextA.z - nextB.z) >= 1.3);
-    rightA ||= nextA.z < -0.1;
-    rightB ||= nextB.z > 0.1;
-    a = nextA;
-    b = nextB;
-  }
-  assert.ok(a.x > 5 && b.x < -5);
-  assert.ok(rightA && rightB);
-});

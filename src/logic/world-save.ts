@@ -6,7 +6,7 @@ import { parseTerrainSave, type TerrainSave } from "./terrain";
 import { createCitizenProfile } from "./citizen-profiles";
 import { seedCareerProfiles } from "./employment";
 import { schoolCourse, type SchoolCourse } from "./education";
-import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, invalidSave, nullable, optional, numberValue, numericKey, objectValue, recordValue, stringValue, uniqueIds, type Parser } from "./save-validation";
+import { arrayValue, booleanValue, dictionaryValue, enumValue, idValue, invalidSave, nullable, optional, numberValue, numericKey, objectValue, recordValue, stringValue, uniqueIds, type Parser, withDefault } from "./save-validation";
 
 interface SavedRoute {
   path: { x: number; z: number }[] | null;
@@ -25,7 +25,10 @@ export interface SavedResident extends SavedRoute {
   serviceId: number | null;
   visit: { buildingId: number; need: CitizenNeed } | { buildingId: number; course: SchoolCourse } | { buildingId: number; profession: BuildingType } | null;
   blockedTime: number;
+  /** No longer used. */
   avoiding: boolean;
+  /** Where the stretch they are walking began. */
+  from: { x: number; z: number } | null;
   retreating: boolean;
 }
 
@@ -341,6 +344,7 @@ export function parseWorldSave(value: unknown): WorldSave {
             : objectValue({ buildingId: idValue, need: enumValue(citizenNeedIds) })(value, path);
         }),
         path, blockedTime: nonnegative, avoiding: booleanValue, retreating: booleanValue,
+        from: withDefault(nullable(objectValue({ x: coordinate, z: coordinate })), () => null),
       })),
       officers: arrayValue(objectValue({
         orderId: idValue, x: coordinate, z: coordinate, stride: nonnegative, path, retry: nonnegative,

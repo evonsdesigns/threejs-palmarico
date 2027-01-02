@@ -207,74 +207,35 @@ export function walkSegmentClear(start: GridTile, end: GridTile, radius: number,
   return true;
 }
 
-export function avoidResidents(start: GridTile, end: GridTile, others: GridTile[], separation: number): number {
-  const dx = end.x - start.x;
-  const dz = end.z - start.z;
-  const distanceSquared = dx * dx + dz * dz;
-  if (distanceSquared === 0) return 1;
-  let fraction = 1;
-  for (const other of others) {
-    const ox = start.x - other.x;
-    const oz = start.z - other.z;
-    const projection = ox * dx + oz * dz;
-    const clearance = ox * ox + oz * oz - separation * separation;
-    if (clearance <= 0) {
-      if (projection < 0) fraction = 0;
-      continue;
-    }
-    const discriminant = projection * projection - distanceSquared * clearance;
-    if (projection >= 0 || discriminant <= 0) continue;
-    const hit = (-projection - Math.sqrt(discriminant)) / distanceSquared;
-    if (hit >= 0 && hit <= fraction) fraction = Math.max(0, hit - 0.001 / Math.sqrt(distanceSquared));
+/** A step of `distance` towards a target, turning aside from walls and trees in the straight way there. */
+export function residentStep(start: GridTile, target: GridTile, distance: number, clear: (start: GridTile, end: GridTile) => boolean): GridTile {
+  const length = Math.hypot(target.x - start.x, target.z - start.z);
+  if (length === 0 || distance === 0) return start;
+  const forward = { x: (target.x - start.x) / length, z: (target.z - start.z) / length };
+  for (const side of [0, 1, 2, -1, -2]) {
+    const scale = distance / Math.hypot(1, side);
+    const end = { x: start.x + (forward.x - forward.z * side) * scale, z: start.z + (forward.z + forward.x * side) * scale };
+    if (clear(start, end)) return end;
   }
-  return fraction;
+  return start;
 }
 
-/** How much room people like to keep between them where there is space. */
-export const personalSpace = 1.3;
+/** How far to the right of the middle of their way people walk, so that those coming the other way pass freely. */
+export const walkingLane = 0.55;
 
-/** How far off somebody can be and still turn a walker aside in `residentStep`: up to 5 ahead and 2 to the side. */
-export const sidestepReach = Math.hypot(5, 2);
-
-export function residentStep(
-  start: GridTile, target: GridTile, distance: number, others: GridTile[],
-  clear: (start: GridTile, end: GridTile) => boolean,
-  space = personalSpace,
-): GridTile {
-  const dx = target.x - start.x;
-  const dz = target.z - start.z;
-  const length = Math.hypot(dx, dz);
-  if (length === 0 || distance === 0) return start;
-  const forward = { x: dx / length, z: dz / length };
-  const right = { x: forward.z, z: -forward.x };
-  let bias = 0;
-  for (const other of others) {
-    const ox = other.x - start.x;
-    const oz = other.z - start.z;
-    const ahead = ox * forward.x + oz * forward.z;
-    const side = Math.abs(ox * right.x + oz * right.z);
-    if (ahead > 0 && ahead < 5 && side < 2) {
-      bias = Math.max(bias, 2 * (1 - ahead / 5) * (1 - side / 2));
-    }
-  }
-  const options = bias > 0 ? [bias, 1.5, 3, 0, -0.75, -1.5, -3] : [0, 1, 2, -1, -2];
-  let best = start;
-  let bestDistance = 0;
-  for (const side of options) {
-    const vx = forward.x + right.x * side;
-    const vz = forward.z + right.z * side;
-    const magnitude = Math.hypot(vx, vz);
-    const end = { x: start.x + vx / magnitude * distance, z: start.z + vz / magnitude * distance };
-    const fraction = avoidResidents(start, end, others, space);
-    const safe = { x: start.x + (end.x - start.x) * fraction, z: start.z + (end.z - start.z) * fraction };
-    if (!clear(start, safe)) continue;
-    if (fraction >= 0.999) return safe;
-    if (fraction > bestDistance) {
-      best = safe;
-      bestDistance = fraction;
-    }
-  }
-  return best;
+/**
+ * Where somebody at `position` heads for next on the way from one point to another: a little way
+ * along it, `lane` to the right of the line between them, and on the line itself at the very end
+ * if that is where they are going.
+ */
+export function laneAim(position: GridTile, from: GridTile, to: GridTile, lane: number, last: boolean, ahead = 1.5): { aim: GridTile; left: number } {
+  const length = Math.hypot(to.x - from.x, to.z - from.z);
+  if (length < 0.001) return { aim: to, left: 0 };
+  const forward = { x: (to.x - from.x) / length, z: (to.z - from.z) / length };
+  const along = (position.x - from.x) * forward.x + (position.z - from.z) * forward.z;
+  const at = Math.min(length, Math.max(0, along + ahead));
+  const side = last ? lane * Math.min(1, (length - at) / 1.5) : lane;
+  return { aim: { x: from.x + forward.x * at - forward.z * side, z: from.z + forward.z * at + forward.x * side }, left: Math.max(0, length - along) };
 }
 
 export function footprintAt(x: number, z: number, sizeX: number, sizeZ: number): GridFootprint {
