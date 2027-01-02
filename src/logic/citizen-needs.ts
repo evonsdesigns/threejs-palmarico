@@ -35,6 +35,8 @@ const serviceLookups = new WeakMap<GameSnapshot, {
   citizenIndices: Map<number, number>;
   detained: Set<number>;
   providers: number[];
+  /** Markets open with food to sell. */
+  markets: number[];
 }>();
 
 function serviceLookup(state: GameSnapshot) {
@@ -45,6 +47,8 @@ function serviceLookup(state: GameSnapshot) {
       detained: new Set(state.prisoners.map((entry) => entry.citizenId)),
       providers: state.placed.flatMap((building, index) =>
         citizenServiceNeeds(building).length && state.buildingOperation[index] > 0 ? [index] : []),
+      markets: state.placed.flatMap((building, index) => building.type === "market" && state.buildingOperation[index] > 0
+        && (state.housingMode !== "market" || (state.foodStocks?.[building.id] ?? 0) >= 1) ? [index] : []),
     };
     serviceLookups.set(state, lookup);
   }
@@ -161,15 +165,20 @@ export const pressingNeed = 50;
 /** Already out, they see to every other need below this before heading home. */
 export const outingNeed = 70;
 
+/** People with a market this near leave the farms, ranches and wharves that supply it alone. */
+export const marketReach = 180;
+
 /** The best service to visit next; `below` keeps to needs that have fallen under that level. */
 export function chooseCitizenService(state: GameSnapshot, citizenId: number, origin: { x: number; z: number }, excluded: ReadonlySet<number> = new Set(), below = Infinity): number | null {
   const lookup = serviceLookup(state);
   if (!lookup.citizenIndices.has(citizenId) || lookup.detained.has(citizenId)) return null;
+  const marketNear = lookup.markets.some((index) => !excluded.has(index)
+    && Math.hypot(state.placed[index].x - origin.x, state.placed[index].z - origin.z) <= marketReach);
   let chosen: number | null = null;
   let best = 0;
   for (const index of lookup.providers) {
     const building = state.placed[index];
-    if (excluded.has(index)) continue;
+    if (excluded.has(index) || marketNear && (building.type === "farm" || building.type === "ranch" || building.type === "fishermans-wharf")) continue;
     const need = citizenServiceNeed(state, citizenId, index);
     if (need === null || state.citizenNeeds[citizenId].levels[need] >= below) continue;
     const benefit = (visitSatisfaction(state, index, need) - state.citizenNeeds[citizenId].levels[need]) * importance[need];

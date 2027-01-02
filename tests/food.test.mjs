@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as THREE from "three";
+import { Carts } from "../src/scene/carts.ts";
 import { GameState } from "../src/logic/game.ts";
 import { parseGameSave } from "../src/logic/game-save.ts";
 import { citizenThoughts } from "../src/logic/thoughts.ts";
-import { citizenServiceBlock } from "../src/logic/citizen-needs.ts";
+import { chooseCitizenService, citizenServiceBlock } from "../src/logic/citizen-needs.ts";
 import { citizenStatus } from "../src/logic/citizens.ts";
 import { advanceHunger, isFamine, keepRate, marketPantry, pantryFor, producerPantry, restockPantries, starvationGrace } from "../src/logic/food.ts";
 
@@ -138,4 +140,36 @@ test("a restaurant cooks with food from the nearest pantry and serves nothing wi
   assert.equal(pantryFor(state, state.placed[3]), 2);
   assert.equal(pantryFor(state, state.placed[2]), null, "a market sells only its own");
   assert.equal(pantryFor({ ...state, foodStocks: {} }, state.placed[3]), null);
+});
+
+test("people shop at a stocked market rather than at the wharf that supplies it", () => {
+  const game = foodless();
+  game.place("market", 40, 60);
+  const base = game.getSnapshot();
+  const market = base.placed.findIndex((building) => building.type === "market");
+  const wharf = { id: 900, type: "fishermans-wharf", x: 0, z: 10, rotation: 0 };
+  const id = base.citizenIds[0];
+  const state = {
+    ...base, food: 50, placed: [...base.placed, wharf],
+    buildingOperation: [...base.buildingOperation.map((value, i) => i === market ? 1 : value), 1], buildingSkill: [...base.buildingSkill, 0],
+    foodStocks: { [base.placed[market].id]: 30, 900: 30 },
+    citizenNeeds: { ...base.citizenNeeds, [id]: { levels: { food: 5, health: 100, religion: 100, entertainment: 100 }, lastVisits: {} } },
+  };
+  const choice = (foodStocks, origin = { x: 0, z: 12 }) => chooseCitizenService({ ...state, foodStocks }, id, origin);
+  assert.equal(choice(state.foodStocks), market, "right beside the wharf");
+  assert.equal(choice({ 900: 30 }), state.placed.length - 1, "with the market sold out");
+  assert.equal(choice(state.foodStocks, { x: -600, z: 0 }), state.placed.length - 1, "with no market in reach");
+});
+
+test("fish is taken from the wharf to the market, and seen on the way", () => {
+  const placed = [{ id: 1, type: "fishermans-wharf", x: 0, z: 0 }, { id: 2, type: "market", x: 60, z: 0 }, { id: 3, type: "teamsters-office", x: 30, z: 30 }];
+  const { stocks, deliveries } = restockPantries({ placed, buildingProductivity: [2, 0, 0], buildingOperation: [1, 1, 1], foodStocks: {} });
+  assert.deepEqual(deliveries, [{ from: 1, to: 2, good: "fish", meals: stocks[2] }]);
+  const carts = new Carts(new THREE.Scene(), () => 2, () => null);
+  carts.sync({
+    placed, buildingOperation: [1, 1, 1], employmentMode: "pooled", citizenIds: [], citizenWorkplaces: {},
+    goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] }, foodDeliveries: deliveries,
+  });
+  assert.ok(carts.count > 0);
+  assert.ok(carts.waitingAt(1).fish > 0);
 });

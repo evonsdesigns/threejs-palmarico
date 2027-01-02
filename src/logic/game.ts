@@ -18,7 +18,7 @@ import { advanceCrime, crimeLogEntries, patrolRadius, type CrimeIncident } from 
 import { applyDeals, dealFactor, dealMonths, subsidyFactor, tradableGoods, type TradeDeal } from "./diplomacy";
 import { defaultRules, hasCircumstance, reckoningYear, type DecreeId, type GameRules } from "./rules";
 import { applyLeader, flawFunding, leaderFunds, leaderGrants, leaderProblem, leaderRelations, type Leader } from "./leader";
-import { advanceHunger, emptyFoodReport, isFamine, pantryFor, restockPantries, type FoodReport, type FoodStocks } from "./food";
+import { advanceHunger, emptyFoodReport, isFamine, pantryFor, restockPantries, type FoodDelivery, type FoodReport, type FoodStocks } from "./food";
 import type { OverlayId } from "./overlays";
 import type { CitizenRatingId } from "./citizen-ratings";
 import { advanceTourism, emptyTourismFlow, personalTourism, riotDamage, startingReputation, type Tourist, type TourismFlow } from "./tourism";
@@ -613,6 +613,8 @@ export interface GameSnapshot {
   buildingGrants: BuildingType[];
   /** Meals stored at farms, ranches, wharves and markets, by building ID. */
   foodStocks: FoodStocks;
+  /** Food taken to the markets this month, for the carts. */
+  foodDeliveries: FoodDelivery[];
   /** Meals eaten so far this month, and last month's food report. */
   mealsEaten: number;
   foodReport: FoodReport;
@@ -1136,7 +1138,7 @@ export class GameState {
     ledger: { month: 1950 * 12, opening: 3000, entries: {} }, ledgerHistory: [],
     immigrationCredit: 0, lastMigration: null, politicalHistory: [], electionHistory: [], policyLog: [], islandHistory: [],
     rebelBand: [], unrest: calmUnrest, battle: null, nextRaidAt: 0, crimeLog: [], evictions: [], outrages: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, marchers: [], patrolled: {}, aidPrograms: [], buildingGrants: [],
-    foodStocks: {}, mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, weather: null, weatherSeed: null, rules: defaultRules, tradeDeals: [],
+    foodStocks: {}, foodDeliveries: [], mealsEaten: 0, foodReport: emptyFoodReport, leader: null, wind: null, weather: null, weatherSeed: null, rules: defaultRules, tradeDeals: [],
     gunboats: { us: null, ussr: null }, demand: null, rentCuts: { us: 0, ussr: 0 }, places: [], visitors: [], tourismCredit: 0, tourismReputation: startingReputation, tourismFlow: emptyTourismFlow, tourismReceipts: {},
     baseFactions: calculate([], 8, { highSchool: 1, college: 1 }, { ...defaultIslandModifiers }, 3000).factions,
     economyMode: "aggregate", inventories: {}, inbound: {}, nextFreighterAt: 1950 * 12 + freighterFirstCall, lastFreighter: null, lastTrade: null,
@@ -1235,7 +1237,7 @@ export class GameState {
       goodsFlow: { harvested: 0, processed: 0, hauled: 0, fullStorage: [], routes: [] },
       tourismFlow: emptyTourismFlow, tourismReceipts: {},
       lastCitizenEdict: null, jailUsed: state.prisoners.length, jailReleases: state.prisoners.map((entry) => entry.releaseAt),
-      notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, patrolled: {},
+      foodDeliveries: [], notice: "Island loaded.", noticeLog: [], unreachableBuildings: [], laborersOnSite: null, averageRespect: null, patrolled: {},
     };
     this.state.baseFactions = calculated.factions;
     if (personalPolitics(this.state)) this.state = { ...this.state, factions: deriveFactions(this.state, calculated.factions) };
@@ -1735,7 +1737,7 @@ export class GameState {
     };
     const report: FoodReport = { ...counts, famine: isFamine(counts, citizenIds.length, month, this.state.foodReport.famine) };
     this.update({
-      foodStocks: stocks, mealsEaten: 0, foodReport: report, citizenProfiles, citizenNeeds: hunger.citizenNeeds,
+      foodStocks: stocks, foodDeliveries: restocked.deliveries, mealsEaten: 0, foodReport: report, citizenProfiles, citizenNeeds: hunger.citizenNeeds,
       ...(dead.size ? {
         citizenIds, population: citizenIds.length, ...this.simulate(this.state.placed, citizenIds.length),
         notice: `${names.join(", ")} died of hunger. Build farms, ranches or wharves and markets to feed the island.`,

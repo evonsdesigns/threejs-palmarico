@@ -44,6 +44,8 @@ export type OnRoad = (x: number, z: number) => boolean;
 /** Trips shown per route each month, and on the island at once. */
 const MAX_TRIPS_PER_ROUTE = 3;
 const MAX_CARTS = 40;
+/** Meals a cart takes to market. */
+const mealsPerLoad = 20;
 
 /**
  * Teamsters hauling last month's goods: as in the original, workers from a Teamster's
@@ -56,6 +58,7 @@ const MAX_CARTS = 40;
 export class Carts {
   private readonly carts: Cart[] = [];
   private lastFlow: GameSnapshot["goodsFlow"] | null = null;
+  private lastFood: GameSnapshot["foodDeliveries"] | null = null;
   private readonly routes = new Map<string, Point[]>();
   private routesFor: GameSnapshot["placed"] | null = null;
   private readonly geometry = {
@@ -104,8 +107,11 @@ export class Carts {
   /** Sends teamsters out for a new month's deliveries. */
   sync(state: GameSnapshot) {
     this.keepHaulers(state);
-    if (state.goodsFlow === this.lastFlow) return;
+    if (state.goodsFlow === this.lastFlow && state.foodDeliveries === this.lastFood) return;
+    const goods = state.goodsFlow === this.lastFlow ? [] : state.goodsFlow.routes;
+    const food = state.foodDeliveries === this.lastFood ? [] : state.foodDeliveries ?? [];
     this.lastFlow = state.goodsFlow;
+    this.lastFood = state.foodDeliveries;
     if (this.routesFor !== state.placed) {
       this.routes.clear();
       this.routesFor = state.placed;
@@ -132,7 +138,10 @@ export class Carts {
       return null;
     };
     let stagger = 0;
-    for (const haul of state.goodsFlow.routes) {
+    // Food goes to market first. Without teamsters the producers bring it themselves.
+    const routes: GameSnapshot["goodsFlow"]["routes"] = [
+      ...food.map(({ from, to, good, meals }) => ({ from, to, good, loads: meals / mealsPerLoad, ...(offices.length ? {} : { self: true as const }) })), ...goods];
+    for (const haul of routes) {
       const from = indices.get(haul.from);
       const to = indices.get(haul.to);
       if (from === undefined || to === undefined) continue;
@@ -254,6 +263,7 @@ export class Carts {
     this.routes.clear();
     this.routesFor = null;
     this.lastFlow = state.goodsFlow;
+    this.lastFood = state.foodDeliveries;
     this.staffFor = [];
   }
 

@@ -1,4 +1,5 @@
-import { buildings, farmCropProduction, type GameSnapshot, type PlacedBuilding } from "./game";
+import { buildingProducedGood, buildings, farmCropProduction, type GameSnapshot, type PlacedBuilding } from "./game";
+import type { Commodity } from "./inventory";
 import type { CitizenNeeds } from "./citizen-needs";
 import type { CitizenProfile } from "./citizen-profiles";
 import { citizenAge } from "./citizen-profiles";
@@ -34,6 +35,9 @@ export const settlingMonths = 6;
 export const starvationGrace = 2;
 
 export type FoodStocks = Record<number, number>;
+
+/** Food taken from a producer to a market in a month. */
+export interface FoodDelivery { from: number; to: number; good: Commodity; meals: number }
 
 export interface FoodReport {
   produced: number;
@@ -83,8 +87,9 @@ export function pantryLimit(building: PlacedBuilding): number {
 }
 
 /** Spoil, produce and restock markets for a month. */
-export function restockPantries(state: Pick<GameSnapshot, "placed" | "buildingProductivity" | "buildingOperation" | "foodStocks">): { stocks: FoodStocks; produced: number } {
+export function restockPantries(state: Pick<GameSnapshot, "placed" | "buildingProductivity" | "buildingOperation" | "foodStocks">): { stocks: FoodStocks; produced: number; deliveries: FoodDelivery[] } {
   const stocks: FoodStocks = {};
+  const deliveries: FoodDelivery[] = [];
   let produced = 0;
   const living = new Map(state.placed.map((building, index) => [building.id, index]));
   for (const [id, meals] of Object.entries(state.foodStocks)) {
@@ -108,9 +113,11 @@ export function restockPantries(state: Pick<GameSnapshot, "placed" | "buildingPr
       const moved = Math.min(room, stocks[supplier.id]);
       stocks[supplier.id] -= moved;
       stocks[market.id] = (stocks[market.id] ?? 0) + moved;
+      const good = supplier.type === "farm" ? supplier.crop ?? "corn" : buildingProducedGood(supplier);
+      if (good && moved >= 1) deliveries.push({ from: supplier.id, to: market.id, good, meals: moved });
     }
   });
-  return { stocks, produced: Math.round(produced * 10) / 10 };
+  return { stocks, produced: Math.round(produced * 10) / 10, deliveries };
 }
 
 export interface HungerMonth {
